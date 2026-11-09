@@ -43,7 +43,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     public static readonly string Password = PasswordGenerator.Generate();
 
     private readonly PostgreSqlContainer _pg =
-        new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24").Build();
+        new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
 
     /// <summary>The instant the shared clock reads for the whole run, and where every <see cref="WithOwnClock"/> clock starts.</summary>
     public static readonly DateTimeOffset Start = new(2026, 10, 7, 12, 0, 0, TimeSpan.Zero);
