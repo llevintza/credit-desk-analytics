@@ -221,8 +221,12 @@ test("#461: the review job uploads the execution output only after the review st
   assert.match(scan, /EXECUTION_FILE: \$\{\{ steps\.review\.outputs\.execution_file \}\}/);
   // The base commit's gitleaks config, read-only, and the same image pin as the ci.yml secrets job.
   assert.match(scan, /-v "\$PWD\/\.review-base\/\.gitleaks\.toml":\/config\/gitleaks\.toml:ro/);
-  const gitleaks = /ghcr\.io\/gitleaks\/gitleaks:\S+@sha256:[0-9a-f]{64}/;
-  assert.equal(gitleaks.exec(scan)[0], gitleaks.exec(CI)[0]);
+  // ADR-0032: the image is the FROM line of the base copy of the gitleaks pin file (the PR can't pick its scanner),
+  // the same file the ci.yml secrets job reads; no image literal in either workflow.
+  assert.match(scan, /gitleaks_image=\$\(awk '\/\^FROM \/\{print \$2; exit\}' \.review-base\/deploy\/ci-images\/gitleaks\/Dockerfile\)/);
+  assert.match(scan, /^ {14}"\$gitleaks_image" \\$/m);
+  assert.match(stepBlock(CI, "gitleaks (full history of this SHA)"), /awk '\/\^FROM \/\{print \$2; exit\}' deploy\/ci-images\/gitleaks\/Dockerfile/);
+  assert.doesNotMatch(scan + CI, /gitleaks\/gitleaks:\S+@sha256:/);
   const upload = stepBlock(REVIEW, "Upload the Claude execution output");
   assert.match(upload, /^ {8}if: failure\(\) && steps\.key\.outputs\.present == 'true' && steps\.review\.outcome == 'failure' && steps\.scan\.outputs\.clean == 'true'$/m);
   // Pinned to the same SHA and version as ci.yml's uploads.
@@ -239,10 +243,14 @@ test("#461: the review job uploads the execution output only after the review st
 test("#461: the scan step, run with a stub docker: clean, a job secret, a gitleaks finding, no file", () => {
   const scan = stepBlock(REVIEW, "Scan the Claude execution output for secrets");
   const body = /\n {8}run: \|\n((?: {10}.*\n?|\s*\n)+)/.exec(scan)[1].split("\n").map((l) => l.slice(10)).join("\n");
-  const run = (content, dockerRc) => {
+  const run = (content, dockerRc, basePin = true) => {
     const tmp = mkdtempSync(join(tmpdir(), "review-scan-"));
     const bin = join(tmp, "bin");
     mkdirSync(bin);
+    if (basePin) {
+      mkdirSync(join(tmp, ".review-base", "deploy", "ci-images", "gitleaks"), { recursive: true });
+      writeFileSync(join(tmp, ".review-base", "deploy", "ci-images", "gitleaks", "Dockerfile"), `FROM ghcr.io/gitleaks/gitleaks:v1@sha256:${"0".repeat(64)}\n`);
+    }
     writeFileSync(join(bin, "docker"), `#!/bin/sh\nexit ${dockerRc}\n`, { mode: 0o755 });
     if (content !== null) writeFileSync(join(tmp, "claude-execution-output.json"), content);
     const output = join(tmp, "output");
@@ -275,6 +283,10 @@ test("#461: the scan step, run with a stub docker: clean, a job secret, a gitlea
   assert.equal(missing.status, 0);
   assert.match(missing.out, /::warning::No Claude execution output at /);
   assert.equal(missing.output, "");
+  // ADR-0032: no base pin file means no scanner image; the step fails closed and never reports clean.
+  const noPin = run('[{"type":"result","is_error":true}]', 0, false);
+  assert.notEqual(noPin.status, 0);
+  assert.equal(noPin.output, "");
 });
 
 // #171 B7 (ADR-0020, docs/agents/review-restore.md): the restore steps are the page's blocks byte for byte,
