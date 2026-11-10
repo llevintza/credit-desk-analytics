@@ -1,4 +1,4 @@
--- ADR-0033, option 4b (rejected): what one narrow core.position_history row per position per NYSE session would cost.
+-- ADR-0033, option 5 (rejected daily narrow history): what one narrow core.position_history row per position per NYSE session would cost.
 -- Run on a throwaway database freshly seeded at scale 1.0 (see the ADR's commands); never Neon or production.
 --   psql "$DATABASE_URL" -v from=2026-10-06 -f perf/seed-daily-history.sql
 -- Sessions are the seeded rate-curve dates (already NYSE sessions) from :from through the snapshot as-of date.
