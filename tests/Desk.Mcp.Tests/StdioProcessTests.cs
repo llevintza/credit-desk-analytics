@@ -34,7 +34,7 @@ public sealed class StdioProcessTests(DeskApiFixture api)
         var token = home.Store(origin).Read()!.RefreshToken;
 
         var stderr = new ConcurrentQueue<string>();
-        var dll = Path.Combine(AppContext.BaseDirectory, "Desk.Mcp.dll");
+        var dll = DeskMcpBuildOutput();
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "desk",
@@ -67,5 +67,24 @@ public sealed class StdioProcessTests(DeskApiFixture api)
         Assert.DoesNotContain(token, output);
         Assert.DoesNotContain(home.Store(origin).Read()!.RefreshToken, output);
         Assert.DoesNotContain(email, output);
+    }
+
+    /// <summary>
+    /// desk-mcp's own build output (src/Desk.Mcp/bin/&lt;configuration&gt;/&lt;tfm&gt;), not the copy in this test's bin.
+    /// The test bin also serves Desk.Api, so when the ASP.NET Core shared framework is newer than desk-mcp's
+    /// Microsoft.Extensions.* packages, the SDK keeps the framework's copy and drops the package DLLs from it.
+    /// desk-mcp runs on Microsoft.NETCore.App alone, so from there it can't load Microsoft.Extensions.Hosting
+    /// (the CI runner's newer runtime hit this). Its own output always holds its full dependency set, like an install.
+    /// </summary>
+    private static string DeskMcpBuildOutput()
+    {
+        var bin = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        var (tfm, configuration) = (bin.Name, bin.Parent!.Name);
+        for (var dir = bin; dir is not null; dir = dir.Parent)
+        {
+            var dll = Path.Combine(dir.FullName, "src", "Desk.Mcp", "bin", configuration, tfm, "Desk.Mcp.dll");
+            if (File.Exists(dll)) return dll;
+        }
+        throw new InvalidOperationException($"src/Desk.Mcp/bin/{configuration}/{tfm}/Desk.Mcp.dll not found above {bin.FullName}: build the solution first.");
     }
 }
