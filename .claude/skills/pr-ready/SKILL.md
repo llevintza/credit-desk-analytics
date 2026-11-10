@@ -9,10 +9,11 @@ Run before opening or updating a PR.
 
 1. Build + test: `dotnet build`, `dotnet test -c Release`, `cd web && npm run lint && npm test -- --watch=false && npm run build`.
 2. Coverage: ≥ 80% on new or changed code, and main never drops. `node perf/coverage-gate.mjs --dotnet TestResults/coverage --web web/coverage --base origin/main`.
-3. Secrets: the pinned image from `ci.yml` `secrets`, branch commits only:
+3. Secrets: the pinned image from `deploy/ci-images/gitleaks/Dockerfile` (the one pin, ADR-0032; the build only tags its FROM image), branch commits only:
 
 ```
-docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --config /repo/.gitleaks.toml --redact --no-banner -v --log-opts=origin/main..HEAD
+docker build -q -t desk-gitleaks deploy/ci-images/gitleaks
+docker run --rm -v "$PWD":/repo desk-gitleaks git /repo --config /repo/.gitleaks.toml --redact --no-banner -v --log-opts=origin/main..HEAD
 ```
 
 A finding on your own commit: stop and report to Tech Coordinator; no rewrite, no push.

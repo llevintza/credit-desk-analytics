@@ -13,7 +13,7 @@ namespace Desk.Data.Tests;
 public sealed class MigratedDatabase : IAsyncLifetime
 {
     // Testcontainers generates a random password per container; nothing is hard-coded.
-    private readonly PostgreSqlContainer _pg = new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24").Build();
+    private readonly PostgreSqlContainer _pg = new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
 
     public async ValueTask InitializeAsync()
     {

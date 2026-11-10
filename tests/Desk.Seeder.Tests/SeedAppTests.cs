@@ -180,9 +180,9 @@ public sealed class SeederPostgresFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        // Keep in sync with docker-compose.yml. Dependabot does not scan C# strings.
+        // The image comes from deploy/ci-images/postgres/Dockerfile, the one pin Dependabot bumps (ADR-0032).
         // Testcontainers also pulls an unpinned Ryuk helper chosen by this library version.
-        _container = new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24")
+        _container = new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref)
             .WithDatabase("creditdesk")
             .WithUsername("desk")
             .WithPassword(password)
