@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text.Json;
 
 namespace Desk.Mcp;
@@ -16,8 +17,20 @@ internal sealed class TokenStore
     private const UnixFileMode UserOnlyDirectory = UserOnlyFile | UnixFileMode.UserExecute;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public TokenStore(string directory, ApiOrigin origin)
+    private readonly bool _windows;
+
+    /// <summary>Unix file modes apply. The production constructor sets this from the real OS; only tests pass the platform.</summary>
+    [UnsupportedOSPlatformGuard("windows")]
+    private bool Unix => !_windows;
+
+    public TokenStore(string directory, ApiOrigin origin) : this(directory, origin, OperatingSystem.IsWindows())
     {
+    }
+
+    /// <summary><paramref name="windows"/> picks the platform rules (tests cover both on any OS).</summary>
+    internal TokenStore(string directory, ApiOrigin origin, bool windows)
+    {
+        _windows = windows;
         Directory = directory;
         Origin = origin;
         var name = string.Concat(origin.Value.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' ? char.ToLowerInvariant(c) : '_'));
@@ -29,10 +42,12 @@ internal sealed class TokenStore
     public string FilePath { get; }
 
     /// <summary>The config directory from the environment, or null when there is no home to put it in.</summary>
-    public static string? ConfigDirectory(Func<string, string?> env)
+    public static string? ConfigDirectory(Func<string, string?> env) => ConfigDirectory(env, OperatingSystem.IsWindows());
+
+    internal static string? ConfigDirectory(Func<string, string?> env, bool windows)
     {
         string? root;
-        if (OperatingSystem.IsWindows())
+        if (windows)
             root = env("APPDATA");
         else
         {
@@ -63,7 +78,7 @@ internal sealed class TokenStore
         EnsureDirectory();
         var temp = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UserOnlyFile;
+        if (Unix) options.UnixCreateMode = UserOnlyFile;
         try
         {
             using (var stream = new FileStream(temp, options))
@@ -83,7 +98,7 @@ internal sealed class TokenStore
     {
         EnsureDirectory();
         var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UserOnlyFile;
+        if (Unix) options.UnixCreateMode = UserOnlyFile;
         var deadline = DateTime.UtcNow + timeout;
         while (true)
         {
@@ -100,9 +115,9 @@ internal sealed class TokenStore
 
     private void EnsureDirectory()
     {
-        if (OperatingSystem.IsWindows())
-            System.IO.Directory.CreateDirectory(Directory);
-        else
+        if (Unix)
             System.IO.Directory.CreateDirectory(Directory, UserOnlyDirectory);
+        else
+            System.IO.Directory.CreateDirectory(Directory);
     }
 }

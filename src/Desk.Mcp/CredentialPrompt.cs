@@ -12,26 +12,33 @@ internal interface ICredentialPrompt
     string ReadSecret(string prompt);
 }
 
-internal sealed class ConsolePrompt : ICredentialPrompt
+/// <summary>The terminal prompt. The console is passed in (input, error, key reader) so tests can drive it.</summary>
+internal sealed class ConsolePrompt(Func<bool> inputRedirected, TextReader input, TextWriter error, Func<ConsoleKeyInfo> readKey)
+    : ICredentialPrompt
 {
-    public bool Interactive => !Console.IsInputRedirected;
+    public ConsolePrompt()
+        : this(static () => Console.IsInputRedirected, Console.In, Console.Error, static () => Console.ReadKey(intercept: true))
+    {
+    }
+
+    public bool Interactive => !inputRedirected();
 
     public string ReadLine(string prompt)
     {
-        Console.Error.Write(prompt);
-        return Console.ReadLine() ?? "";
+        error.Write(prompt);
+        return input.ReadLine() ?? "";
     }
 
     public string ReadSecret(string prompt)
     {
-        Console.Error.Write(prompt);
+        error.Write(prompt);
         var chars = new List<char>();
-        while (Console.ReadKey(intercept: true) is var key && key.Key != ConsoleKey.Enter)
+        while (readKey() is var key && key.Key != ConsoleKey.Enter)
         {
             if (key.Key == ConsoleKey.Backspace) { if (chars.Count > 0) chars.RemoveAt(chars.Count - 1); }
             else if (!char.IsControl(key.KeyChar)) chars.Add(key.KeyChar);
         }
-        Console.Error.WriteLine();
+        error.WriteLine();
         return new string([.. chars]);
     }
 }
