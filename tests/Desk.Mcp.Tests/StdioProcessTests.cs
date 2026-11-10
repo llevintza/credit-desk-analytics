@@ -35,14 +35,25 @@ public sealed class StdioProcessTests(DeskApiFixture api)
 
         var stderr = new ConcurrentQueue<string>();
         var dll = Path.Combine(AppContext.BaseDirectory, "Desk.Mcp.dll");
-        await using (var client = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+        var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "desk",
             Command = "dotnet",
             Arguments = [dll, "serve", "--api", origin],
             EnvironmentVariables = new Dictionary<string, string?> { ["XDG_CONFIG_HOME"] = home.Path, ["DATABASE_URL"] = null },
             StandardErrorLines = stderr.Enqueue,
-        }), cancellationToken: Ct))
+        });
+        McpClient connected;
+        try
+        {
+            connected = await McpClient.CreateAsync(transport, cancellationToken: Ct);
+        }
+        catch (ClientTransportClosedException e)
+        {
+            // The child exited before the handshake: surface what it wrote to stderr, which is otherwise lost.
+            throw new InvalidOperationException("desk-mcp exited before the MCP handshake. stderr:\n" + string.Join('\n', stderr), e);
+        }
+        await using (var client = connected)
         {
             Assert.Equal("desk", client.ServerInfo?.Name);
             var result = await client.CallToolAsync("list_portfolios", new Dictionary<string, object?>(), cancellationToken: Ct);
