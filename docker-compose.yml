@@ -3,7 +3,8 @@
 # Credentials come only from the gitignored .env (generate with: openssl rand -hex 16). Compose refuses to start without one.
 services:
   postgres:
-    image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    # The Postgres pin lives in this Dockerfile's FROM line, the one copy Dependabot bumps (ADR-0032).
+    build: deploy/ci-images/postgres
     environment:
       POSTGRES_DB: creditdesk
       POSTGRES_USER: desk

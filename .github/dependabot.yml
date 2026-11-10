@@ -57,6 +57,9 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 15
+  # Every image pin is a FROM line in one of these Dockerfiles, and nothing else in the repository holds a digest:
+  # docker-compose.yml builds deploy/ci-images/postgres, and CI, Testcontainers and the perf scripts read the FROM
+  # lines (ADR-0032). So each bump below is complete on its own. `ci-image-pins.test.mjs` fails on a second copy.
   - package-ecosystem: docker
     directories:
       - /deploy
@@ -64,24 +67,20 @@ updates:
       - /deploy/ci-images/actionlint
       - /deploy/ci-images/shellcheck
       - /deploy/ci-images/k6
+      - /deploy/ci-images/postgres
     schedule:
       interval: weekly
     open-pull-requests-limit: 15
     groups:
-      # deploy/Dockerfile builds on dotnet/sdk and runs on dotnet/aspnet; land both digests together.
-      dotnet-images:
+      # One PR a week for every image (ADR-0032): CI, compose and the tests move to new digests together,
+      # and deploy/Dockerfile's dotnet/sdk and dotnet/aspnet still land together.
+      container-images:
         patterns:
-          - "dotnet/*"
+          - "*"
     ignore:
       # Lift after Node 26 LTS (2026-10-28), via a deliberate coordinated [workflows] PR (Dockerfile, every setup-node step, README §3/§12/§13.2, ADR). See closed #98.
       - dependency-name: node
         update-types: ["version-update:semver-major"]
-  - package-ecosystem: docker-compose
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 15
-    ignore:
-      # Lift when prod Neon moves to PG18; upgrade compose volume path (/var/lib/postgresql), CI services image, Testcontainers and README together. See closed #97.
+      # Lift when prod Neon moves to PG18; upgrade compose volume path (/var/lib/postgresql), deploy/ci-images/postgres and README together. See closed #97.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]

@@ -18,7 +18,7 @@ Area file for `.github/` (workflows, composite actions, Dependabot, CODEOWNERS, 
 - Secrets live only in the `production` environment (sole exception: the capped Claude key in `claude-review`). gitleaks stays on. Nothing removed or loosened.
 - Keep the `# agents-drift:` markers, `disableAllHooks`, the Skill/Agent/Task deny and the restore block in `claude-review.yml` ([`docs/agents/review-restore.md`](../docs/agents/review-restore.md)).
 - A script that decides or polices a PR's checks runs from the `_base` checkout, never the head copy: the classifier, the coverage gate and the PR-time Pages script check (#278). A base without the script fails closed or runs every job; it never falls back to the head.
-- Keep image tags in step with their pins elsewhere (e.g. the gitleaks image in `deploy/ci-images/gitleaks/Dockerfile` and the `docker run` lines in `ci.yml` and `gitleaks.yml`). `gate-tests` fails when they disagree (`ci-image-pins.test.mjs`, #255).
+- Each image digest lives once, in the FROM line of `deploy/Dockerfile` or `deploy/ci-images/<name>/Dockerfile`, the files Dependabot bumps in one grouped PR. Workflows read it (`<name>_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/<name>/Dockerfile)`; `claude-review.yml` reads the `.review-base` copy), never a literal or a `services:` image. `gate-tests` fails on a second copy anywhere (`ci-image-pins.test.mjs`, #255, [ADR-0032](../docs/adr/0032-single-source-image-pins.md)).
 
 ## Reviewer checklist: the `changes` job and heavy-job wiring (#187)
 

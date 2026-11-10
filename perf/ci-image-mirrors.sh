@@ -5,25 +5,34 @@
 #   bash perf/ci-image-mirrors.sh
 set -uo pipefail
 
+# Every digest comes from the pin files Dependabot bumps (ADR-0032), never a copy in this script.
+root=$(cd "$(dirname "$0")/.." && pwd)
+pin() { awk '/^FROM /{print $2; exit}' "$root/$1"; }
+digest() { local r; r=$(pin "$1"); echo "${r#*@}"; }
+tag() { local r; r=$(pin "$1"); echo "${r%@*}"; }
+
+gitleaks=$(digest deploy/ci-images/gitleaks/Dockerfile)
+k6=$(digest deploy/ci-images/k6/Dockerfile)
+postgres=$(digest deploy/ci-images/postgres/Dockerfile)
 refs=(
-  "ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
-  "ghcr.io/grafana/k6@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34"
-  "mirror.gcr.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
-  "mirror.gcr.io/koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d"
-  "mirror.gcr.io/library/postgres@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
-  "mirror.gcr.io/library/node@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402"
+  "ghcr.io/gitleaks/gitleaks@$gitleaks"
+  "ghcr.io/grafana/k6@$k6"
+  "mirror.gcr.io/rhysd/actionlint@$(digest deploy/ci-images/actionlint/Dockerfile)"
+  "mirror.gcr.io/koalaman/shellcheck@$(digest deploy/ci-images/shellcheck/Dockerfile)"
+  "mirror.gcr.io/library/postgres@$postgres"
+  "mirror.gcr.io/library/node@$(digest deploy/Dockerfile)"
 )
 # Candidates ADR-0025 rejected because they lack these digests: expected MISS, reported, never fail.
 rejected=(
-  "ghcr.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
-  "ghcr.io/koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d"
-  "public.ecr.aws/docker/library/postgres@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+  "ghcr.io/rhysd/actionlint@$(digest deploy/ci-images/actionlint/Dockerfile)"
+  "ghcr.io/koalaman/shellcheck@$(digest deploy/ci-images/shellcheck/Dockerfile)"
+  "public.ecr.aws/docker/library/postgres@$postgres"
 )
 tags=(
-  "ghcr.io/gitleaks/gitleaks:v8.30.1"
-  "zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
-  "ghcr.io/grafana/k6:2.3.0"
-  "grafana/k6@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34"
+  "$(tag deploy/ci-images/gitleaks/Dockerfile)"
+  "zricethezav/gitleaks@$gitleaks"
+  "$(tag deploy/ci-images/k6/Dockerfile)"
+  "grafana/k6@$k6"
 )
 
 rc=0

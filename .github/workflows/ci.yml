@@ -122,13 +122,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Image pin tracked in deploy/ci-images/gitleaks/Dockerfile for Dependabot. The gitleaks project's own
-      # ghcr.io image: the same index digest as zricethezav/gitleaks on Docker Hub, without its pull limit (#332).
+      # The image is the FROM line of deploy/ci-images/gitleaks/Dockerfile, the one pin Dependabot bumps (ADR-0032).
+      # The gitleaks project's own ghcr.io image: the same index digest as zricethezav/gitleaks on Docker Hub,
+      # without its pull limit (#332).
       - name: gitleaks (full history of this SHA)
-        run: >
-          docker run --rm -v "$PWD":/repo:ro
-          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-          git /repo --config /repo/.gitleaks.toml --redact --no-banner -v --log-opts=HEAD
+        run: |
+          gitleaks_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/gitleaks/Dockerfile)
+          docker run --rm -v "$PWD":/repo:ro "$gitleaks_image" \
+            git /repo --config /repo/.gitleaks.toml --redact --no-banner -v --log-opts=HEAD
 
   workflows:
     runs-on: ubuntu-24.04
@@ -141,18 +142,19 @@ jobs:
           persist-credentials: false
       # docker.io pulls go through mirror.gcr.io first: same digests, Docker Hub fallback (#332).
       - uses: ./.github/actions/docker-hub-mirror
-      # Image pin tracked in deploy/ci-images/actionlint/Dockerfile for Dependabot.
+      # The image is the FROM line of deploy/ci-images/actionlint/Dockerfile, the one pin Dependabot bumps (ADR-0032).
       - name: actionlint
-        run: >
-          docker run --rm -v "$PWD":/repo:ro -w /repo
-          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-      # Image pin tracked in deploy/ci-images/shellcheck/Dockerfile for Dependabot.
+        run: |
+          actionlint_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/actionlint/Dockerfile)
+          docker run --rm -v "$PWD":/repo:ro -w /repo "$actionlint_image"
+      # The image is the FROM line of deploy/ci-images/shellcheck/Dockerfile, the one pin Dependabot bumps (ADR-0032).
       - name: shellcheck
-        run: >
-          docker run --rm -v "$PWD":/repo:ro -w /repo
-          koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d
-          --severity=warning
-          deploy/start.sh perf/pipefail-demo.sh perf/ci-image-mirrors.sh
+        run: |
+          shellcheck_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/shellcheck/Dockerfile)
+          docker run --rm -v "$PWD":/repo:ro -w /repo "$shellcheck_image" \
+            --severity=warning \
+            deploy/start.sh perf/pipefail-demo.sh perf/ci-image-mirrors.sh \
+            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh
 
   api:
     needs: changes
@@ -161,20 +163,6 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-    services:
-      postgres:
-        # Services start before any step, so the docker-hub-mirror action can't cover this pull. mirror.gcr.io
-        # serves Docker Hub's library/postgres at the same digest as docker-compose.yml and Testcontainers (#332).
-        image: mirror.gcr.io/library/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
-        # Ephemeral, job-local database: trust auth, so no password exists anywhere.
-        env:
-          POSTGRES_DB: creditdesk
-          POSTGRES_USER: desk
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U desk -d creditdesk"
-          --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DATABASE_URL: Host=localhost;Port=5432;Database=creditdesk;Username=desk
@@ -184,6 +172,22 @@ jobs:
           persist-credentials: false
       # docker.io pulls go through mirror.gcr.io first: same digests, Docker Hub fallback (#332).
       - uses: ./.github/actions/docker-hub-mirror
+      # A step, not `services:`, so the image comes from deploy/ci-images/postgres/Dockerfile, the one pin
+      # Dependabot bumps and the Testcontainers fixtures read (ADR-0032), and the pull goes through the mirror
+      # above. Ephemeral, job-local database: trust auth, so no password exists anywhere.
+      - name: Start Postgres
+        run: |
+          postgres_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/postgres/Dockerfile)
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_DB=creditdesk -e POSTGRES_USER=desk -e POSTGRES_HOST_AUTH_METHOD=trust \
+            "$postgres_image"
+          for _ in $(seq 1 60); do
+            if docker exec postgres pg_isready -U desk -d creditdesk -h 127.0.0.1 >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::Postgres did not become ready"
+          docker logs postgres
+          exit 1
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
@@ -649,13 +653,14 @@ jobs:
           # Only this directory goes into the container, never all of RUNNER_TEMP: it holds the runner's
           # file commands (GITHUB_ENV, GITHUB_PATH), which a container must not write (#257).
           mkdir -p "$RUNNER_TEMP/k6"
-          # Image pin tracked in deploy/ci-images/k6/Dockerfile for Dependabot. Grafana's own ghcr.io image:
-          # the same index digest as grafana/k6 on Docker Hub (#332).
+          # The image is the FROM line of deploy/ci-images/k6/Dockerfile, the one pin Dependabot bumps (ADR-0032).
+          # Grafana's own ghcr.io image: the same index digest as grafana/k6 on Docker Hub (#332).
+          k6_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/k6/Dockerfile)
           # Log the pinned image's version (#270): the summary numbers belong to this k6.
-          docker run --rm ghcr.io/grafana/k6:2.3.0@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34 version
+          docker run --rm "$k6_image" version
           docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/k6":/out \
             -e BASE_URL=http://localhost:8080 -e DESK_EMAIL -e DESK_PASSWORD -e SUMMARY_JSON=/out/k6.json \
-            ghcr.io/grafana/k6:2.3.0@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34 \
+            "$k6_image" \
             run --quiet - < perf/positions.js || rc=$?
           {
             echo "### API latency p95 (k6: scale 1.0, 1 VU, 30 s per scenario)"

@@ -10,5 +10,7 @@
     <Using Include="Xunit" />
     <!-- Authoritative coverlet settings (no CompilerGeneratedAttribute default). -->
     <None Include="$(MSBuildThisFileDirectory)testconfig.json" Link="testconfig.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Testcontainers Postgres image, read from deploy/ci-images/postgres/Dockerfile (ADR-0032). -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/PostgresImage.cs" Link="Shared/PostgresImage.cs" />
   </ItemGroup>
 </Project>

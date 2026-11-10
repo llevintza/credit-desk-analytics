@@ -10,7 +10,7 @@ namespace Desk.Seeder.Tests;
 public sealed class SeededDatabase : IAsyncLifetime
 {
     // Testcontainers generates a random password per container; nothing is hard-coded.
-    private readonly PostgreSqlContainer _pg = new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24").Build();
+    private readonly PostgreSqlContainer _pg = new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
     public string ConnectionString => _pg.GetConnectionString();
     public string FirstRunOutput { get; private set; } = "";
 
@@ -516,7 +516,7 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
     [Fact]
     public async Task Migrating_data_schemas_down_clears_version_metadata_so_the_next_seed_loads()
     {
-        await using var isolated = new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24").Build();
+        await using var isolated = new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
         await isolated.StartAsync(TestContext.Current.CancellationToken);
         try
         {
@@ -562,7 +562,7 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
 
 public sealed class UnmigratedDatabaseTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _pg = new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24").Build();
+    private readonly PostgreSqlContainer _pg = new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
     public async ValueTask InitializeAsync() => await _pg.StartAsync();
     public async ValueTask DisposeAsync() => await _pg.DisposeAsync();
 

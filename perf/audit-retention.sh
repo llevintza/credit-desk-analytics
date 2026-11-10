@@ -4,7 +4,8 @@
 # Usage: perf/audit-retention.sh [rows_per_day]   (default 10000)
 set -euo pipefail
 
-IMAGE=postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+# The pinned image from deploy/ci-images/postgres/Dockerfile, the one copy Dependabot bumps (ADR-0032).
+IMAGE=$(awk '/^FROM /{print $2; exit}' "$(dirname "$0")/../deploy/ci-images/postgres/Dockerfile")
 NAME=audit-retention-bench
 ROWS=${1:-10000}
 PERF_DIR=$(cd "$(dirname "$0")" && pwd)
