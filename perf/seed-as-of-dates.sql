@@ -8,4 +8,9 @@ UNION ALL SELECT 'vendor_mark range (sessions)', min(as_of_date) || ' .. ' || ma
 UNION ALL SELECT 'last trade (New York date)', max((trade_ts AT TIME ZONE 'America/New_York')::date)::text FROM core.trade
 UNION ALL SELECT 'trades on 2025-11-27 or 2025-01-09 (want 0)', count(*)::text FROM core.trade
     WHERE (trade_ts AT TIME ZONE 'America/New_York')::date IN ('2025-11-27', '2025-01-09')
-UNION ALL SELECT 'last fund flow', max(flow_date)::text FROM core.fund_flow;
+UNION ALL SELECT 'last fund flow', max(flow_date)::text FROM core.fund_flow
+UNION ALL SELECT 'fund flows on a weekend (want 0)', count(*)::text FROM core.fund_flow WHERE extract(isodow FROM flow_date) IN (6, 7)
+UNION ALL SELECT 'fund flows on 2025-11-27 or 2025-12-25 (want 0)', count(*)::text FROM core.fund_flow WHERE flow_date IN ('2025-11-27', '2025-12-25')
+UNION ALL SELECT 'last_trade_date on a weekend (want 0)', count(*)::text FROM core.position_snapshot WHERE extract(isodow FROM last_trade_date) IN (6, 7);
+-- Month-ends stay calendar month-ends on purpose: core.position_history, core.fund_performance and
+-- surveillance.deal_remit are keyed by the calendar month-end (ADR-0033).

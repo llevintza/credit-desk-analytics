@@ -174,6 +174,10 @@ public sealed class GeneratorTests
         Assert.Contains(new DateOnly(2026, 11, 27), curveDates);
         Assert.All(curveDates, d => Assert.True(NyseCalendar.IsTradingDay(d), $"{d}"));
         Assert.All(t.VendorMarkRows(), r => Assert.True(NyseCalendar.IsTradingDay((DateOnly)r[0]!)));
+        Assert.All(t.FundFlowRows(), r => Assert.True(NyseCalendar.IsTradingDay((DateOnly)r[2]!), $"flow on {r[2]}"));
+        Assert.All(t.FundFlowRows(), r => Assert.True((DateOnly)r[2]! <= asOf));
+        var lastTrade = ColumnCatalog.PositionSnapshot.Select(c => c.Name).ToList().IndexOf("last_trade_date");
+        Assert.All(t.PositionSnapshotRows(asOf), r => Assert.True(NyseCalendar.IsTradingDay((DateOnly)r[lastTrade]!), $"last trade {r[lastTrade]}"));
         Assert.Equal(new DateOnly(2026, 11, 27), t.PriorBusinessDay); // Friday after Thanksgiving is open
     }
 
@@ -218,7 +222,7 @@ public sealed class GeneratorTests
         Assert.Equal(GoldenHash, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16]);
     }
 
-    private const string GoldenHash = "4076EFA90B372A9C";
+    private const string GoldenHash = "D814DCD36777D8E5";
 
     private static string Fingerprint(int seed)
     {
