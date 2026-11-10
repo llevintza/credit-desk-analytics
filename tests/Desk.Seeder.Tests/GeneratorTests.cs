@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Desk.Data.App.Migrations;
+using Desk.Data.Calendar;
 using Desk.Data.Catalog;
 using Desk.Seeder.Generation;
 using Desk.Seeder;
@@ -151,7 +152,7 @@ public sealed class GeneratorTests
         {
             var local = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime((DateTimeOffset)row[3]!, ny).DateTime);
             Assert.True(local <= asOf, $"trade {row[0]} on {local} after {asOf}");
-            Assert.False(local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday, $"trade {row[0]} on a weekend ({local})");
+            Assert.True(NyseCalendar.IsTradingDay(local), $"trade {row[0]} on a weekend or NYSE holiday ({local})");
             var tod = TimeZoneInfo.ConvertTime((DateTimeOffset)row[3]!, ny).TimeOfDay;
             if (tod >= new TimeSpan(23, 59, 59))
             {
@@ -160,6 +161,20 @@ public sealed class GeneratorTests
                 Assert.Equal(monthEnd, local);
             }
         }
+    }
+
+    [Fact]
+    public void Daily_series_skip_nyse_holidays()
+    {
+        var asOf = new DateOnly(2026, 11, 30);
+        var u = Universe.Generate(42, 0.05, asOf);
+        var t = new Tables(42, 0.05, asOf, u);
+        var curveDates = t.RateCurveRows().Select(r => (DateOnly)r[0]!).ToHashSet();
+        Assert.DoesNotContain(new DateOnly(2026, 11, 26), curveDates);
+        Assert.Contains(new DateOnly(2026, 11, 27), curveDates);
+        Assert.All(curveDates, d => Assert.True(NyseCalendar.IsTradingDay(d), $"{d}"));
+        Assert.All(t.VendorMarkRows(), r => Assert.True(NyseCalendar.IsTradingDay((DateOnly)r[0]!)));
+        Assert.Equal(new DateOnly(2026, 11, 27), t.PriorBusinessDay); // Friday after Thanksgiving is open
     }
 
     [Fact]
@@ -203,7 +218,7 @@ public sealed class GeneratorTests
         Assert.Equal(GoldenHash, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16]);
     }
 
-    private const string GoldenHash = "D41568039FF16054";
+    private const string GoldenHash = "4076EFA90B372A9C";
 
     private static string Fingerprint(int seed)
     {

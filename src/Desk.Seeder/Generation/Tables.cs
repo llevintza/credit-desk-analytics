@@ -1,3 +1,4 @@
+using Desk.Data.Calendar;
 using Desk.Data.Catalog;
 
 namespace Desk.Seeder.Generation;
@@ -11,29 +12,22 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
     public DateOnly PriorBusinessDay { get; } = PreviousBusinessDay(asOf);
     private int Scaled(int n, int min = 1) => Math.Max(min, (int)Math.Round(n * scale));
 
-    public static DateOnly PreviousBusinessDay(DateOnly d)
-    {
-        do d = d.AddDays(-1); while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
-        return d;
-    }
+    /// <summary>The last NYSE trading day strictly before <paramref name="d"/> (holidays skipped, ADR-0033).</summary>
+    public static DateOnly PreviousBusinessDay(DateOnly d) => NyseCalendar.PreviousTradingDay(d);
 
     public static DateOnly MonthEnd(int year, int month) => new DateOnly(year, month, DateTime.DaysInMonth(year, month));
 
-    public static DateOnly LastBusinessDayOfMonth(int year, int month)
-    {
-        var d = MonthEnd(year, month);
-        while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
-        return d;
-    }
+    /// <summary>The month's last NYSE trading day.</summary>
+    public static DateOnly LastBusinessDayOfMonth(int year, int month) => NyseCalendar.LastTradingDayOfMonth(year, month);
 
+    /// <summary><paramref name="count"/> NYSE trading days ending on or before <paramref name="end"/>, newest first.</summary>
     private static IEnumerable<DateOnly> BusinessDaysBack(DateOnly end, int count)
     {
-        var d = end;
+        var d = NyseCalendar.OnOrBefore(end);
         for (var i = 0; i < count; i++)
         {
-            while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
             yield return d;
-            d = d.AddDays(-1);
+            d = NyseCalendar.PreviousTradingDay(d);
         }
     }
 

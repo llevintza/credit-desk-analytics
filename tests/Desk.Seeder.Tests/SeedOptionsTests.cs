@@ -117,6 +117,9 @@ public sealed class SeedOptionsTests
     [InlineData("2026-10-03T12:00:00Z", "2026-10-02")] // Saturday
     [InlineData("2026-10-06T00:00:00Z", "2026-10-05")] // Tuesday
     [InlineData("2026-10-10T00:30:00+02:00", "2026-10-08")] // Friday 22:30 UTC: the UTC date counts, not the offset's
+    [InlineData("2026-11-10T15:00:00Z", "2026-11-09")] // Tuesday: Monday's close
+    [InlineData("2026-11-27T12:00:00Z", "2026-11-25")] // Friday after Thanksgiving: back over the holiday (ADR-0033)
+    [InlineData("2026-07-06T12:00:00Z", "2026-07-02")] // Monday: over the weekend and the observed 3 Jul holiday
     public void Default_as_of_is_the_last_business_day_before_the_injected_clock(string now, string expected)
     {
         var clock = new FixedClock(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
@@ -128,6 +131,15 @@ public sealed class SeedOptionsTests
     public void An_explicit_as_of_wins_over_the_clock()
     {
         Assert.Equal(new DateOnly(2026, 9, 30), Parse(["--if-changed", "--as-of", "2026-09-30"]).AsOf);
+    }
+
+    [Theory]
+    [InlineData("2026-11-26")] // Thanksgiving
+    [InlineData("2026-11-07")] // Saturday
+    public void An_as_of_that_is_not_an_nyse_session_is_refused(string date)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => Parse(["--force", "--as-of", date]));
+        Assert.Contains("not an NYSE trading day", ex.Message, StringComparison.Ordinal);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
