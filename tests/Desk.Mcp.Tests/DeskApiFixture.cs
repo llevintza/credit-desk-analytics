@@ -31,7 +31,7 @@ public sealed class DeskApiFixture : IAsyncLifetime
     public static readonly DateOnly AsOf = new(2026, 10, 6);
 
     private readonly PostgreSqlContainer _pg =
-        new PostgreSqlBuilder("postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24").Build();
+        new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
 
     private readonly List<WebApplicationFactory<global::Program>> _hosts = [];
 
