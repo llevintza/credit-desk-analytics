@@ -43,6 +43,13 @@ public sealed class NyseCalendarTests
     }
 
     [Fact]
+    public void Martin_luther_king_day_is_a_holiday_only_from_1998()
+    {
+        Assert.True(NyseCalendar.IsTradingDay(D(1997, 1, 20)));   // third Monday of January 1997: the NYSE was open
+        Assert.True(NyseCalendar.IsHoliday(D(1998, 1, 19)));
+    }
+
+    [Fact]
     public void Juneteenth_is_a_holiday_only_from_2022()
     {
         Assert.False(NyseCalendar.IsHoliday(D(2021, 6, 18)));
