@@ -245,6 +245,63 @@ public sealed class DeskApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task A_login_answered_with_a_server_error_is_an_error_not_a_refusal()
+    {
+        var login = new Script(Json(HttpStatusCode.InternalServerError, """{"title":"Server error","detail":"try later"}"""));
+        var e = await Assert.ThrowsAsync<McpException>(() => Client(login, signedIn: false).LoginAsync("e", "p", Ct));
+        Assert.Equal("The desk API answered 500 Server error: try later", e.Message);
+    }
+
+    [Fact]
+    public async Task A_Retry_After_date_already_past_retries_at_once()
+    {
+        var script = new Script(Refreshed, TooMany(new RetryConditionHeaderValue(_time.GetUtcNow() - TimeSpan.FromSeconds(30))), Ok);
+        var started = _time.GetUtcNow();
+        var body = await DriveAsync(Client(script).GetJsonAsync("/api/meta/as-of", Ct));
+        Assert.Equal(0, body.GetArrayLength());
+        Assert.True(_time.GetUtcNow() - started < TimeSpan.FromSeconds(5));
+        Assert.Equal(3, script.Seen.Count);
+    }
+
+    [Fact]
+    public async Task A_negative_Retry_After_delta_retries_at_once()
+    {
+        var script = new Script(Refreshed, TooMany(new RetryConditionHeaderValue(TimeSpan.FromSeconds(-5))), Ok);
+        var started = _time.GetUtcNow();
+        await DriveAsync(Client(script).GetJsonAsync("/api/meta/as-of", Ct));
+        Assert.True(_time.GetUtcNow() - started < TimeSpan.FromSeconds(5));
+        Assert.Equal(3, script.Seen.Count);
+    }
+
+    [Fact]
+    public async Task A_status_with_no_reason_phrase_is_reported_by_its_code()
+    {
+        var e = await DeskApiClient.ProblemAsync(new HttpResponseMessage((HttpStatusCode)599), Ct);
+        Assert.Equal("The desk API answered 599 599.", e.Message);
+    }
+
+    [Fact]
+    public async Task A_listed_item_missing_a_field_gets_a_null_cell()
+    {
+        var script = new Script(Refreshed, Json(HttpStatusCode.OK, """[{"portfolioId":"P1","name":"Core"}]"""));
+        var text = await new DeskTools(Client(script)).ListPortfoliosAsync(Ct);
+        var row = System.Text.Json.JsonDocument.Parse(text).RootElement.GetProperty("rows")[0];
+        Assert.Equal("P1", row[0].GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, row[2].ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, row[3].ValueKind);
+    }
+
+    [Theory]
+    [InlineData("""["not","a","problem"]""")]
+    [InlineData("\"just a string\"")]
+    public async Task A_failed_response_whose_body_is_json_but_not_an_object_reports_the_status(string body)
+    {
+        var res = new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        var e = await DeskApiClient.ProblemAsync(res, Ct);
+        Assert.Equal("The desk API answered 502 Bad Gateway.", e.Message);
+    }
+
+    [Fact]
     public async Task Another_process_holding_the_lock_past_the_timeout_is_an_error()
     {
         var store = _home.Store();
