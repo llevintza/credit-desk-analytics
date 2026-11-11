@@ -6,8 +6,8 @@
  *
  *   node scripts/agents/hooks/guard.mjs < hook-input.json
  *
- * Exit 0 allows, exit 2 blocks (with a stderr reason, and the Cursor-native deny reply on
- * stdout). Any exception exits 2 (G5), and so does the 1 s hard cap (whatever the input).
+ * Exit 0 allows (with the Cursor-native allow reply on stdout, #579), exit 2 blocks (with a
+ * stderr reason, and the Cursor-native deny reply on stdout). Any exception exits 2 (G5), and so does the 1 s hard cap (whatever the input).
  * Under CI it appends to the hook canary first, then evaluates as usual. `node:` only, and it
  * never runs git, a network call or anything from the payload.
  */
@@ -87,7 +87,12 @@ export async function main({
   } catch (e) {
     d = { code: 2, reason: `guard error, failing closed (G5): ${e?.message ?? e}` };
   }
-  if (d.code !== 2) return 0;
+  if (d.code !== 2) {
+    // Cursor's failClosed treats an empty stdout as a hook failure, so a Cursor-native allow
+    // must say so (#579). Every other shape keeps an empty stdout.
+    if (d.call?.shape === "cursor-native") stdout.write(`${JSON.stringify({ permission: "allow" })}\n`);
+    return 0;
+  }
   stderr.write(`agents guard: blocked: ${d.reason}\n`);
   if (d.call?.shape === "cursor-native") stdout.write(`${JSON.stringify({ permission: "deny", user_message: `agents guard: ${d.reason}` })}\n`);
   return 2;

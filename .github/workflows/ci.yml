@@ -758,11 +758,24 @@ jobs:
           if [ -z "$pw" ]; then echo "::error::Desk.UserAdmin printed no admin password line"; exit 1; fi
           echo "::add-mask::${pw//%/%25}"
           echo "DESK_ADMIN_PASSWORD=$pw" >> "$GITHUB_ENV"
+      # The browser + apt deps install hits runner apt-mirror stalls and exit-100 flakes (#580). A normal run takes
+      # 19-28 s, so each attempt is capped at 180 s and a failed or timed-out attempt is retried once after 15 s.
+      # The step cap (2 x 180 s + 15 s + npm ci) keeps a stall from eating the job's 30 minutes.
       - name: Install Playwright
         working-directory: e2e
+        timeout-minutes: 8
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          for attempt in 1 2; do
+            timeout --kill-after=10 180 npx playwright install --with-deps chromium && exit 0
+            rc=$?
+            if [ "$attempt" -eq 2 ]; then
+              echo "::error::Playwright install failed twice (last exit $rc; 124 = timed out)"
+              exit "$rc"
+            fi
+            echo "::warning::Playwright install attempt $attempt failed (exit $rc; 124 = timed out); retrying in 15 s (#580)"
+            sleep 15
+          done
       - name: Playwright
         working-directory: e2e
         env:

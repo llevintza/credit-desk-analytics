@@ -1,3 +1,4 @@
+using Desk.Data.Calendar;
 using Desk.Data.Catalog;
 
 namespace Desk.Seeder.Generation;
@@ -11,29 +12,22 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
     public DateOnly PriorBusinessDay { get; } = PreviousBusinessDay(asOf);
     private int Scaled(int n, int min = 1) => Math.Max(min, (int)Math.Round(n * scale));
 
-    public static DateOnly PreviousBusinessDay(DateOnly d)
-    {
-        do d = d.AddDays(-1); while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
-        return d;
-    }
+    /// <summary>The last NYSE trading day strictly before <paramref name="d"/> (holidays skipped, ADR-0033).</summary>
+    public static DateOnly PreviousBusinessDay(DateOnly d) => NyseCalendar.PreviousTradingDay(d);
 
     public static DateOnly MonthEnd(int year, int month) => new DateOnly(year, month, DateTime.DaysInMonth(year, month));
 
-    public static DateOnly LastBusinessDayOfMonth(int year, int month)
-    {
-        var d = MonthEnd(year, month);
-        while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
-        return d;
-    }
+    /// <summary>The month's last NYSE trading day.</summary>
+    public static DateOnly LastBusinessDayOfMonth(int year, int month) => NyseCalendar.LastTradingDayOfMonth(year, month);
 
+    /// <summary><paramref name="count"/> NYSE trading days ending on or before <paramref name="end"/>, newest first.</summary>
     private static IEnumerable<DateOnly> BusinessDaysBack(DateOnly end, int count)
     {
-        var d = end;
+        var d = NyseCalendar.OnOrBefore(end);
         for (var i = 0; i < count; i++)
         {
-            while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
             yield return d;
-            d = d.AddDays(-1);
+            d = NyseCalendar.PreviousTradingDay(d);
         }
     }
 
@@ -181,7 +175,7 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
 
             Set("watchlist_flag", rng.Chance(0.03 + b.RatingRank * 0.01)); Set("restricted_flag", rng.Chance(0.01));
             Set("comment_count", rng.Chance(0.8) ? 0 : rng.Int(1, 9));
-            Set("last_trade_date", date.AddDays(-rng.Int(0, 400))); Set("analyst", $"analyst{(pos.Deal.DealId % 8) + 1:00}");
+            Set("last_trade_date", NyseCalendar.OnOrBefore(date.AddDays(-rng.Int(0, 400)))); Set("analyst", $"analyst{(pos.Deal.DealId % 8) + 1:00}");
             rows.Add(r);
         }
 
@@ -293,9 +287,13 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
         {
             for (var d = f.InceptionDate; d <= AsOf; d = d.AddDays(rng.Int(8, 20)))
             {
-                yield return [++id, f.FundId, d, Math.Round((decimal)rng.Normal(0, 25_000_000), 2)];
+                // Cash settles on an NYSE session (ADR-0033): a weekend or holiday flow moves to the next session.
+                var day = d;
+                while (!NyseCalendar.IsTradingDay(day)) day = day.AddDays(1);
+                if (day > AsOf) break;
+                yield return [++id, f.FundId, day, Math.Round((decimal)rng.Normal(0, 25_000_000), 2)];
                 // README §5.2 edge case: two flows on the same date (window-frame tie tests).
-                if (rng.Chance(0.15)) yield return [++id, f.FundId, d, Math.Round((decimal)rng.Normal(0, 10_000_000), 2)];
+                if (rng.Chance(0.15)) yield return [++id, f.FundId, day, Math.Round((decimal)rng.Normal(0, 10_000_000), 2)];
             }
         }
     }
