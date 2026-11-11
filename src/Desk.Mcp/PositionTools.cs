@@ -147,13 +147,18 @@ internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
             after: await TotalsAsync(body, ct));
     }
 
-    /// <summary><c>totals</c> (the API's summary, column → value) and <c>totals_aggregation</c> (column → catalog aggregation).</summary>
-    private async Task<JsonObject> TotalsAsync(JsonElement body, CancellationToken ct)
+    private async Task<JsonObject> TotalsAsync(JsonElement body, CancellationToken ct) =>
+        Totals(body.GetProperty("summary"), await catalog.ColumnsAsync(ct));
+
+    /// <summary>
+    /// <c>totals</c> (the API's summary, column → value) and <c>totals_aggregation</c> (column → catalog aggregation; null
+    /// for a column this process's catalog doesn't have yet, after a deploy added it).
+    /// </summary>
+    internal static JsonObject Totals(JsonElement summary, IReadOnlyDictionary<string, CatalogColumn> known)
     {
-        var known = await catalog.ColumnsAsync(ct);
         var totals = new JsonObject();
         var aggregation = new JsonObject();
-        foreach (var total in body.GetProperty("summary").EnumerateObject())
+        foreach (var total in summary.EnumerateObject())
         {
             totals[total.Name] = JsonNode.Parse(total.Value.GetRawText());
             aggregation[total.Name] = known.TryGetValue(total.Name, out var c) ? c.Aggregation : null;

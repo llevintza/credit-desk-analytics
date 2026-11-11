@@ -216,6 +216,9 @@ public sealed class TableResultTests
         var keys = o.EnumerateObject().Select(p => p.Name).ToList();
         Assert.Equal("totals", keys[^1]);
         Assert.Equal(1.5m, o.GetProperty("totals").GetProperty("mv").GetDecimal());
+        var withNull = JsonDocument.Parse(TableResult.Build(["id"], [], 100, new JsonObject { ["a"] = null }, after: new JsonObject { ["z"] = null })).RootElement;
+        Assert.Equal(JsonValueKind.Null, withNull.GetProperty("a").ValueKind);
+        Assert.Equal(JsonValueKind.Null, withNull.GetProperty("z").ValueKind);
 
         var big = new JsonObject { ["totals"] = new string('t', 60_000) };
         var text = TableResult.Build(["id", "v"], Rows(500, 40), TableResult.MaxRows, after: big);
@@ -245,6 +248,20 @@ public sealed class ColumnarTests
     {
         Assert.Empty(Columnar.ToRows(JsonDocument.Parse("[]").RootElement));
         Assert.Empty(Columnar.ToRows(JsonDocument.Parse("[[],[]]").RootElement));
+    }
+
+    [Fact]
+    public void Totals_keep_values_as_sent_and_name_each_aggregation()
+    {
+        var summary = JsonDocument.Parse("""{"market_value":1250000.25,"spread_bp":null,"new_col":3}""").RootElement;
+        var known = new Dictionary<string, CatalogColumn>
+        {
+            ["market_value"] = new("market_value", "Holding", "Money", "Sum"),
+            ["spread_bp"] = new("spread_bp", "Pricing", "Bp", "WeightedByMarketValue"),
+        };
+        var o = PositionTools.Totals(summary, known);
+        Assert.Equal("""{"market_value":1250000.25,"spread_bp":null,"new_col":3}""", o["totals"]!.ToJsonString());
+        Assert.Equal("""{"market_value":"Sum","spread_bp":"WeightedByMarketValue","new_col":null}""", o["totals_aggregation"]!.ToJsonString());
     }
 
     [Fact]
