@@ -50,6 +50,15 @@ public sealed class InsightToolsTests(DeskApiFixture api)
     }
 
     [Fact]
+    public async Task A_blank_grid_reads_every_grid_of_the_source()
+    {
+        await using var s = await SignedSession.StartAsync(api);
+        var result = await s.Session.JsonAsync("get_insight", """{"source":"pricing","grid":"  "}""");
+        Assert.Equal(3, Grids(result).Count);
+        Assert.Equal(["GET /api/insights/pricing"], s.DataUris);
+    }
+
+    [Fact]
     public async Task One_grid_by_id_with_as_of_and_portfolios_reaches_the_API()
     {
         await using var s = await SignedSession.StartAsync(api);
@@ -102,6 +111,7 @@ public sealed class InsightToolsTests(DeskApiFixture api)
     [InlineData("""{"source":"core","limit":0}""", "limit must be between 1 and 500")]
     [InlineData("""{"source":"core","as_of":"yesterday"}""", "as_of must be a date as yyyy-MM-dd")]
     [InlineData("""{"source":"someone@example.com"}""", "Unknown source \"[email]\"")]
+    [InlineData("""{"source":null}""", "Unknown source \"\". Use one of:")]
     public async Task Bad_arguments_are_clean_errors_before_any_request(string args, string expected)
     {
         await using var s = await SignedSession.StartAsync(api);

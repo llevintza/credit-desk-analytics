@@ -126,7 +126,7 @@ internal sealed class InsightTools(DeskApiClient api)
         });
     }
 
-    private static TableSection Section(string source, JsonElement grid, int limit)
+    internal static TableSection Section(string source, JsonElement grid, int limit)
     {
         var id = grid.GetProperty("id").GetString()!;
         var columns = grid.GetProperty("columns").EnumerateArray().Select(c => c.GetString()!).ToList();

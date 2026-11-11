@@ -110,7 +110,7 @@ internal sealed class DealTools(DeskApiClient api)
         });
     }
 
-    private static bool Matches(JsonElement deal, string key, string? wanted) =>
+    internal static bool Matches(JsonElement deal, string key, string? wanted) =>
         string.IsNullOrWhiteSpace(wanted)
         || deal.TryGetProperty(key, out var v) && string.Equals(v.GetString(), wanted.Trim(), StringComparison.OrdinalIgnoreCase);
 }

@@ -37,9 +37,9 @@ internal sealed class FundTools(DeskApiClient api)
         DateOnly? first = null, last = null;
         if (kind == "CUSTOM")
         {
-            first = Month(from, "from");
-            last = Month(to, "to");
-            if (first > last) throw new McpException("from must not be after to.");
+            var (f, l) = (Month(from, "from"), Month(to, "to"));
+            if (f > l) throw new McpException("from must not be after to.");
+            (first, last) = (f, l);
         }
         else if (hasSpan)
         {

@@ -57,6 +57,7 @@ public sealed class SharedHelperTests
 
     [Theory]
     [InlineData("dealId", "deal_id")]
+    [InlineData("DealId", "deal_id")]
     [InlineData("heldMarketValue", "held_market_value")]
     [InlineData("dq90Plus", "dq90_plus")]
     [InlineData("class", "class")]
@@ -83,6 +84,30 @@ public sealed class SharedHelperTests
     [InlineData("IRR", "irr")]
     [InlineData(" Net flows ", "net_flows")]
     public void A_fund_measure_label_becomes_a_column_name(string label, string expected) => Assert.Equal(expected, FundTools.Key(label));
+
+    [Fact]
+    public void A_grid_the_API_added_after_this_release_says_its_grain_is_not_described()
+    {
+        var grid = JsonDocument.Parse("""{"id":"new_grid","title":"New","columns":["A"],"rows":[["x"]],"format":{"A":"text"}}""").RootElement;
+        var section = InsightTools.Section("core", grid, 10);
+        Assert.Equal("Not described by this desk-mcp version.", section.Extra!["grain"]!.GetValue<string>());
+        Assert.Equal(InsightTools.Grids[0].Grain,
+            InsightTools.Section("core", JsonDocument.Parse("""{"id":"mv_sector_rating","title":"t","columns":[],"rows":[],"format":{}}""").RootElement, 10)
+                .Extra!["grain"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(" ", true)]
+    [InlineData("clo", true)]
+    [InlineData(" CLO ", true)]
+    [InlineData("RMBS", false)]
+    public void A_deal_filter_matches_case_insensitively_and_blank_keeps_every_deal(string? wanted, bool expected) =>
+        Assert.Equal(expected, DealTools.Matches(JsonDocument.Parse("""{"sector":"CLO"}""").RootElement, "sector", wanted));
+
+    [Fact]
+    public void A_deal_without_the_filtered_field_does_not_match() =>
+        Assert.False(DealTools.Matches(JsonDocument.Parse("""{"name":"x"}""").RootElement, "sector", "CLO"));
 
     // ---- TableResult.BuildSections ----
 
