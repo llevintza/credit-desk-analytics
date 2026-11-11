@@ -15,6 +15,19 @@ updates:
           - "Microsoft.Extensions.*"
           - "System.*"
           - "dotnet-ef"
+    ignore:
+      # .NET majors move only through their own [workflows] PR with an ADR: global.json, TargetFramework, every
+      # setup-dotnet step, both deploy/Dockerfile images and the README together (#616, #606). Patches still flow.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /web
     schedule:
@@ -83,4 +96,10 @@ updates:
         update-types: ["version-update:semver-major"]
       # Lift when prod Neon moves to PG18; upgrade compose volume path (/var/lib/postgresql), deploy/ci-images/postgres and README together. See closed #97.
       - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      # The app targets net10.0; SDK and runtime images move to a new .NET major only with the app, through their own
+      # [workflows] PR and ADR (global.json, TargetFramework, setup-dotnet, README). Digest refreshes still flow. See #606.
+      - dependency-name: dotnet/sdk
+        update-types: ["version-update:semver-major"]
+      - dependency-name: dotnet/aspnet
         update-types: ["version-update:semver-major"]
