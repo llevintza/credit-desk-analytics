@@ -1,0 +1,52 @@
+<form class="card" (submit)="submit($event)" aria-labelledby="request-title" novalidate data-testid="request-demo">
+  <h1 id="request-title">Request a demo account</h1>
+
+  @if (showBanner()) {
+    <div class="banner" role="status" data-testid="request-maintenance">Down for maintenance: data is unavailable for now.</div>
+  }
+
+  <div aria-live="polite" aria-atomic="true" data-testid="request-result">
+    @if (sent()) {
+      <p class="confirmation" data-testid="request-confirmation">{{ confirmation }}</p>
+    }
+  </div>
+
+  @if (!sent()) {
+    <p class="muted">Leave your email and the site owner will look at your request.</p>
+
+    <label>
+      Email
+      <input name="email" type="email" autocomplete="email" required [attr.maxlength]="emailMax" data-testid="request-email"
+        [value]="email()" (input)="set('email', $event)"
+        [attr.aria-invalid]="touched() && !!emailError()" [attr.aria-describedby]="touched() && emailError() ? 'request-email-error' : null" />
+    </label>
+    @if (touched() && emailError(); as e) { <div class="error" id="request-email-error" data-testid="request-email-error">{{ e }}</div> }
+
+    <label>
+      Name <span class="muted">(optional)</span>
+      <input name="name" type="text" autocomplete="name" [attr.maxlength]="textMax" data-testid="request-name"
+        [value]="name()" (input)="set('name', $event)" />
+    </label>
+    @if (touched() && nameError(); as e) { <div class="error" data-testid="request-name-error">{{ e }}</div> }
+
+    <label>
+      Purpose <span class="muted">(optional)</span>
+      <textarea name="purpose" rows="3" [attr.maxlength]="textMax" data-testid="request-purpose" aria-describedby="request-purpose-count"
+        [value]="purpose()" (input)="set('purpose', $event)"></textarea>
+    </label>
+    <div class="muted counter" id="request-purpose-count" data-testid="request-purpose-count">{{ purposeLeft() }} characters left</div>
+    @if (touched() && purposeError(); as e) { <div class="error" data-testid="request-purpose-error">{{ e }}</div> }
+
+    <!-- Honeypot (ADR-0029 §3): off screen, out of the tab order and hidden from assistive tech; a person leaves it empty. -->
+    <div class="hp" aria-hidden="true">
+      <label>Website <input name="website" type="text" tabindex="-1" autocomplete="off" data-testid="request-website"
+        [value]="website()" (input)="set('website', $event)" /></label>
+    </div>
+
+    <p class="muted notice" data-testid="privacy-notice">{{ privacyNotice }}</p>
+
+    @if (failure(); as f) { <div class="error" role="alert" data-testid="request-error">{{ f }}</div> }
+    <button type="submit" data-testid="request-submit" [disabled]="sending()">{{ sending() ? 'Sending…' : 'Send request' }}</button>
+  }
+  <button type="button" class="link" data-testid="request-back" (click)="closed.emit()">Back to sign in</button>
+</form>
