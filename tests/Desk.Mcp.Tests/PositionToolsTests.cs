@@ -107,6 +107,22 @@ public sealed class PositionToolsTests(DeskApiFixture api)
     }
 
     [Fact]
+    public async Task The_sort_direction_error_cuts_and_redacts_the_column_name()
+    {
+        await using var s = await SignedInAsync();
+        var token = new string('k', 30) + new string('Q', 70);
+        var long_ = await s.Session.ErrorAsync("query_positions", $$"""{"sort":[{"column":"{{token}}","direction":"sideways"}]}""");
+        Assert.Contains("Sort direction must be \"asc\" or \"desc\" (column \"[token]", long_);
+        Assert.DoesNotContain("kkkkkkkkkk", long_);
+        Assert.DoesNotContain("QQQQQQQQQQ", long_);
+
+        var mail = await s.Session.ErrorAsync("query_positions", """{"sort":[{"column":"someone@example.com","direction":"up"}]}""");
+        Assert.Contains("(column \"[email]\")", mail);
+        Assert.DoesNotContain("someone", mail);
+        Assert.Empty(s.Session.Requests.All);
+    }
+
+    [Fact]
     public async Task Many_unknown_names_are_listed_five_at_most()
     {
         await using var s = await SignedInAsync();

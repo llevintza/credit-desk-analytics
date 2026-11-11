@@ -58,7 +58,7 @@ internal sealed class DeskCatalog(DeskApiClient api)
     }
 
     /// <summary>A name as the error shows it: quoted, JSON-escaped and cut at 64 characters, so input can't shape the message.</summary>
-    private static string Quote(string name) => JsonSerializer.Serialize(name.Length > 64 ? name[..64] + "…" : name);
+    internal static string Quote(string name) => JsonSerializer.Serialize(name.Length > 64 ? name[..64] + "…" : name);
 
     private static string Text(JsonElement item, string key) =>
         item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";

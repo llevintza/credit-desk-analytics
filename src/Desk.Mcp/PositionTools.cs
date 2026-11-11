@@ -122,7 +122,7 @@ internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
         if (sort is { Length: > MaxSortKeys })
             throw new McpException($"sort takes at most {MaxSortKeys} keys; got {sort.Length}.");
         if (sort?.FirstOrDefault(s => s.Direction is not ("asc" or "desc")) is { } bad)
-            throw new McpException($"Sort direction must be \"asc\" or \"desc\" (column {JsonSerializer.Serialize(bad.Column)}).");
+            throw new McpException(Redact.Text($"Sort direction must be \"asc\" or \"desc\" (column {DeskCatalog.Quote(bad.Column)})."));
 
         var shown = columns is { Length: > 0 } ? columns : await catalog.PresetAsync(DeskCatalog.DefaultPreset, ct);
         await catalog.RequireKnownAsync(shown, "column", ct);
