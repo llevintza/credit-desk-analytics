@@ -7,7 +7,7 @@ label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 progress { width: 100%; }
 .banner { color: var(--warn); }
 .error { color: var(--down); }
-textarea { font: inherit; resize: vertical; }
+textarea { font: inherit; color: var(--text); background: var(--surface-1); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; resize: vertical; }
 .counter { font-size: 12px; text-align: right; }
 .notice { font-size: 12px; line-height: 1.4; }
 .confirmation { margin: 0; color: var(--text); }

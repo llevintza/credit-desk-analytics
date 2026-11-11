@@ -15,7 +15,7 @@
     <p class="muted">Leave your email and the site owner will look at your request.</p>
 
     <label>
-      Email
+      <span>Email</span>
       <input name="email" type="email" autocomplete="email" required [attr.maxlength]="emailMax" data-testid="request-email"
         [value]="email()" (input)="set('email', $event)"
         [attr.aria-invalid]="touched() && !!emailError()" [attr.aria-describedby]="touched() && emailError() ? 'request-email-error' : null" />
@@ -23,14 +23,14 @@
     @if (touched() && emailError(); as e) { <div class="error" id="request-email-error" data-testid="request-email-error">{{ e }}</div> }
 
     <label>
-      Name <span class="muted">(optional)</span>
+      <span>Name <span class="muted">(optional)</span></span>
       <input name="name" type="text" autocomplete="name" [attr.maxlength]="textMax" data-testid="request-name"
         [value]="name()" (input)="set('name', $event)" />
     </label>
     @if (touched() && nameError(); as e) { <div class="error" data-testid="request-name-error">{{ e }}</div> }
 
     <label>
-      Purpose <span class="muted">(optional)</span>
+      <span>Purpose <span class="muted">(optional)</span></span>
       <textarea name="purpose" rows="3" [attr.maxlength]="textMax" data-testid="request-purpose" aria-describedby="request-purpose-count"
         [value]="purpose()" (input)="set('purpose', $event)"></textarea>
     </label>
