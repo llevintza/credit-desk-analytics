@@ -3,6 +3,7 @@ using Desk.Api.Audit;
 using Desk.Api.Auth;
 using Desk.Data.App;
 using Desk.Data.Auth;
+using Desk.Data.Sources;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -126,6 +127,7 @@ public static class AccessRequestAdminEndpoints
         HttpContext http,
         AppDbContext db,
         UserManager<DeskUser> users,
+        IDataSourceRegistry sources,
         DemoAccountOptions demo,
         AuditQueue audit,
         TimeProvider time,
@@ -171,6 +173,13 @@ public static class AccessRequestAdminEndpoints
             return Done(Conflict("No demo portfolios",
                 $"ENTITLEMENTS_MODE is grants and {DemoAccountOptions.PortfoliosConfigKey} is empty: the account would see nothing. Set it first."),
                 StatusCodes.Status409Conflict, "no_demo_portfolios");
+
+        // No FK from grants to portfolios: a mistyped id would be granted silently and the viewer see less (R627-3).
+        var unknown = await PortfolioIdCheck.UnknownIdsAsync(sources, demo.Portfolios, ct);
+        if (unknown.Length > 0)
+            return Done(Conflict("Unknown demo portfolios",
+                $"{DemoAccountOptions.PortfoliosConfigKey} names portfolio ids that don't exist: {string.Join(", ", unknown)}. Fix it first; nothing was granted."),
+                StatusCodes.Status409Conflict, "unknown_portfolios");
 
         var active = await db.Users.AsNoTracking().CountAsync(u => u.IsDemo && !u.IsDisabled && u.ExpiresAt > now, ct);
         if (active >= demo.MaxActive)

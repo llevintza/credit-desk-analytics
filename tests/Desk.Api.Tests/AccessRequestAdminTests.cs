@@ -266,6 +266,22 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task Unknown_demo_portfolio_ids_refuse_with_409_and_grant_nothing()
+    {
+        await using var host = api.WithSettings((DemoAccountOptions.PortfoliosConfigKey, $"1,{int.MaxValue - 1},{int.MaxValue}"));
+        var (client, _) = await AdminAsync(host);
+        var request = await PendingAsync();
+
+        var problem = await JsonAsync(await ApproveAsync(client, request.Id), HttpStatusCode.Conflict);
+
+        Assert.Equal("Unknown demo portfolios", problem.GetProperty("title").GetString());
+        // Only the missing ids are named; portfolio 1 exists.
+        Assert.Contains($"don't exist: {int.MaxValue - 1}, {int.MaxValue}.", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(0, await AccountsAsync(request.Email));
+        Assert.Equal(AccessRequestStatus.Pending, (await RowAsync(request.Id))!.Status);
+    }
+
+    [Fact]
     public async Task Under_grants_mode_the_new_account_sees_only_the_demo_portfolios()
     {
         await using var host = api.WithSettings((EntitlementsMode.ConfigKey, "grants"), (DemoAccountOptions.PortfoliosConfigKey, "2,1"));
