@@ -180,6 +180,27 @@ test("CLI: exit codes, stderr reasons and the Cursor-native deny reply", async (
   assert.equal(JSON.parse(n.out).permission, "deny");
 });
 
+test("CLI: a Cursor-native allow replies on stdout; every other shape stays silent (#579)", async () => {
+  for (const cmd of ["ls", "pwd", "echo hi | wc -c"]) {
+    const n = await run(SHAPES["cursor-native"](cmd));
+    assert.deepEqual([n.rc, n.out, n.err], [0, '{"permission":"allow"}\n', ""], `cursor-native: ${cmd}`);
+    for (const shape of ["claude", "cursor-imported", "grok"]) {
+      const r = await run(SHAPES[shape](cmd));
+      assert.deepEqual([r.rc, r.out, r.err], [0, "", ""], `${shape}: ${cmd}`); // byte-identical to before
+    }
+  }
+  // The deny floor is unchanged: a Cursor-native block still carries only the deny reply.
+  const d = await run(SHAPES["cursor-native"]("cat .env"));
+  assert.equal(d.rc, 2);
+  assert.equal(d.out.split("\n").filter(Boolean).length, 1);
+  assert.equal(JSON.parse(d.out).permission, "deny");
+  // Unrecognized input and a guard error print no allow reply.
+  assert.equal((await run({ hook_event_name: "beforeShellExecution" })).out, "");
+  const boom = await run(SHAPES["cursor-native"]("ls"), { decideImpl: () => { throw new Error("boom"); } });
+  assert.equal(boom.rc, 2);
+  assert.doesNotMatch(boom.out, /allow/);
+});
+
 test("CLI: unrecognized input warns once and logs a redacted line", async () => {
   const r = await run(`not json, ${kv(PW.toLowerCase(), "hunter2")}`);
   assert.equal(r.rc, 0);
@@ -271,13 +292,18 @@ test("the hook process: exit codes end to end, and stdin left open hits the hard
     const env = { ...process.env, CI: "", GITHUB_ACTIONS: "" };
     const p = spawn(process.execPath, [GUARD], { env, stdio: ["pipe", "pipe", "pipe"] });
     let err = "";
+    let out = "";
     p.stderr.on("data", (d) => (err += d));
+    p.stdout.on("data", (d) => (out += d));
     const started = Date.now();
-    p.on("close", (rc) => resolve({ rc, err, ms: Date.now() - started }));
+    p.on("close", (rc) => resolve({ rc, out, err, ms: Date.now() - started }));
     p.stdin.write(stdin);
     if (close) p.stdin.end();
   });
-  assert.equal((await spawnGuard(JSON.stringify(SHAPES.claude("ls")))).rc, 0);
+  const claudeAllow = await spawnGuard(JSON.stringify(SHAPES.claude("ls")));
+  assert.deepEqual([claudeAllow.rc, claudeAllow.out, claudeAllow.err], [0, "", ""]);
+  const cursorAllow = await spawnGuard(JSON.stringify(SHAPES["cursor-native"]("pwd")));
+  assert.deepEqual([cursorAllow.rc, cursorAllow.out, cursorAllow.err], [0, '{"permission":"allow"}\n', ""]); // #579
   assert.equal((await spawnGuard(JSON.stringify(SHAPES.claude("head .env.prod")))).rc, 2);
   const hung = await spawnGuard("{", false);
   assert.equal(hung.rc, 2);
