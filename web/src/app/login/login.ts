@@ -4,15 +4,19 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { HealthService } from '../core/health.service';
+import { AccessRequestService } from './access-request.service';
+import { RequestDemo } from './request-demo';
 
 /**
  * Sign-in (README §9.2): minimal, with a "Waking the server…" progress state while the free-tier instance
- * cold-starts (it polls /health), and the maintenance banner.
+ * cold-starts (it polls /health), and the maintenance banner. When the API has demo access requests switched on
+ * (ADR-0029 §2: its probe answers 204), a "Request a demo account" link swaps the card for the request form (#539).
  */
 @Component({
   selector: 'app-login',
   templateUrl: './login.html',
   styleUrl: './login.scss',
+  imports: [RequestDemo],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Login {
@@ -33,6 +37,9 @@ export class Login {
   protected readonly unreachable = computed(() => this.api().kind === 'unreachable');
   /** Shell's logout failed with a 403, 5xx or network error: the server may still accept the tokens (#208). */
   protected readonly signoutUnconfirmed = inject(ActivatedRoute).snapshot.queryParamMap.get('signout') === 'unconfirmed';
+  /** Hidden until the probe answers 204; a 404, a 503 or a network error keeps it hidden. */
+  protected readonly demoAvailable = toSignal(inject(AccessRequestService).available(), { initialValue: false });
+  protected readonly requesting = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
 

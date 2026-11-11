@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { HealthService } from '../core/health.service';
@@ -131,5 +131,39 @@ describe('Login', () => {
     el.querySelector('form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     expect(q('login-error')?.textContent).toContain('Enter your email');
+  });
+
+  describe('Request a demo account (#539)', () => {
+    it.each([
+      ['a 404 (the feature is off)', (r: TestRequest) => r.flush(null, { status: 404, statusText: 'Not Found' })],
+      ['a maintenance 503', (r: TestRequest) => r.flush(null, { status: 503, statusText: 'x' })],
+      ['a network error', (r: TestRequest) => r.error(new ProgressEvent('error'))],
+      ['a 200 that is not the 204 probe answer', (r: TestRequest) => r.flush({}, { status: 200, statusText: 'OK' })],
+    ])('hides the link on %s', async (_, answer) => {
+      const { fixture, http, q } = await render();
+      expect(q('request-demo-link')).toBeNull(); // hidden until the probe answers
+      answer(http.expectOne({ method: 'GET', url: '/api/access-requests' }));
+      await fixture.whenStable();
+      expect(q('request-demo-link')).toBeNull();
+    });
+
+    it('shows the link on a 204, swaps to the form and back, keeping the maintenance banner', async () => {
+      const { fixture, http, q } = await render();
+      http.expectOne('/health').flush({ status: 'ok', version: 'v', maintenance: true });
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
+      await fixture.whenStable();
+      const link = q('request-demo-link') as HTMLButtonElement;
+      expect(link.type).toBe('button'); // never submits the sign-in form
+      expect(link.textContent).toContain('Request a demo account');
+      link.click();
+      await fixture.whenStable();
+      expect(q('sign-in')).toBeNull();
+      expect(q('request-demo')).not.toBeNull();
+      expect(q('request-maintenance')).not.toBeNull();
+      (q('request-back') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(q('request-demo')).toBeNull();
+      expect(q('sign-in')).not.toBeNull();
+    });
   });
 });
