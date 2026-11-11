@@ -5,6 +5,7 @@ using Desk.Api.AccessRequests;
 using Desk.Api.Positions;
 using Desk.Data.App;
 using Desk.Data.Auth;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -322,6 +323,48 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
         var audit = await api.WaitForAuditAsync(a => a.Kind == AuditKinds.AccessRequestDecision && a.Endpoint == $"DELETE {Base}/{request.Id}", atLeast: 2);
         Assert.Equal([204, 404], audit.Select(a => a.Status).Order());
         Assert.All(audit, a => Assert.Equal(admin.Email, a.UserName));
+    }
+
+    [Fact]
+    public async Task An_email_identity_refuses_gets_409_and_stays_pending()
+    {
+        var (client, _) = await AdminAsync();
+        // Stored before the form's validation existed, or by hand: Identity refuses an address ending in "@".
+        var request = await PendingAsync($"refused-{Guid.NewGuid():N}@");
+
+        var problem = await JsonAsync(await ApproveAsync(client, request.Id), HttpStatusCode.Conflict);
+
+        Assert.Equal("Account not created", problem.GetProperty("title").GetString());
+        Assert.Equal(0, await AccountsAsync(request.Email));
+        Assert.Equal(AccessRequestStatus.Pending, (await RowAsync(request.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task A_role_failure_after_the_create_rolls_the_whole_approval_back()
+    {
+        await using var host = api.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddScoped<IUserValidator<DeskUser>, FailsOnUpdate>()));
+        var (client, _) = await AdminAsync(host);
+        var request = await PendingAsync($"{FailsOnUpdate.Prefix}{Guid.NewGuid():N}@example.com");
+
+        var res = await ApproveAsync(client, request.Id);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
+        Assert.Equal(0, await AccountsAsync(request.Email));
+        var row = await RowAsync(request.Id);
+        Assert.Equal((AccessRequestStatus.Pending, null), (row!.Status, row.AccountId));
+    }
+
+    /// <summary>Accepts the create of a <see cref="Prefix"/> account, then refuses the update that adds its role.</summary>
+    private sealed class FailsOnUpdate : IUserValidator<DeskUser>
+    {
+        public const string Prefix = "rolefail-";
+        private readonly HashSet<string> _created = [];
+
+        public Task<IdentityResult> ValidateAsync(UserManager<DeskUser> manager, DeskUser user) =>
+            Task.FromResult(user.Email?.StartsWith(Prefix, StringComparison.Ordinal) == true && !_created.Add(user.Email)
+                ? IdentityResult.Failed(new IdentityError { Code = "Test", Description = "refused for the test" })
+                : IdentityResult.Success);
     }
 
     [Theory]
