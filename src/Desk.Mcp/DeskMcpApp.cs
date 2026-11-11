@@ -141,10 +141,12 @@ internal sealed class DeskMcpApp(TextWriter stderr, ICredentialPrompt prompt, Fu
         builder.Services.AddSingleton(_ => NewHttpClient(store.Origin));
         builder.Services.AddSingleton(_ => new RequestGate(time));
         builder.Services.AddSingleton<DeskApiClient>();
+        builder.Services.AddSingleton<DeskCatalog>();
         builder.Services
             .AddMcpServer(o => o.ServerInfo = new Implementation { Name = "desk", Title = "Credit desk (read-only)", Version = Version })
             .WithStreamServerTransport(stdin, stdout)
-            .WithTools<DeskTools>();
+            .WithTools<DeskTools>()
+            .WithTools<PositionTools>();
         using var host = builder.Build();
         var log = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Desk.Mcp.Serve");
         if (store.Read() is null)

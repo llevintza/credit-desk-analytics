@@ -227,6 +227,34 @@ public sealed class TableResultTests
     }
 }
 
+public sealed class ColumnarTests
+{
+    [Fact]
+    public void Columns_become_row_arrays_with_values_as_sent()
+    {
+        var data = JsonDocument.Parse("""[[1,2,3],["a",null,"c"],[1250000.25,0.10,1e3]]""").RootElement;
+        var rows = Columnar.ToRows(data);
+        Assert.Equal(3, rows.Count);
+        Assert.Equal("""[1,"a",1250000.25]""", rows[0].ToJsonString());
+        Assert.Equal("""[2,null,0.10]""", rows[1].ToJsonString());
+        Assert.Equal("""[3,"c",1e3]""", rows[2].ToJsonString());
+    }
+
+    [Fact]
+    public void No_columns_or_no_rows_give_no_rows()
+    {
+        Assert.Empty(Columnar.ToRows(JsonDocument.Parse("[]").RootElement));
+        Assert.Empty(Columnar.ToRows(JsonDocument.Parse("[[],[]]").RootElement));
+    }
+
+    [Fact]
+    public void A_short_column_pads_with_null()
+    {
+        var rows = Columnar.ToRows(JsonDocument.Parse("[[1,2],[\"a\"]]").RootElement);
+        Assert.Equal("""[2,null]""", rows[1].ToJsonString());
+    }
+}
+
 public sealed class RedactTests
 {
     [Theory]
