@@ -226,11 +226,16 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u, in
         return values;
     }
 
-    /// <summary>All narrow history: the month-end series plus the daily window (#629). A date in both keeps the daily row.</summary>
+    /// <summary>
+    /// All narrow history: the month-end series plus the daily window (#629). The window replaces the month-end series
+    /// over its whole span: a month-end on a session keeps the daily row, and a calendar month-end on a weekend or holiday
+    /// inside the span (2026-10-31, a Saturday) gets no row, so the window is one unbroken run of sessions.
+    /// </summary>
     public IEnumerable<object?[]> PositionHistoryRows()
     {
-        var daily = HistorySessionDates.ToHashSet();
-        return MonthEndHistoryRows().Where(r => !daily.Contains((DateOnly)r[0]!)).Concat(DailyHistoryRows());
+        if (HistorySessionDates.Count == 0) return MonthEndHistoryRows();
+        var windowStart = HistorySessionDates[^1];
+        return MonthEndHistoryRows().Where(r => (DateOnly)r[0]! < windowStart).Concat(DailyHistoryRows());
     }
 
     /// <summary>

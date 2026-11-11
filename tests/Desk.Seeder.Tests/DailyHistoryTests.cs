@@ -114,10 +114,26 @@ public sealed class DailyHistoryTests
         var monthEnd = new DateOnly(2026, 9, 30);
         var rows = t.PositionHistoryRows().ToList();
         Assert.Equal(rows.Count, rows.Select(r => ((long)r[1]!, (DateOnly)r[0]!)).Distinct().Count()); // the primary key holds
-        Assert.Equal(24 * t.Positions.Count + 42 * t.Positions.Count - t.Positions.Count, rows.Count);
         var onMonthEnd = rows.Where(r => (DateOnly)r[0]! == monthEnd).ToList();
         Assert.Equal(t.Positions.Count, onMonthEnd.Count);
         Assert.Equal(Rows(t.DailyHistoryRows().Where(r => (DateOnly)r[0]! == monthEnd)), Rows(onMonthEnd));
+    }
+
+    [Theory]
+    [InlineData(22)] // window 2026-10-12 .. 2026-11-10 spans Saturday 2026-10-31
+    [InlineData(42)] // window 2026-09-14 .. 2026-11-10 spans 2026-09-30 (a session) and 2026-10-31
+    public void The_window_replaces_the_month_end_series_over_its_span(int sessions)
+    {
+        var t = Build(new DateOnly(2026, 11, 10), sessions);
+        var start = t.HistorySessionDates[^1];
+        var dates = t.PositionHistoryRows().Select(r => (DateOnly)r[0]!).Distinct().ToList();
+        // From the window start on, every date is a session of the window: no weekend month-end breaks the run.
+        Assert.Equal(t.HistorySessionDates.Order(), dates.Where(d => d >= start).Order());
+        Assert.DoesNotContain(new DateOnly(2026, 10, 31), dates);
+        // Before it, the month-end series is untouched.
+        var before = t.MonthEndHistoryRows().Where(r => (DateOnly)r[0]! < start).ToList();
+        Assert.Equal(Rows(before), Rows(t.PositionHistoryRows().Where(r => (DateOnly)r[0]! < start)));
+        Assert.Equal(before.Count + sessions * t.Positions.Count, t.PositionHistoryRows().Count());
     }
 
     [Fact]

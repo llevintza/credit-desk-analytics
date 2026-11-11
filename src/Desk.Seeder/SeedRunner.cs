@@ -16,10 +16,10 @@ public static class SeedRunner
 
     /// <summary>The daily-history window's measured size at scale 1.0, by sessions (#629: <c>history_total</c> growth over the
     /// month-end-only book, fresh database per window, as-of 2026-11-10).</summary>
-    static readonly (int Sessions, double Megabytes)[] MeasuredHistory = [(0, 0), (5, 25), (22, 63), (23, 65), (42, 133)];
+    static readonly (int Sessions, double Megabytes)[] MeasuredHistory = [(0, 0), (5, 25), (22, 60), (23, 63), (24, 65), (42, 139)];
 
-    /// <summary>Above the last measured window, each extra session counts this much (the 23→42 slope, rounded up).</summary>
-    const double HistoryMegabytesPerExtraSession = 3.6;
+    /// <summary>Above the last measured window, each extra session counts this much (the 24→42 slope, rounded up).</summary>
+    const double HistoryMegabytesPerExtraSession = 4.2;
 
     /// <summary>Daily-history size at scale 1.0 for <paramref name="sessions"/> sessions: linear between the measured windows,
     /// the measured slope above them (#629).</summary>

@@ -283,7 +283,7 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
     [Fact]
     public async Task Full_scale_reseed_of_a_full_book_is_refused_at_the_default_cap()
     {
-        // A scale-1.0 book commits at ~271 MB; a reseed of it (with the 22-session daily history, #629) estimates 608 MB,
+        // A scale-1.0 book commits at ~271 MB; a reseed of it (with the 22-session daily history, #629) estimates 605 MB,
         // over the 512 MB default.
         var before = await StateAsync();
         var err = new StringWriter();
@@ -291,7 +291,7 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
         Assert.Equal(SeedOptions.DefaultCapMegabytes, full.CapMegabytes);
         Assert.Equal(2, await SeedRunner.RunAsync(full, db.ConnectionString, new StringWriter(), err,
             (_, _) => Task.FromResult(271L * 1024 * 1024), TestContext.Current.CancellationToken));
-        Assert.Contains("peak estimate is 608 MB", err.ToString());
+        Assert.Contains("peak estimate is 605 MB", err.ToString());
         Assert.Contains("over the 512 MB storage cap", err.ToString());
         Assert.Contains("At the 512 MB default a full-book scale-1.0 reseed is refused on purpose", err.ToString());
         Assert.Equal(before, await StateAsync());
