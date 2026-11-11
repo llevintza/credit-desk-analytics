@@ -24,10 +24,8 @@
     <button type="button" class="close" data-testid="history-close" (click)="closed.emit()" aria-label="Close history (Esc)">✕</button>
   </header>
 
-  @switch (state().kind) {
-    @case ('loading') { <div class="skeleton" aria-busy="true" aria-label="Loading history"></div> }
-    @case ('error') { <div class="error-tile" role="alert" data-testid="history-error">{{ errorMessage() }}</div> }
-  }
+  @if (state().kind === 'loading') { <div class="skeleton" aria-busy="true" aria-label="Loading history"></div> }
+  @if (errorMessage(); as message) { <div class="error-tile" role="alert" data-testid="history-error">{{ message }}</div> }
 
   @if (chart(); as c) {
     <p class="caption" data-testid="history-caption">

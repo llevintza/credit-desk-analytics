@@ -8,6 +8,8 @@ import { PositionHistory } from '../data-access/api.types';
 import { DeskApi } from '../data-access/desk-api';
 import { HistoryMetric, HistoryRange, chartBox, chartGeometry, historyMetrics, rangePoints } from './history-chart';
 
+const metricById = Object.fromEntries(historyMetrics.map((m) => [m.id, m])) as Record<HistoryMetric, (typeof historyMetrics)[number]>;
+
 type State =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
@@ -58,12 +60,12 @@ export class PositionHistoryPanel {
     const h = this.history();
     return h ? rangePoints(h, this.range()) : [];
   });
-  private readonly metricDef = computed(() => historyMetrics.find((m) => m.id === this.metric()) ?? historyMetrics[0]);
+  private readonly metricDef = computed(() => metricById[this.metric()]);
   protected readonly kind = computed(() => this.metricDef().kind);
   protected readonly metricLabel = computed(() => this.metricDef().label);
   protected readonly errorMessage = computed(() => {
     const s = this.state();
-    return s.kind === 'error' ? s.message : '';
+    return s.kind === 'error' ? s.message : null;
   });
   protected readonly chart = computed(() => chartGeometry(this.points(), this.metric()));
   protected readonly sessions = computed(() => {
