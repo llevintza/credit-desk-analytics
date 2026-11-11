@@ -21,6 +21,11 @@ public sealed record AccessRequestView(
     string? DecidedBy,
     Guid? AccountId);
 
+/// <summary>The admin page's header counter (#541): active demo accounts and <c>DEMO_ACCOUNTS_MAX</c>.</summary>
+/// <param name="Active">Demo accounts that are neither expired nor disabled: the count approval's cap check reads.</param>
+/// <param name="Max">The cap, <c>DEMO_ACCOUNTS_MAX</c>.</param>
+public sealed record AccessRequestSummary(int Active, int Max);
+
 /// <summary>
 /// The approval's answer. <see cref="Password"/> is the generated password, present only in the response that created
 /// the account (shown once, ADR-0029 D2 (i)); a repeated approval returns <c>null</c>. Not a record, so no generated
@@ -77,6 +82,11 @@ public static class AccessRequestAdminEndpoints
             .Produces<AccessRequestView[]>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
+        admin.MapGet("/summary", SummaryAsync)
+            .WithName("GetAccessRequestsSummary")
+            .WithSummary($"Active demo accounts (not expired, not disabled) and the cap ({DemoAccountOptions.MaxConfigKey}) approval checks. Live, never cached.")
+            .Produces<AccessRequestSummary>();
+
         admin.MapPost("/{id:long}/approve", ApproveAsync)
             .WithMetadata(SkipRequestAudit.Instance)
             .WithName("ApproveAccessRequest")
@@ -121,6 +131,18 @@ public static class AccessRequestAdminEndpoints
         if (http.Features.Get<AuditFeature>() is { } audit) audit.Rows = rows.Length;
         return TypedResults.Ok(rows);
     }
+
+    /// <summary>The admin page's header counter (#541): the same count approval's cap check reads.</summary>
+    internal static async Task<IResult> SummaryAsync(HttpContext http, AppDbContext db, DemoAccountOptions demo, TimeProvider time, CancellationToken ct)
+    {
+        var active = await ActiveDemoAccountsAsync(db, time.GetUtcNow(), ct);
+        NoStore(http);
+        return TypedResults.Ok(new AccessRequestSummary(active, demo.MaxActive));
+    }
+
+    /// <summary>Demo accounts that can sign in: not expired, not disabled (ADR-0029 §5).</summary>
+    private static Task<int> ActiveDemoAccountsAsync(AppDbContext db, DateTimeOffset now, CancellationToken ct) =>
+        db.Users.AsNoTracking().CountAsync(u => u.IsDemo && !u.IsDisabled && u.ExpiresAt > now, ct);
 
     internal static async Task<IResult> ApproveAsync(
         long id,
@@ -199,7 +221,7 @@ public static class AccessRequestAdminEndpoints
                 $"{DemoAccountOptions.PortfoliosConfigKey} names portfolio ids that don't exist: {string.Join(", ", unknown)}. Fix it first; nothing was granted."),
                 StatusCodes.Status409Conflict, "unknown_portfolios");
 
-        var active = await db.Users.AsNoTracking().CountAsync(u => u.IsDemo && !u.IsDisabled && u.ExpiresAt > now, ct);
+        var active = await ActiveDemoAccountsAsync(db, now, ct);
         if (active >= demo.MaxActive)
             return Done(Conflict("Too many demo accounts",
                 $"{active} demo accounts are active, at the cap of {demo.MaxActive} ({DemoAccountOptions.MaxConfigKey}). Wait for one to expire or disable one."),

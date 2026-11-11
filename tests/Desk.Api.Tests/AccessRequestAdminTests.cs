@@ -90,6 +90,7 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
     {
         { "GET", Base },
         { "GET", $"{Base}?status=pending" },
+        { "GET", $"{Base}/summary" },
         { "POST", $"{Base}/1/approve" },
         { "POST", $"{Base}/1/reject" },
         { "DELETE", $"{Base}/1" },
@@ -111,6 +112,28 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
         var row = await RowAsync(request.Id);
         Assert.Equal((AccessRequestStatus.Pending, null), (row!.Status, row.AccountId));
         Assert.Equal(0, await AccountsAsync(request.Email));
+    }
+
+    [Fact]
+    public async Task Summary_counts_active_demo_accounts_against_the_cap_live()
+    {
+        await using var host = api.WithSettings((DemoAccountOptions.MaxConfigKey, "7"));
+        var (client, _) = await AdminAsync(host);
+
+        var before = await client.GetAsync($"{Base}/summary", Ct);
+        var summary = await JsonAsync(before);
+        Assert.Equal("no-store", before.Headers.CacheControl?.ToString());
+        Assert.Equal(["active", "max"], summary.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(7, summary.GetProperty("max").GetInt32());
+        Assert.Equal(await ActiveDemoAccountsAsync(), summary.GetProperty("active").GetInt32());
+
+        // A CLI viewer never counts; an approval does, and the very next read shows it (never cached).
+        await api.CreateUserAsync(Roles.Viewer);
+        var request = await PendingAsync();
+        await JsonAsync(await ApproveAsync(client, request.Id));
+        var after = await JsonAsync(await client.GetAsync($"{Base}/summary", Ct));
+        Assert.Equal(await ActiveDemoAccountsAsync(), after.GetProperty("active").GetInt32());
+        Assert.Equal(summary.GetProperty("active").GetInt32() + 1, after.GetProperty("active").GetInt32());
     }
 
     [Fact]
