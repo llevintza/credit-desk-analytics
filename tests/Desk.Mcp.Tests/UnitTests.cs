@@ -192,6 +192,39 @@ public sealed class TableResultTests
         var bigger = TableResult.Build(["id", "v"], Rows(returned + 1, 400), TableResult.MaxRows, maxBytes: int.MaxValue);
         Assert.True(Encoding.UTF8.GetByteCount(bigger) > TableResult.MaxBytes);
     }
+
+    [Fact]
+    public void A_paged_endpoints_match_count_drives_the_row_flag()
+    {
+        // The endpoint sent all 5 rows asked for, but 40 matched: cut by rows.
+        var cut = JsonDocument.Parse(TableResult.Build(["id", "v"], Rows(5), 5, matched: 40)).RootElement;
+        Assert.Equal(5, cut.GetProperty("rows_returned").GetInt32());
+        Assert.Equal(40, cut.GetProperty("rows_matched").GetInt32());
+        Assert.Equal("rows", cut.GetProperty("truncated_by").GetString());
+        // Every match sent: not cut. A match count below the rows received never under-reports.
+        var whole = JsonDocument.Parse(TableResult.Build(["id", "v"], Rows(5), 100, matched: 5)).RootElement;
+        Assert.False(whole.GetProperty("truncated").GetBoolean());
+        var low = JsonDocument.Parse(TableResult.Build(["id", "v"], Rows(5), 100, matched: 2)).RootElement;
+        Assert.Equal(5, low.GetProperty("rows_matched").GetInt32());
+    }
+
+    [Fact]
+    public void The_trailer_follows_the_table_and_counts_against_the_byte_cap()
+    {
+        var after = new JsonObject { ["totals"] = new JsonObject { ["mv"] = 1.5m } };
+        var o = JsonDocument.Parse(TableResult.Build(["id", "v"], Rows(2), 100, after: after)).RootElement;
+        var keys = o.EnumerateObject().Select(p => p.Name).ToList();
+        Assert.Equal("totals", keys[^1]);
+        Assert.Equal(1.5m, o.GetProperty("totals").GetProperty("mv").GetDecimal());
+
+        var big = new JsonObject { ["totals"] = new string('t', 60_000) };
+        var text = TableResult.Build(["id", "v"], Rows(500, 40), TableResult.MaxRows, after: big);
+        Assert.True(Encoding.UTF8.GetByteCount(text) <= TableResult.MaxBytes);
+        var cut = JsonDocument.Parse(text).RootElement;
+        Assert.Equal("bytes", cut.GetProperty("truncated_by").GetString());
+        Assert.InRange(cut.GetProperty("rows_returned").GetInt32(), 1, 120);
+        Assert.Equal(500, cut.GetProperty("rows_matched").GetInt32());
+    }
 }
 
 public sealed class RedactTests
