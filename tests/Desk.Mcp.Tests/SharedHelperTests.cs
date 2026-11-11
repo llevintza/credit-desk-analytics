@@ -1,13 +1,14 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Desk.Data.Deals;
 using Desk.Data.Insights;
 using ModelContextProtocol;
 
 namespace Desk.Mcp.Tests;
 
 /// <summary>#556 helpers without a server: argument checks, the multi-table byte cap, and the drift checks that keep the
-/// MCP side's fixed lists (insight grids) equal to the API's.</summary>
+/// MCP side's fixed lists (insight grids, deal fields) equal to the API's.</summary>
 public sealed class SharedHelperTests
 {
     // ---- ToolArgs ----
@@ -175,5 +176,24 @@ public sealed class SharedHelperTests
         Assert.Equal(InsightCatalog.All.Select(g => (g.Source, g.Id, g.Title)), InsightTools.Grids.Select(g => (g.Source, g.Id, g.Title)));
         Assert.All(InsightTools.Grids, g => Assert.False(string.IsNullOrWhiteSpace(g.Grain)));
         Assert.All(InsightTools.Sources, s => Assert.False(string.IsNullOrWhiteSpace(s.Reads)));
+    }
+
+    public static TheoryData<string, string[]> DealRecords => new()
+    {
+        { nameof(DealRow), [.. DealTools.DealFields] },
+        { nameof(DealInfo), [.. DealTools.InfoFields] },
+        { nameof(Tranche), [.. DealTools.TrancheFields] },
+        { nameof(RemitMonth), [.. DealTools.SurveillanceFields] },
+        { nameof(DealPosition), [.. DealTools.PositionFields] },
+    };
+
+    [Theory]
+    [MemberData(nameof(DealRecords))]
+    public void The_deal_fields_are_every_field_of_the_APIs_record(string record, string[] fields)
+    {
+        var type = typeof(DealRow).Assembly.GetType($"Desk.Data.Deals.{record}")!;
+        // The API serializes with the web defaults: camelCase property names, in declaration order.
+        var expected = type.GetConstructors().Single().GetParameters().Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name!));
+        Assert.Equal(expected, fields);
     }
 }

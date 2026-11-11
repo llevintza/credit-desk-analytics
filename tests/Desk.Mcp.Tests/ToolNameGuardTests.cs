@@ -35,6 +35,8 @@ public sealed class ToolNameGuardTests(DeskApiFixture api)
         const withArgs = {
           get_fund_performance: { fund_id: 1, range: "CUSTOM", from: "2026-01", to: "2026-06" },
           get_insight: { source: "surveillance", grid: "oc_cushion_buckets", as_of: "2026-10-06", portfolios: [1, 2], limit: 500 },
+          list_deals: { as_of: "2026-10-06", portfolios: [1, 2], sector: "CLO", status: "Active", held_only: true, limit: 500 },
+          get_deal: { deal_id: 1, as_of: "2026-10-06", portfolios: [1, 2], limit: 500 },
         };
         for (const [name, a] of Object.entries(withArgs)) {
           const d = decideMcp({ tool: `mcp__desk__${name}`, args: a });
@@ -57,7 +59,7 @@ public sealed class ToolNameGuardTests(DeskApiFixture api)
         using var home = new ConfigHome();
         await using var session = await McpSession.StartAsync(api.Host(), home);
         var names = (await session.Client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order().ToList();
-        Assert.Equal(8, names.Count);
+        Assert.Equal(10, names.Count);
         var catalog = string.Join(",", Desk.Data.Catalog.ColumnCatalog.PositionSnapshot.Select(c => c.Name));
 
         var start = new ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -73,7 +75,7 @@ public sealed class ToolNameGuardTests(DeskApiFixture api)
         Assert.Equal(names.Select(n => $"allow mcp__desk__{n}")
             .Append($"allow mcp__desk__query_positions with a filter on each of {count} catalog columns")
             .Append($"allow mcp__desk__get_positions_summary with a filter on each of {count} catalog columns")
-            .Concat(new[] { "get_fund_performance", "get_insight" }.Select(n => $"allow mcp__desk__{n} with every argument set"))
+            .Concat(new[] { "get_fund_performance", "get_insight", "list_deals", "get_deal" }.Select(n => $"allow mcp__desk__{n} with every argument set"))
             .Append("BLOCK mcp__desk__dispatch_ingest"), lines);
         TestContext.Current.SendDiagnosticMessage(string.Join(Environment.NewLine, lines));
     }
