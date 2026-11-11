@@ -17,13 +17,14 @@
   <p class="notice" [class.bad]="n.tone === 'bad'" [attr.role]="n.tone === 'bad' ? 'alert' : 'status'" data-testid="notice">{{ n.text }}</p>
 }
 
-@switch (state().kind) {
+@let s = state();
+@switch (s.kind) {
   @case ('loading') { <div class="skeleton" aria-busy="true" aria-label="Loading access requests"></div> }
   @case ('off') { <p class="empty" data-testid="off">Demo access requests are switched off on this server (ACCESS_REQUESTS_ENABLED).</p> }
   @case ('forbidden') { <p class="error-tile" role="alert" data-testid="forbidden">Only an admin can see access requests.</p> }
   @case ('error') { <div class="error-tile" role="alert" data-testid="error">Could not load access requests. <button type="button" data-testid="retry" (click)="reload()">Retry</button></div> }
   @case ('ready') {
-    @if (rows().length === 0) {
+    @if (s.rows.length === 0) {
       <p class="empty" data-testid="empty">No {{ filter() === 'all' ? '' : filter() + ' ' }}requests.</p>
     } @else {
       <div class="scroll">
@@ -33,7 +34,7 @@
               <th scope="col">Created</th><th scope="col">Decided</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
-            @for (r of rows(); track r.id) {
+            @for (r of s.rows; track r.id) {
               <tr [attr.data-testid]="'row-' + r.id">
                 <th scope="row" data-label="Email" class="email">{{ r.email }}</th>
                 <td data-label="Name">{{ r.name ?? '—' }}</td>

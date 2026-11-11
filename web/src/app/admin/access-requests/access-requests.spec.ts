@@ -13,7 +13,7 @@ const row = (id: number, over: Partial<AccessRequestView> = {}): AccessRequestVi
   createdAt: '2026-11-10T09:30:00Z', decidedAt: null, decidedBy: null, accountId: null, ...over,
 });
 
-interface Internals { issued: () => unknown; copied: () => string }
+interface Internals { issued: () => unknown; copied: () => string; confirm: () => void }
 
 describe('Access requests page (ADR-0029, #541)', () => {
   async function render() {
@@ -252,8 +252,9 @@ describe('Access requests page (ADR-0029, #541)', () => {
   });
 
   it('reject: confirm, then reload; 409 (already approved) shows the reason; Cancel and Escape do nothing', async () => {
-    const { q, http, click, load, reloaded, settle } = await render();
+    const { q, http, click, load, reloaded, settle, internals } = await render();
     await load([row(1), row(2)]);
+    internals().confirm(); // no dialog open: nothing to confirm
 
     await click('reject-1');
     expect(q('confirm')?.textContent).toContain('Reject this request?');
@@ -269,9 +270,13 @@ describe('Access requests page (ADR-0029, #541)', () => {
     await click('confirm-ok');
     const reject = http.expectOne(`${URL}/1/reject`);
     expect(reject.request.method).toBe('POST');
-    // While it runs, Cancel and a second confirm do nothing.
+    // While it runs, Cancel, Escape and a second confirm do nothing.
     await click('confirm-cancel');
+    q('confirm')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
     expect(q('confirm')).not.toBeNull();
+    internals().confirm();
+    http.expectNone(`${URL}/1/reject`);
     reject.flush(row(1, { status: 'rejected' }));
     await reloaded([row(2)]);
     expect(q('notice')?.textContent).toBe('Rejected the request from visitor1@example.com.');

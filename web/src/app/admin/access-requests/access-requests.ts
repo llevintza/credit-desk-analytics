@@ -102,11 +102,6 @@ export class AccessRequestsPage {
     { initialValue: null },
   );
 
-  protected readonly rows = computed(() => {
-    const s = this.state();
-    return s.kind === 'ready' ? s.rows : [];
-  });
-
   protected readonly atCap = computed(() => {
     const s = this.summary();
     return s !== null && s.active >= s.max;
@@ -183,7 +178,7 @@ export class AccessRequestsPage {
 
   protected copy(): void {
     const secret = this.issued()?.secret;
-    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+    const clipboard = navigator.clipboard as Clipboard | undefined; // absent outside a secure context
     if (!secret || !clipboard) {
       this.copied.set('failed');
       return;
