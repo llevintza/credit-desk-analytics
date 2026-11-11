@@ -1,0 +1,111 @@
+<section class="toolbar" aria-label="Access request controls">
+  <div class="filters" role="group" aria-label="Status">
+    @for (f of filters; track f.value) {
+      <button type="button" [attr.data-testid]="'filter-' + f.value" [class.active]="f.value === filter()" [attr.aria-pressed]="f.value === filter()"
+              (click)="setFilter(f.value)">{{ f.label }}</button>
+    }
+  </div>
+  <button type="button" data-testid="reload" (click)="reload()">Reload</button>
+  <span class="spacer"></span>
+  @if (summary(); as s) {
+    <span class="counter" [class.bad]="atCap()" data-testid="demo-counter"
+          title="Active (unexpired, not disabled) demo accounts against DEMO_ACCOUNTS_MAX">Demo accounts: {{ s.active }} / {{ s.max }}</span>
+  }
+</section>
+
+@if (notice(); as n) {
+  <p class="notice" [class.bad]="n.tone === 'bad'" [attr.role]="n.tone === 'bad' ? 'alert' : 'status'" data-testid="notice">{{ n.text }}</p>
+}
+
+@let s = state();
+@switch (s.kind) {
+  @case ('loading') { <div class="skeleton" aria-busy="true" aria-label="Loading access requests"></div> }
+  @case ('off') { <p class="empty" data-testid="off">Demo access requests are switched off on this server (ACCESS_REQUESTS_ENABLED).</p> }
+  @case ('forbidden') { <p class="error-tile" role="alert" data-testid="forbidden">Only an admin can see access requests.</p> }
+  @case ('error') { <div class="error-tile" role="alert" data-testid="error">Could not load access requests. <button type="button" data-testid="retry" (click)="reload()">Retry</button></div> }
+  @case ('ready') {
+    @if (s.rows.length === 0) {
+      <p class="empty" data-testid="empty">No {{ filter() === 'all' ? '' : filter() + ' ' }}requests.</p>
+    } @else {
+      <div class="scroll">
+        <table data-testid="requests">
+          <thead>
+            <tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Purpose</th><th scope="col">Status</th>
+              <th scope="col">Created</th><th scope="col">Decided</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            @for (r of s.rows; track r.id) {
+              <tr [attr.data-testid]="'row-' + r.id">
+                <th scope="row" data-label="Email" class="email">{{ r.email }}</th>
+                <td data-label="Name">{{ r.name ?? '—' }}</td>
+                <td data-label="Purpose" class="purpose">{{ r.purpose ?? '—' }}</td>
+                <td data-label="Status"><span class="status" [attr.data-status]="r.status">{{ r.status }}</span></td>
+                <td data-label="Created">{{ whenText(r.createdAt) }}</td>
+                <td data-label="Decided">{{ r.decidedAt ? whenText(r.decidedAt) + (r.decidedBy ? ' by ' + r.decidedBy : '') : '—' }}</td>
+                <td class="actions">
+                  @if (r.status === 'pending') {
+                    <button type="button" class="primary" [attr.data-testid]="'approve-' + r.id" [attr.aria-label]="'Approve ' + r.email"
+                            (click)="ask('approve', r)">Approve</button>
+                    <button type="button" [attr.data-testid]="'reject-' + r.id" [attr.aria-label]="'Reject ' + r.email" (click)="ask('reject', r)">Reject</button>
+                  }
+                  <button type="button" class="danger" [attr.data-testid]="'delete-' + r.id" [attr.aria-label]="'Delete the request from ' + r.email"
+                          (click)="ask('delete', r)">Delete</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+}
+
+@if (confirming(); as c) {
+  <div class="backdrop">
+    <div class="dialog" tabindex="-1" (keydown)="onDialogKey($event)" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" data-testid="confirm">
+      <h2 id="confirm-title">
+        @switch (c.action) { @case ('approve') { Approve this request? } @case ('reject') { Reject this request? } @case ('delete') { Delete this request? } }
+      </h2>
+      <div id="confirm-body">
+        <p class="who">{{ c.request.email }}</p>
+        @switch (c.action) {
+          @case ('approve') {
+            <p>This creates a demo viewer account and shows its password once.</p>
+            @if (atCap()) { <p class="bad" data-testid="cap-warning">Demo accounts are at the cap; the server will refuse this.</p> }
+          }
+          @case ('reject') { <p>The visitor gets no account. They can send a new request.</p> }
+          @case ('delete') {
+            <p>This erases the request (deletion on request).</p>
+            @if (c.request.status === 'approved') { <p class="hint" data-testid="account-stays">{{ accountStaysHint }}</p> }
+          }
+        }
+      </div>
+      <div class="buttons">
+        <button type="button" data-testid="confirm-cancel" [disabled]="busy()" (click)="cancel()" #first>Cancel</button>
+        <button type="button" data-testid="confirm-ok" [class.primary]="c.action === 'approve'" [class.danger]="c.action !== 'approve'"
+                [disabled]="busy()" (click)="confirm()">
+          {{ busy() ? 'Working…' : (c.action === 'approve' ? 'Approve' : c.action === 'reject' ? 'Reject' : 'Delete') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (issued(); as i) {
+  <div class="backdrop">
+    <div class="dialog" tabindex="-1" (keydown)="onDialogKey($event)" role="dialog" aria-modal="true" aria-labelledby="issued-title" data-testid="password-panel">
+      <h2 id="issued-title">Account created</h2>
+      <p>Share this password with <strong>{{ i.email }}</strong> out of band. It is shown once: it is not stored anywhere, and closing this panel clears it.</p>
+      <code class="secret" data-testid="password">{{ i.secret }}</code>
+      @if (i.expiresAt) { <p class="muted" data-testid="expires">The account expires {{ whenText(i.expiresAt) }}.</p> }
+      <div class="buttons">
+        @switch (copied()) {
+          @case ('done') { <span class="note" role="status" data-testid="copy-status">Copied.</span> }
+          @case ('failed') { <span class="note bad" role="alert" data-testid="copy-status">Could not copy. Select the password instead.</span> }
+        }
+        <button type="button" data-testid="copy" (click)="copy()">Copy</button>
+        <button type="button" class="primary" data-testid="close-panel" (click)="closePanel()" #first>Done</button>
+      </div>
+    </div>
+  </div>
+}
