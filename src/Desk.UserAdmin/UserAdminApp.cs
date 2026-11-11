@@ -58,7 +58,7 @@ public sealed class UserAdminApp(TextWriter stdout, TextWriter stderr, ILoggerFa
             ct.ThrowIfCancellationRequested();
             return options.Command switch
             {
-                UserAdminCommand.Add => await AddAsync(users, options, ct),
+                UserAdminCommand.Add => await AddAsync(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), options, ct),
                 UserAdminCommand.List => await ListAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), ct),
                 UserAdminCommand.Disable => await DisableAsync(users, options.Email!, ct),
                 UserAdminCommand.Grant => await GrantAsync(users, scope.ServiceProvider.GetRequiredService<AppDbContext>(), options, ct),
@@ -95,25 +95,24 @@ public sealed class UserAdminApp(TextWriter stdout, TextWriter stderr, ILoggerFa
         return services.BuildServiceProvider();
     }
 
-    private async Task<int> AddAsync(UserManager<DeskUser> users, UserAdminOptions o, CancellationToken ct)
+    private async Task<int> AddAsync(UserManager<DeskUser> users, AppDbContext db, UserAdminOptions o, CancellationToken ct)
     {
         var expiresAt = UserAdminOptions.ExpiryInstant(o.Expires!.Value);
         if (expiresAt <= _time.GetUtcNow())
             return await FailAsync($"--expires {o.Expires:yyyy-MM-dd} is in the past.");
-        if (await users.FindByEmailAsync(o.Email!) is not null)
-            return await FailAsync($"An account for {o.Email} already exists. Use reset to issue a new password.");
 
-        ct.ThrowIfCancellationRequested();
-        var password = PasswordGenerator.Generate();
-        var user = new DeskUser { UserName = o.Email, Email = o.Email, EmailConfirmed = true, ExpiresAt = expiresAt };
-        var created = await users.CreateAsync(user, password);
-        if (!created.Succeeded)
-            return await FailAsync(Describe(created));
-        ct.ThrowIfCancellationRequested();
-        Check(await users.AddToRoleAsync(user, o.Role!));
+        // The create path shared with the API's access-request approval (ADR-0029, #540). The CLI grants nothing on add.
+        var result = await AccountProvisioner.CreateAsync(users, db, new NewAccount(o.Email!, o.Role!, expiresAt), _time.GetUtcNow(), ct);
+        switch (result.Outcome)
+        {
+            case ProvisionOutcome.EmailTaken:
+                return await FailAsync($"An account for {o.Email} already exists. Use reset to issue a new password.");
+            case ProvisionOutcome.Refused:
+                return await FailAsync(result.Error!);
+        }
 
         await stdout.WriteLineAsync($"Created {o.Role} account {o.Email}, valid through {o.Expires:yyyy-MM-dd} (UTC).");
-        await PrintPasswordOnceAsync(password);
+        await PrintPasswordOnceAsync(result.Password!);
         return 0;
     }
 
@@ -254,5 +253,5 @@ public sealed class UserAdminApp(TextWriter stdout, TextWriter stderr, ILoggerFa
             throw new InvalidOperationException(Describe(result));
     }
 
-    private static string Describe(IdentityResult result) => string.Join(" ", result.Errors.Select(e => e.Description));
+    private static string Describe(IdentityResult result) => AccountProvisioner.Describe(result);
 }

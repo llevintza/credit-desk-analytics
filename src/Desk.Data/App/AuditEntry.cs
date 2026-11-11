@@ -24,4 +24,9 @@ public static class AuditKinds
     public const string LoginFailure = "login_failure";
     /// <summary>An anonymous demo access request that reached the database (ADR-0029): no user name, never the email.</summary>
     public const string AccessRequest = "access_request";
+    /// <summary>
+    /// An admin's approve, reject or delete of a demo access request (ADR-0029 §4, #540): the action and the request id in
+    /// the endpoint, the admin as the user; never the requester's email or a password.
+    /// </summary>
+    public const string AccessRequestDecision = "access_decision";
 }

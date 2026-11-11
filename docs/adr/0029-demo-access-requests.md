@@ -80,6 +80,7 @@ Approval is refused with 409 and no side effects when the active demo accounts a
 ### 2. Off switch and the form's probe
 
 - `ACCESS_REQUESTS_ENABLED` (default `false`; only exactly `true` turns it on). Off, `POST /api/access-requests` returns 404 and is left out of the OpenAPI document. It stays off in production until #542 (the purge) has merged: stored emails need an enforced retention first.
+- The admin endpoints (§1) sit behind the same switch (#540): off, none of them is mapped (404) and the OpenAPI document names no access-request path. One switch turns the whole queue on or off; a request stored while it was on is still purged by #542, and Leo can switch it on to erase one sooner.
 - The form learns whether the feature is on from `GET /api/access-requests`: 204 when on, 404 when off. It's answered from configuration, never touches the database, writes no audit row, and is left out of the OpenAPI document when off. The login page hides the link on a 404 or a network error (#539).
 
 ### 3. Abuse controls (D5 (a))

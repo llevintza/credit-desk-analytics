@@ -42,6 +42,9 @@ namespace Desk.Api;
 [JsonSerializable(typeof(UsageReport))]
 [JsonSerializable(typeof(AccessRequestBody))]
 [JsonSerializable(typeof(AccessRequestReceived))]
+[JsonSerializable(typeof(AccessRequestView))]
+[JsonSerializable(typeof(AccessRequestView[]))]
+[JsonSerializable(typeof(AccessRequestApproval))]
 // P3 grid cells are object: the runtime types they can hold must be known to the generator.
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(decimal))]
