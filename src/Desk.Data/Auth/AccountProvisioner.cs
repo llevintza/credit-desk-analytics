@@ -67,8 +67,9 @@ public sealed class ProvisionResult
 }
 
 /// <summary>
-/// The one create-account path (ADR-0029 §1), shared by <c>Desk.UserAdmin add</c> and the API's access-request approval
-/// (#540): a <see cref="PasswordGenerator"/> password stored only as its hash, the role, the expiry and the grants.
+/// The generated-password create path (ADR-0029 §1), shared by <c>Desk.UserAdmin add</c> and the API's access-request
+/// approval (#540). <c>DEMO_ACCOUNTS_JSON</c> accounts (<c>DemoAccounts</c>) are created separately, with the password
+/// the entry gives. It sets: a <see cref="PasswordGenerator"/> password stored only as its hash, the role, the expiry and the grants.
 /// It never logs. It opens no transaction of its own: Identity's create saves the account, then a second save writes
 /// the role and the grants, so a caller that needs all or nothing (the approval) wraps it in one.
 /// </summary>
