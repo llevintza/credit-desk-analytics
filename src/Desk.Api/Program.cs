@@ -45,9 +45,11 @@ builder.Services.AddSingleton<AuditRetention>();
 // ADR-0029: ACCESS_REQUESTS_ENABLED (default off) and the pending cap, read once here.
 builder.Services.AddSingleton<AccessRequestOptions>();
 builder.Services.AddSingleton<DemoAccountOptions>();
+builder.Services.AddSingleton<AccessRequestRetention>();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddHostedService<AuditPurgeTimer>();
+builder.Services.AddHostedService<AccessRequestPurgeTimer>();
 builder.Services.AddSingleton<GridRepository>();
 builder.Services.AddSingleton<FundRepository>();
 builder.Services.AddSingleton<DealRepository>();

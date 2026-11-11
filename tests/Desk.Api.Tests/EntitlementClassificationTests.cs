@@ -46,6 +46,7 @@ public sealed partial class EntitlementClassificationTests(PostgresApiFactory ap
         ["/api/admin/usage"] = "audit counts per user, route templates and timings; no portfolio ids or positions (ADR-0021 amendment 2026-10-16)",
         ["/api/access-requests"] = "anonymous demo access request and its on/off probe; stores a request, returns no data (ADR-0029 §6 amendment)",
         ["/api/admin/access-requests"] = "admin list of demo access requests: emails, names, purposes; no portfolio-owned data (ADR-0029 §6 amendment)",
+        ["/api/admin/access-requests/summary"] = "admin header counter: active demo accounts and DEMO_ACCOUNTS_MAX; no portfolio-owned data (ADR-0029 §6 amendment, #542)",
         ["/api/admin/access-requests/{id}"] = "admin erase of one access request; returns no data (ADR-0029 §6 amendment)",
         ["/api/admin/access-requests/{id}/approve"] = "admin approval: creates a demo account, returns the request, its expiry, the DEMO_PORTFOLIOS ids it was granted and a password; no portfolio-owned data (ADR-0029 §6 amendment)",
         ["/api/admin/access-requests/{id}/reject"] = "admin rejection of one access request; returns the request row (ADR-0029 §6 amendment)",
