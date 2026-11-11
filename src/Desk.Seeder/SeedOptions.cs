@@ -1,4 +1,5 @@
 using System.Globalization;
+using Desk.Data.Calendar;
 
 namespace Desk.Seeder;
 
@@ -35,6 +36,9 @@ public sealed record SeedOptions(int Seed, decimal Scale, bool IfChanged, bool F
         }
         if (o.Scale is <= 0 or > 2) throw new ArgumentException("--scale must be in (0, 2]");
         if (o.CapMegabytes <= 0) throw new ArgumentException("--cap-mb must be a positive number of megabytes");
+        // The snapshot is a trading session's close: a weekend or NYSE holiday has no batch (ADR-0033).
+        if (!NyseCalendar.IsTradingDay(o.AsOf))
+            throw new ArgumentException($"--as-of {o.AsOf:yyyy-MM-dd} is not an NYSE trading day (weekend or exchange holiday)");
         if (o.IfChanged && o.Force) throw new ArgumentException("--if-changed and --force are mutually exclusive");
         // Be explicit about intent: a reseed truncates every seeded table (README §14.3).
         if (!o.IfChanged && !o.Force && !o.SizeReportOnly)
@@ -48,6 +52,6 @@ public sealed record SeedOptions(int Seed, decimal Scale, bool IfChanged, bool F
         catch (FormatException e) { throw new FormatException($"--as-of must be yyyy-MM-dd: {e.Message}", e); }
     }
 
-    /// <summary>The last completed business day: the overnight batch's as-of date.</summary>
+    /// <summary>The last completed NYSE session before today's UTC date: the overnight batch's as-of date (ADR-0033).</summary>
     public static DateOnly DefaultAsOf(TimeProvider time) => Generation.Tables.PreviousBusinessDay(DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime));
 }
