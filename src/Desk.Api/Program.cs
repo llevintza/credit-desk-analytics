@@ -44,6 +44,7 @@ builder.Services.AddSingleton<AuditQueue>();
 builder.Services.AddSingleton<AuditRetention>();
 // ADR-0029: ACCESS_REQUESTS_ENABLED (default off) and the pending cap, read once here.
 builder.Services.AddSingleton<AccessRequestOptions>();
+builder.Services.AddSingleton<DemoAccountOptions>();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddHostedService<AuditPurgeTimer>();
@@ -137,6 +138,7 @@ api.MapDealEndpoints();
 api.MapMarksEndpoints();
 api.MapAdminEndpoints();
 api.MapAccessRequestEndpoints(app.Services.GetRequiredService<AccessRequestOptions>());
+api.MapAccessRequestAdminEndpoints(app.Services.GetRequiredService<AccessRequestOptions>());
 api.MapFallback(() => Results.NotFound()).ExcludeFromDescription();
 
 // Client-side routes fall back to the SPA; /api/* never does. /swagger and /openapi are
