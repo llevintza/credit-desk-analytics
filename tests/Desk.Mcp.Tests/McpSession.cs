@@ -105,22 +105,57 @@ internal sealed class McpSession : IAsyncDisposable
     }
 }
 
-/// <summary>The requests a <see cref="RecordingHandler"/> saw, as "METHOD /path".</summary>
+/// <summary>
+/// The requests a <see cref="RecordingHandler"/> saw, as "METHOD /path" (and with the query in <see cref="Uris"/>), and the
+/// most that were in flight at once. <see cref="Hold"/> keeps each request open that long, so overlap would show.
+/// </summary>
 internal sealed class RequestLog
 {
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _seen = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _uris = new();
+    private int _inFlight;
+    private int _max;
 
     public IReadOnlyList<string> All => [.. _seen];
 
-    public void Add(HttpRequestMessage request) => _seen.Enqueue($"{request.Method} {request.RequestUri!.AbsolutePath}");
+    /// <summary>Every request as "METHOD /path?query".</summary>
+    public IReadOnlyList<string> Uris => [.. _uris];
+
+    public int MaxInFlight => Volatile.Read(ref _max);
+
+    public TimeSpan Hold { get; set; }
+
+    public void Add(HttpRequestMessage request)
+    {
+        _seen.Enqueue($"{request.Method} {request.RequestUri!.AbsolutePath}");
+        _uris.Enqueue($"{request.Method} {request.RequestUri!.PathAndQuery}");
+    }
+
+    public void Enter()
+    {
+        var now = Interlocked.Increment(ref _inFlight);
+        for (var max = Volatile.Read(ref _max); now > max; max = Volatile.Read(ref _max))
+            if (Interlocked.CompareExchange(ref _max, now, max) == max) break;
+    }
+
+    public void Exit() => Interlocked.Decrement(ref _inFlight);
 }
 
 /// <summary>Records each request in a <see cref="RequestLog"/> and passes it on.</summary>
 internal sealed class RecordingHandler(RequestLog log, HttpMessageHandler inner) : DelegatingHandler(inner)
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         log.Add(request);
-        return base.SendAsync(request, cancellationToken);
+        log.Enter();
+        try
+        {
+            if (log.Hold > TimeSpan.Zero) await Task.Delay(log.Hold, cancellationToken);
+            return await base.SendAsync(request, cancellationToken);
+        }
+        finally
+        {
+            log.Exit();
+        }
     }
 }
