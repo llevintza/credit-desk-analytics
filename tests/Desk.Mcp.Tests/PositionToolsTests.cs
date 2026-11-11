@@ -264,6 +264,31 @@ public sealed class PositionToolsTests(DeskApiFixture api)
     }
 
     [Fact]
+    public async Task A_combined_filter_matches_the_same_rows_as_the_equivalent_set_filter()
+    {
+        await using var s = await SignedInAsync();
+        var combined = await s.Session.JsonAsync("query_positions", """
+            {"columns":["rating_composite"],"limit":500,"filters":{"rating_composite":{"filterType":"text","operator":"OR",
+             "conditions":[{"filterType":"text","type":"equals","filter":"AAA"},{"filterType":"text","type":"equals","filter":"AA"}]}}}
+            """);
+        var set = await s.Session.JsonAsync("query_positions",
+            """{"columns":["rating_composite"],"limit":1,"filters":{"rating_composite":{"filterType":"set","values":["AAA","AA"]}}}""");
+        var matched = combined.GetProperty("rows_matched").GetInt32();
+        Assert.True(matched > 0);
+        Assert.Equal(set.GetProperty("rows_matched").GetInt32(), matched);
+        var at = Columns(combined).IndexOf("rating_composite");
+        Assert.All(Rows(combined), r => Assert.Contains(r[at].GetString(), new[] { "AAA", "AA" }));
+    }
+
+    [Fact]
+    public async Task A_blank_as_of_reads_the_latest_date()
+    {
+        await using var s = await SignedInAsync();
+        var result = await s.Session.JsonAsync("get_positions_summary", """{"as_of":"  ","columns":["market_value"]}""");
+        Assert.Equal(DeskApiFixture.AsOf.ToString("yyyy-MM-dd"), result.GetProperty("as_of").GetString());
+    }
+
+    [Fact]
     public async Task An_unknown_as_of_date_is_the_APIs_clean_400()
     {
         await using var s = await SignedInAsync();
