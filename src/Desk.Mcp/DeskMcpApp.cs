@@ -147,7 +147,8 @@ internal sealed class DeskMcpApp(TextWriter stderr, ICredentialPrompt prompt, Fu
             .WithStreamServerTransport(stdin, stdout)
             .WithTools<DeskTools>()
             .WithTools<PositionTools>()
-            .WithTools<FundTools>();
+            .WithTools<FundTools>()
+            .WithTools<InsightTools>();
         using var host = builder.Build();
         var log = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Desk.Mcp.Serve");
         if (store.Read() is null)

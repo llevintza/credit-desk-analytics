@@ -1,11 +1,13 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Desk.Data.Insights;
 using ModelContextProtocol;
 
 namespace Desk.Mcp.Tests;
 
-/// <summary>#556 helpers without a server: argument checks, the multi-table byte cap.</summary>
+/// <summary>#556 helpers without a server: argument checks, the multi-table byte cap, and the drift checks that keep the
+/// MCP side's fixed lists (insight grids) equal to the API's.</summary>
 public sealed class SharedHelperTests
 {
     // ---- ToolArgs ----
@@ -162,5 +164,16 @@ public sealed class SharedHelperTests
         var root = JsonDocument.Parse(TableResult.BuildSections([], Assemble)).RootElement;
         Assert.False(root.GetProperty("truncated").GetBoolean());
         Assert.Empty(root.GetProperty("tables").EnumerateArray());
+    }
+
+    // ---- drift: the MCP side's fixed lists against the API's ----
+
+    [Fact]
+    public void The_insight_grids_match_the_APIs_catalog_in_order()
+    {
+        Assert.Equal(InsightCatalog.Sources, InsightTools.Sources.Select(s => s.Source));
+        Assert.Equal(InsightCatalog.All.Select(g => (g.Source, g.Id, g.Title)), InsightTools.Grids.Select(g => (g.Source, g.Id, g.Title)));
+        Assert.All(InsightTools.Grids, g => Assert.False(string.IsNullOrWhiteSpace(g.Grain)));
+        Assert.All(InsightTools.Sources, s => Assert.False(string.IsNullOrWhiteSpace(s.Reads)));
     }
 }

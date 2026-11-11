@@ -91,13 +91,13 @@ public sealed class ToolsTests(DeskApiFixture api)
     }
 
     [Fact]
-    public async Task The_server_offers_exactly_the_six_read_only_tools()
+    public async Task The_server_offers_exactly_the_eight_read_only_tools()
     {
         var (session, home) = await SignedInAsync();
         using var _ = home;
         await using var __ = session;
         var tools = await session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(["get_as_of_dates", "get_fund_performance", "get_positions_summary", "list_columns", "list_portfolios", "query_positions"], tools.Select(t => t.Name).Order());
+        Assert.Equal(["get_as_of_dates", "get_fund_performance", "get_insight", "get_positions_summary", "list_columns", "list_insight_sources", "list_portfolios", "query_positions"], tools.Select(t => t.Name).Order());
         Assert.All(tools, t =>
         {
             var a = t.ProtocolTool.Annotations!;
