@@ -146,7 +146,8 @@ internal sealed class DeskMcpApp(TextWriter stderr, ICredentialPrompt prompt, Fu
             .AddMcpServer(o => o.ServerInfo = new Implementation { Name = "desk", Title = "Credit desk (read-only)", Version = Version })
             .WithStreamServerTransport(stdin, stdout)
             .WithTools<DeskTools>()
-            .WithTools<PositionTools>();
+            .WithTools<PositionTools>()
+            .WithTools<FundTools>();
         using var host = builder.Build();
         var log = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Desk.Mcp.Serve");
         if (store.Read() is null)

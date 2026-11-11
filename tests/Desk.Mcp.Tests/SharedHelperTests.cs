@@ -75,6 +75,12 @@ public sealed class SharedHelperTests
         Assert.Equal("""{"deal_id":5,"sub_sector":null}""", o.ToJsonString());
     }
 
+    [Theory]
+    [InlineData("Balance", "balance")]
+    [InlineData("IRR", "irr")]
+    [InlineData(" Net flows ", "net_flows")]
+    public void A_fund_measure_label_becomes_a_column_name(string label, string expected) => Assert.Equal(expected, FundTools.Key(label));
+
     // ---- TableResult.BuildSections ----
 
     private static List<JsonArray> Rows(int n, int width = 1) =>
