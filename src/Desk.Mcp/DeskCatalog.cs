@@ -54,7 +54,7 @@ internal sealed class DeskCatalog(DeskApiClient api)
         var unknown = names.Where(n => !columns.ContainsKey(n)).Distinct(StringComparer.Ordinal).ToList();
         if (unknown.Count == 0) return;
         var shown = string.Join(", ", unknown.Take(5).Select(Quote)) + (unknown.Count > 5 ? $" and {unknown.Count - 5} more" : "");
-        throw new McpException(Redact.Text($"Unknown {what}{(unknown.Count > 1 ? "s" : "")}: {shown}. Call list_columns for the valid names; nothing was sent."));
+        throw new McpException(Redact.Text($"Unknown {what}{(unknown.Count > 1 ? "s" : "")}: {shown}. Call list_columns for the valid names (restart desk-mcp if the desk was just deployed: it reads the catalog once); nothing was sent."));
     }
 
     /// <summary>A name as the error shows it: quoted, JSON-escaped and cut at 64 characters, so input can't shape the message.</summary>

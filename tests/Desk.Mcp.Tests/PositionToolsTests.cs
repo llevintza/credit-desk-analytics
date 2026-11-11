@@ -83,6 +83,7 @@ public sealed class PositionToolsTests(DeskApiFixture api)
         var error = await s.Session.ErrorAsync("query_positions", args);
         Assert.Contains(expected, error);
         Assert.Contains("list_columns", error);
+        Assert.Contains("restart desk-mcp if the desk was just deployed", error);
         Assert.DoesNotContain(Query, s.Session.Requests.All);
         // The summary tool shares the check (it takes no sort).
         if (!args.Contains("\"sort\"", StringComparison.Ordinal))
