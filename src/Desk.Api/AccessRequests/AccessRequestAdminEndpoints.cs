@@ -130,6 +130,24 @@ public static class AccessRequestAdminEndpoints
         IDataSourceRegistry sources,
         DemoAccountOptions demo,
         AuditQueue audit,
+        AccessRequestRetention retention,
+        TimeProvider time,
+        ILoggerFactory loggers,
+        CancellationToken ct)
+    {
+        var result = await ApproveCoreAsync(id, http, db, users, sources, demo, audit, time, loggers, ct);
+        await retention.PurgeAfterWriteAsync(db, loggers, ct);
+        return result;
+    }
+
+    private static async Task<IResult> ApproveCoreAsync(
+        long id,
+        HttpContext http,
+        AppDbContext db,
+        UserManager<DeskUser> users,
+        IDataSourceRegistry sources,
+        DemoAccountOptions demo,
+        AuditQueue audit,
         TimeProvider time,
         ILoggerFactory loggers,
         CancellationToken ct)
@@ -218,6 +236,14 @@ public static class AccessRequestAdminEndpoints
     }
 
     internal static async Task<IResult> RejectAsync(
+        long id, HttpContext http, AppDbContext db, AuditQueue audit, AccessRequestRetention retention, TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var result = await RejectCoreAsync(id, http, db, audit, time, loggers, ct);
+        await retention.PurgeAfterWriteAsync(db, loggers, ct);
+        return result;
+    }
+
+    private static async Task<IResult> RejectCoreAsync(
         long id, HttpContext http, AppDbContext db, AuditQueue audit, TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
@@ -254,13 +280,17 @@ public static class AccessRequestAdminEndpoints
     }
 
     internal static async Task<IResult> DeleteAsync(
-        long id, HttpContext http, AppDbContext db, AuditQueue audit, TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
+        long id, HttpContext http, AppDbContext db, AuditQueue audit, AccessRequestRetention retention, TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({DecisionLock})", ct);
-        var deleted = await db.AccessRequests.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
-        await tx.CommitAsync(ct);
+        int deleted;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({DecisionLock})", ct);
+            deleted = await db.AccessRequests.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        await retention.PurgeAfterWriteAsync(db, loggers, ct);
 
         var status = deleted == 1 ? StatusCodes.Status204NoContent : StatusCodes.Status404NotFound;
         audit.Enqueue(AuditKinds.AccessRequestDecision, http.User.Identity!.Name, $"DELETE /api{Path}/{id}", status, started, time);
