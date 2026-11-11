@@ -57,6 +57,9 @@ internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
 {
     public const string QueryPath = "/api/positions/query";
 
+    /// <summary>The API's sort-key cap (<c>GridQueryNormalizer.MaxSortColumns</c>).</summary>
+    public const int MaxSortKeys = 5;
+
     private const string TotalsNote =
         "totals cover every filtered row, not just the rows returned. They mix aggregations: sums are net (longs and shorts offset), "
         + "while weighted averages (spreads, yields, durations, prices) are weighted by gross |MV| or by face, so they are not sums; "
@@ -115,6 +118,9 @@ internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
             date = DateOnly.TryParseExact(asOf.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
                 ? d
                 : throw new McpException("as_of must be a date as yyyy-MM-dd (see get_as_of_dates).");
+        // The API keeps the first MaxSortKeys and drops the rest silently (GridQueryNormalizer): refuse instead, as for limit.
+        if (sort is { Length: > MaxSortKeys })
+            throw new McpException($"sort takes at most {MaxSortKeys} keys; got {sort.Length}.");
         if (sort?.FirstOrDefault(s => s.Direction is not ("asc" or "desc")) is { } bad)
             throw new McpException($"Sort direction must be \"asc\" or \"desc\" (column {JsonSerializer.Serialize(bad.Column)}).");
 

@@ -96,6 +96,9 @@ public sealed class PositionToolsTests(DeskApiFixture api)
     [InlineData("""{"limit":501}""", "limit must be between 1 and 500")]
     [InlineData("""{"as_of":"6 Oct 2026"}""", "as_of must be a date as yyyy-MM-dd")]
     [InlineData("""{"sort":[{"column":"market_value","direction":"down"}]}""", "Sort direction must be \"asc\" or \"desc\"")]
+    [InlineData("""
+        {"sort":[{"column":"market_value"},{"column":"price"},{"column":"spread_bp"},{"column":"deal_name"},{"column":"sector"},{"column":"vintage"}]}
+        """, "sort takes at most 5 keys; got 6")]
     public async Task Bad_arguments_are_refused_before_any_request(string args, string expected)
     {
         await using var s = await SignedInAsync();
@@ -262,6 +265,18 @@ public sealed class PositionToolsTests(DeskApiFixture api)
         Assert.NotEmpty(values);
         Assert.All(values, v => Assert.True(v > 0));
         Assert.Equal(values.OrderDescending(), values);
+    }
+
+    [Fact]
+    public async Task Five_sort_keys_are_accepted_and_sent()
+    {
+        await using var s = await SignedInAsync();
+        var result = await s.Session.JsonAsync("query_positions", """
+            {"columns":["sector"],"limit":3,"sort":[{"column":"sector"},{"column":"vintage","direction":"desc"},{"column":"deal_name"},
+             {"column":"price"},{"column":"market_value","direction":"desc"}]}
+            """);
+        Assert.Equal(3, Rows(result).Count);
+        Assert.Equal(1, s.Session.Requests.All.Count(r => r == Query));
     }
 
     [Fact]
