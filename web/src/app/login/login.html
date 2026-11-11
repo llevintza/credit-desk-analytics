@@ -1,4 +1,7 @@
 <main class="login">
+  @if (requesting()) {
+    <app-request-demo [maintenance]="maintenance()" (closed)="requesting.set(false)" />
+  } @else {
   <form class="card" (submit)="submit($event)" aria-labelledby="login-title" novalidate>
     <h1 id="login-title">Credit Desk Analytics</h1>
     <p class="muted">Invite-only. Sign in with the account you were given.</p>
@@ -26,5 +29,9 @@
     <label>Password <input name="password" type="password" autocomplete="current-password" required data-testid="password" /></label>
     @if (error(); as e) { <div class="error" role="alert" data-testid="login-error">{{ e }}</div> }
     <button type="submit" data-testid="sign-in" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+    @if (demoAvailable()) {
+      <button type="button" class="link" data-testid="request-demo-link" (click)="requesting.set(true)">Request a demo account</button>
+    }
   </form>
+  }
 </main>
