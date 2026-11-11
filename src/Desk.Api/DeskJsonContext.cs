@@ -35,6 +35,7 @@ namespace Desk.Api;
 [JsonSerializable(typeof(InsightsResult))]
 [JsonSerializable(typeof(DealList))]
 [JsonSerializable(typeof(DealDetail))]
+[JsonSerializable(typeof(Desk.Data.History.PositionHistory))]
 [JsonSerializable(typeof(MarkHello))]
 [JsonSerializable(typeof(Mark))]
 [JsonSerializable(typeof(MarkBye))]

@@ -127,7 +127,7 @@ public sealed class HardeningTests(PostgresApiFactory api)
         [
             "/api/access-requests", "/api/admin/cache/clear", "/api/admin/usage", "/api/auth/login", "/api/auth/logout", "/api/auth/refresh", "/api/deals", "/api/deals/{dealId}", "/api/funds/{fundId}/performance", "/api/insights/{source}", "/api/marks/stream", "/api/marks/totals", "/api/me",
             "/api/meta/as-of", "/api/meta/columns", "/api/meta/portfolios",
-            "/api/positions/export", "/api/positions/query", "/api/presets/{page}", "/health", "/health/db",
+            "/api/positions/export", "/api/positions/query", "/api/positions/{positionId}/history", "/api/presets/{page}", "/health", "/health/db",
         ], paths);
         Assert.Equal("Credit Desk Analytics API", doc.RootElement.GetProperty("info").GetProperty("title").GetString());
         // Behind the TLS proxy a generated server would be http://; relative (none) keeps "Try it out" on https.
