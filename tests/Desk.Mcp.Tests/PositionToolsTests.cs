@@ -1,13 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Desk.Api.Positions;
 using Desk.Data.Grid;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Desk.Mcp.Tests;
 
@@ -22,29 +20,7 @@ public sealed class PositionToolsTests(DeskApiFixture api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string Query = "POST " + PositionTools.QueryPath;
 
-    /// <summary>Grants exactly the portfolios it was built with.</summary>
-    private sealed class StubEntitlements(params int[] ids) : IPortfolioEntitlements
-    {
-        public IReadOnlyCollection<int> For(ClaimsPrincipal user, MetaSnapshot meta) => ids;
-    }
-
-    private sealed record Signed(McpSession Session, ConfigHome Home, WebApplicationFactory<global::Program> Host, string Email) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await Session.DisposeAsync();
-            Home.Dispose();
-        }
-    }
-
-    private async Task<Signed> SignedInAsync(IPortfolioEntitlements? entitlements = null)
-    {
-        var host = api.Host(entitlements is null ? null : s => s.AddSingleton(entitlements));
-        var home = new ConfigHome();
-        var email = await DeskApiFixture.CreateUserAsync(host, DateTimeOffset.UtcNow);
-        Assert.Equal(0, await McpSession.LoginAsync(host, home, email, TextWriter.Null));
-        return new Signed(await McpSession.StartAsync(host, home), home, host, email);
-    }
+    private Task<SignedSession> SignedInAsync(IPortfolioEntitlements? entitlements = null) => SignedSession.StartAsync(api, entitlements);
 
     /// <summary>The login body, built from parameters (the fixture's generated password, never a literal).</summary>
     private static object LoginBody(string email, string password) => new { email, password };

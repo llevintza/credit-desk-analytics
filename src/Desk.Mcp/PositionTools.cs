@@ -80,9 +80,7 @@ internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
         [Description("Rows to return, 1 to 500. Default 100.")] int? limit = null,
         CancellationToken ct = default)
     {
-        var rows = limit ?? TableResult.DefaultRows;
-        if (rows is < 1 or > TableResult.MaxRows)
-            throw new McpException($"limit must be between 1 and {TableResult.MaxRows}.");
+        var rows = ToolArgs.Limit(limit);
         var body = await QueryAsync(as_of, portfolios, columns, filters, sort, rows, ct);
         return await RenderAsync(body, rows, ct);
     }
@@ -113,11 +111,7 @@ internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
     private async Task<JsonElement> QueryAsync(string? asOf, int[]? portfolios, string[]? columns, Dictionary<string, PositionFilter>? filters,
         PositionSort[]? sort, int limit, CancellationToken ct)
     {
-        DateOnly? date = null;
-        if (!string.IsNullOrWhiteSpace(asOf))
-            date = DateOnly.TryParseExact(asOf.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
-                ? d
-                : throw new McpException("as_of must be a date as yyyy-MM-dd (see get_as_of_dates).");
+        var date = ToolArgs.AsOf(asOf);
         // The API keeps the first MaxSortKeys and drops the rest silently (GridQueryNormalizer): refuse instead, as for limit.
         if (sort is { Length: > MaxSortKeys })
             throw new McpException($"sort takes at most {MaxSortKeys} keys; got {sort.Length}.");
