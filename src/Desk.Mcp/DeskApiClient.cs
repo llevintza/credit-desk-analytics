@@ -33,7 +33,13 @@ internal sealed class DeskApiClient(HttpClient http, TokenStore store, RequestGa
     public string SignInAgainMessage => $"The sign-in to {Origin} has ended. Sign in again with `desk-mcp login --api {Origin}`.";
 
     /// <summary>GETs <paramref name="path"/> as the signed-in account and returns the JSON body.</summary>
-    public async Task<JsonElement> GetJsonAsync(string path, CancellationToken ct)
+    public Task<JsonElement> GetJsonAsync(string path, CancellationToken ct) => SendJsonAsync(HttpMethod.Get, path, null, ct);
+
+    /// <summary>POSTs <paramref name="body"/> as JSON to <paramref name="path"/> as the signed-in account and returns the JSON body.</summary>
+    public Task<JsonElement> PostJsonAsync(string path, object body, CancellationToken ct) => SendJsonAsync(HttpMethod.Post, path, body, ct);
+
+    /// <summary>One read as the signed-in account: refreshes the access token on demand, retries once on a 401.</summary>
+    private async Task<JsonElement> SendJsonAsync(HttpMethod method, string path, object? body, CancellationToken ct)
     {
         using var slot = await gate.EnterAsync(ct);
         var refreshed = false;
@@ -46,8 +52,10 @@ internal sealed class DeskApiClient(HttpClient http, TokenStore store, RequestGa
         {
             using var res = await SendAsync(() =>
             {
-                var req = new HttpRequestMessage(HttpMethod.Get, path);
+                var req = new HttpRequestMessage(method, path);
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _access);
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                if (body is not null) req.Content = JsonContent.Create(body, body.GetType(), options: Json);
                 return req;
             }, ct);
             if (res.StatusCode == HttpStatusCode.Unauthorized)
