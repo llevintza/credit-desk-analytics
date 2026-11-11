@@ -125,6 +125,17 @@ export interface DealPosition {
 
 export interface DealDetail { asOf: string; deal: DealInfo; tranches: Tranche[]; surveillance: RemitMonth[]; positions: DealPosition[]; }
 
+/** #629: the position a history belongs to (from the snapshot on the as-of date). */
+export interface PositionHistoryHeader { positionId: number; portfolioId: number; portfolio: string; cusip: string; dealName: string; class: string | null; }
+
+/** One narrow history row: a daily NYSE session or a month-end. */
+export interface PositionHistoryPoint {
+  asOfDate: string; marketValue: number; face: number; price: number; spreadBp: number; dv01: number; cs01: number; wal: number; pnlMtd: number;
+}
+
+/** A position's history, oldest first; `dailyFrom` starts the daily-session window (earlier points are month-ends). */
+export interface PositionHistory { asOf: string; position: PositionHistoryHeader; dailyFrom: string | null; points: PositionHistoryPoint[]; }
+
 /** Admin Usage (README §7.2, #70): one user's audited requests on one UTC day. */
 export interface UserDayUsage { day: string; userName: string | null; requests: number; hits: number; misses: number; errors: number; avgMs: number; }
 

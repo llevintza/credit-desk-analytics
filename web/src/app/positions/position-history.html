@@ -1,0 +1,58 @@
+<section class="history" data-testid="position-history" aria-label="Position history">
+  <header class="head">
+    @if (history(); as h) {
+      <h2 data-testid="history-title">{{ h.position.dealName }} {{ h.position.class ?? '' }}</h2>
+      <span class="chip">{{ h.position.cusip }}</span>
+      <span class="chip">{{ h.position.portfolio }}</span>
+      <span class="chip">Position {{ h.position.positionId }}</span>
+    } @else {
+      <h2>Position {{ positionId() }}</h2>
+    }
+    <span class="spacer"></span>
+    <label class="field">
+      <span>Series</span>
+      <select data-testid="history-metric" [value]="metric()" (change)="setMetric($event)" aria-label="History series">
+        @for (m of metrics; track m.id) {
+          <option [value]="m.id" [selected]="m.id === metric()">{{ m.label }}</option>
+        }
+      </select>
+    </label>
+    <div class="seg" role="group" aria-label="History range">
+      <button type="button" data-testid="history-daily" [attr.aria-pressed]="range() === 'daily'" (click)="range.set('daily')">Daily sessions</button>
+      <button type="button" data-testid="history-all" [attr.aria-pressed]="range() === 'all'" (click)="range.set('all')">+ Month-ends</button>
+    </div>
+    <button type="button" class="close" data-testid="history-close" (click)="closed.emit()" aria-label="Close history (Esc)">✕</button>
+  </header>
+
+  @switch (state().kind) {
+    @case ('loading') { <div class="skeleton" aria-busy="true" aria-label="Loading history"></div> }
+    @case ('error') { <div class="error-tile" role="alert" data-testid="history-error">{{ errorMessage() }}</div> }
+  }
+
+  @if (chart(); as c) {
+    <p class="caption" data-testid="history-caption">
+      @if (range() === 'daily' && sessions() > 0) {
+        {{ sessions() }} NYSE sessions · {{ c.first }} → {{ c.last }}
+      } @else {
+        {{ c.dots.length }} points · {{ c.first }} → {{ c.last }}
+      }
+      · change <b class="num" [class.neg]="(change() ?? 0) < 0">{{ fmt(change()) }}</b>
+    </p>
+    <div class="plot">
+      <div class="axis" aria-hidden="true">
+        <span class="num">{{ fmt(c.max) }}</span>
+        <span class="num">{{ fmt(c.min) }}</span>
+      </div>
+      <svg data-testid="history-chart" [attr.viewBox]="'0 0 ' + box.width + ' ' + box.height" preserveAspectRatio="none" role="img"
+           [attr.aria-label]="metricLabel() + ' history'">
+        <polyline class="line" [attr.points]="c.line" vector-effect="non-scaling-stroke" />
+        @for (d of c.dots; track d.date) {
+          <circle class="dot" [attr.cx]="d.x" [attr.cy]="d.y" r="2.5" vector-effect="non-scaling-stroke">
+            <title>{{ d.date }}: {{ fmt(d.value) }}</title>
+          </circle>
+        }
+      </svg>
+    </div>
+    <div class="dates" aria-hidden="true"><span>{{ c.first }}</span><span>{{ c.last }}</span></div>
+  }
+</section>

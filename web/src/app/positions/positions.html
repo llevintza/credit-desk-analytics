@@ -46,3 +46,7 @@
 } @else if (!loadError()) {
   <div class="skeleton" aria-busy="true" aria-label="Loading positions"></div>
 }
+
+@if (historyId(); as id) {
+  <app-position-history [positionId]="id" [asOf]="scope.asOf()" (closed)="historyId.set(null)" />
+}
