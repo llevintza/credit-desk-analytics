@@ -178,8 +178,19 @@ public static class AccessRequestAdminEndpoints
                 $"{active} demo accounts are active, at the cap of {demo.MaxActive} ({DemoAccountOptions.MaxConfigKey}). Wait for one to expire or disable one."),
                 StatusCodes.Status409Conflict, "cap");
 
-        var result = await AccountProvisioner.CreateAsync(users, db,
-            new NewAccount(request.Email, Roles.Viewer, now.AddDays(demo.Days), demo.Portfolios, GrantedBy(admin), IsDemo: true), now, ct);
+        ProvisionResult result;
+        try
+        {
+            result = await AccountProvisioner.CreateAsync(users, db,
+                new NewAccount(request.Email, Roles.Viewer, now.AddDays(demo.Days), demo.Portfolios, GrantedBy(admin), IsDemo: true), now, ct);
+        }
+        catch (InvalidOperationException)
+        {
+            // Identity refused the role after the create: the transaction rolls back on dispose. The route skips the
+            // middleware's audit row, so record the failed attempt here; the exception handler still answers 500.
+            Done(Results.StatusCode(StatusCodes.Status500InternalServerError), StatusCodes.Status500InternalServerError, "role_failed");
+            throw;
+        }
         if (result.Outcome == ProvisionOutcome.EmailTaken)
             return Done(Conflict("Account exists", "This email already has an account; it was left unchanged."), StatusCodes.Status409Conflict, "email_taken");
         if (result.Outcome == ProvisionOutcome.Refused)

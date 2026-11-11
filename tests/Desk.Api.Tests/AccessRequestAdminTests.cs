@@ -353,6 +353,9 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
         Assert.Equal(0, await AccountsAsync(request.Email));
         var row = await RowAsync(request.Id);
         Assert.Equal((AccessRequestStatus.Pending, null), (row!.Status, row.AccountId));
+        // The failed attempt is still audited (R627-2): the route skips the middleware's row.
+        var audit = await api.WaitForAuditAsync(a => a.Kind == AuditKinds.AccessRequestDecision && a.Endpoint == $"POST {Base}/{request.Id}/approve");
+        Assert.Equal(500, Assert.Single(audit).Status);
     }
 
     /// <summary>Accepts the create of a <see cref="Prefix"/> account, then refuses the update that adds its role.</summary>
