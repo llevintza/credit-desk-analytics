@@ -10,9 +10,10 @@ public sealed class SeedPeakTests
     [Fact]
     public void A_full_scale_1_reseed_is_over_the_default_cap()
     {
-        // Measured: a committed scale-1.0 book is ~271 MB and a --force peaked at 533.8 MB (README §5.4).
+        // Measured: a committed scale-1.0 book is ~271 MB and a --force peaked at 533.8 MB (README §5.4); the default
+        // 22-session daily history adds 63 MB of new data (#629): 271 + 274 + 63.
         var peak = SeedRunner.PeakEstimateMegabytes(271 * Mb, 1.0m);
-        Assert.Equal(542, peak);
+        Assert.Equal(608, peak);
         Assert.True(peak > SeedOptions.DefaultCapMegabytes);
     }
 
@@ -22,14 +23,49 @@ public sealed class SeedPeakTests
 
     [Fact]
     public void Peak_scales_the_new_data_half() =>
-        Assert.Equal(10 + 28, SeedRunner.PeakEstimateMegabytes(10 * Mb, 0.1m)); // 27.1 MiB of new data rounds up
+        Assert.Equal(10 + 34, SeedRunner.PeakEstimateMegabytes(10 * Mb, 0.1m)); // 33.7 MiB of new data rounds up
 
     [Fact]
     public void Peak_rounds_up_to_the_next_MiB()
     {
         // R217-07: floor division under-stated a fail-closed guard by up to 1 MiB.
-        Assert.Equal(2, SeedRunner.PeakEstimateMegabytes(Mb + 1, 0.001m)); // 1 MiB + 1 B + ~0.27 MiB
-        Assert.Equal(1, SeedRunner.PeakEstimateMegabytes(Mb - 300_000, 0.001m)); // 0.71 MiB + ~0.27 MiB: still within 1 MiB
+        Assert.Equal(2, SeedRunner.PeakEstimateMegabytes(Mb + 1, 0.001m)); // 1 MiB + 1 B + ~0.34 MiB
+        Assert.Equal(1, SeedRunner.PeakEstimateMegabytes(Mb - 400_000, 0.001m)); // 0.62 MiB + ~0.34 MiB: still within 1 MiB
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 25)]
+    [InlineData(22, 63)]
+    [InlineData(23, 65)]
+    [InlineData(42, 133)]
+    public void History_size_is_the_measured_value_at_each_measured_window(int sessions, double mb) =>
+        Assert.Equal(mb, SeedRunner.HistoryMegabytesAtScale1(sessions), 6);
+
+    [Fact]
+    public void History_size_interpolates_between_and_extrapolates_above_the_measured_windows()
+    {
+        Assert.Equal(5.0, SeedRunner.HistoryMegabytesAtScale1(1), 6);
+        Assert.Equal(25 + 38.0 * 12 / 17, SeedRunner.HistoryMegabytesAtScale1(17), 6);
+        Assert.Equal(133 + 3.6 * 18, SeedRunner.HistoryMegabytesAtScale1(60), 6);
+        for (var n = 1; n <= 260; n++)
+            Assert.True(SeedRunner.HistoryMegabytesAtScale1(n) > SeedRunner.HistoryMegabytesAtScale1(n - 1), $"not increasing at {n}");
+        Assert.Throws<ArgumentOutOfRangeException>(() => SeedRunner.HistoryMegabytesAtScale1(-1));
+    }
+
+    [Fact]
+    public void The_default_window_keeps_the_next_production_reseed_under_the_700_MB_cap()
+    {
+        // #629 measured a scale-1.0 book with the default window at 346 MB. The next reseed of it must stay ≤ 700 MB, and
+        // with Neon's ~270 MB of change history under 1 GB (1024 MiB).
+        var peak = SeedRunner.PeakEstimateMegabytes(346 * Mb, 1.0m);
+        Assert.Equal(683, peak);
+        Assert.True(peak <= 700);
+        Assert.True(peak + 270 < 1024);
+        // Two months (42 sessions, 416 MB) would not fit.
+        Assert.True(SeedRunner.PeakEstimateMegabytes(416 * Mb, 1.0m, 42) > 700);
+        // The window is part of the estimate: no history is the old book-only estimate.
+        Assert.Equal(271 + 274, SeedRunner.PeakEstimateMegabytes(271 * Mb, 1.0m, 0));
     }
 
     [Fact]

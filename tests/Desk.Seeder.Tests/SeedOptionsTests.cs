@@ -26,6 +26,23 @@ public sealed class SeedOptionsTests
         Assert.Equal(400, o.MaxMegabytes);
         Assert.Equal(512, o.CapMegabytes);
         Assert.Equal(new DateOnly(2026, 10, 6), o.AsOf);
+        Assert.Equal(22, o.HistorySessions);
+    }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("5", 5)]
+    [InlineData("260", 260)]
+    public void Parse_history_sessions(string value, int expected) =>
+        Assert.Equal(expected, Parse(["--force", "--history-sessions", value]).HistorySessions);
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("261")]
+    public void Parse_refuses_an_out_of_range_history_window(string value)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => Parse(["--force", "--history-sessions", value]));
+        Assert.Contains("--history-sessions must be in [0, 260]", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

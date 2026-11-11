@@ -222,7 +222,7 @@ public sealed class GeneratorTests
         Assert.Equal(GoldenHash, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16]);
     }
 
-    private const string GoldenHash = "D814DCD36777D8E5";
+    private const string GoldenHash = "2BF45B8B9578A1D0";
 
     private static string Fingerprint(int seed)
     {

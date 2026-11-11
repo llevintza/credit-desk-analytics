@@ -55,6 +55,36 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
     }
 
     [Fact]
+    public async Task Daily_history_covers_every_session_in_the_window_and_no_closed_day()
+    {
+        // #629: as-of 2026-10-06 with the default 22 sessions reaches back to 2026-09-04, across Labor Day (2026-09-07)
+        // and the 2026-09-30 month-end.
+        var ct = TestContext.Current.CancellationToken;
+        var asOf = SeededDatabase.AsOf;
+        var window = new Desk.Seeder.Generation.Tables(42, 0.1, asOf, Desk.Seeder.Generation.Universe.Generate(42, 0.1, asOf)).HistorySessionDates;
+        Assert.Equal(new DateOnly(2026, 9, 4), window[^1]);
+        Assert.Contains("daily history 22 sessions (2026-09-04 .. 2026-10-06)", db.FirstRunOutput);
+        var positions = await db.ScalarAsync<long>("SELECT count(DISTINCT position_id) FROM core.position_snapshot");
+
+        var perDate = new Dictionary<DateOnly, long>();
+        await using (var conn = new NpgsqlConnection(db.ConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand(
+                "SELECT as_of_date, count(*) FROM core.position_history WHERE as_of_date BETWEEN @from AND @to GROUP BY 1", conn);
+            cmd.Parameters.AddWithValue("from", window[^1].AddDays(-1));
+            cmd.Parameters.AddWithValue("to", asOf.AddDays(1));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) perDate[r.GetFieldValue<DateOnly>(0)] = r.GetInt64(1);
+        }
+        Assert.Equal(window.OrderBy(d => d), perDate.Keys.Order());
+        Assert.All(window, d => Assert.Equal(positions, perDate[d]));
+        Assert.DoesNotContain(new DateOnly(2026, 9, 7), perDate.Keys); // Labor Day
+        Assert.DoesNotContain(new DateOnly(2026, 9, 5), perDate.Keys); // Saturday
+        Assert.Equal(positions, perDate[new DateOnly(2026, 9, 30)]); // month-end and session: one row per position
+    }
+
+    [Fact]
     public async Task Second_run_with_if_changed_is_a_no_op()
     {
         var o = new StringWriter();
@@ -253,14 +283,15 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
     [Fact]
     public async Task Full_scale_reseed_of_a_full_book_is_refused_at_the_default_cap()
     {
-        // A scale-1.0 book commits at ~271 MB; a reseed of it peaks at ~534 MB, over the 512 MB default.
+        // A scale-1.0 book commits at ~271 MB; a reseed of it (with the 22-session daily history, #629) estimates 608 MB,
+        // over the 512 MB default.
         var before = await StateAsync();
         var err = new StringWriter();
         var full = SeededDatabase.Options(force: true) with { Scale = 1.0m };
         Assert.Equal(SeedOptions.DefaultCapMegabytes, full.CapMegabytes);
         Assert.Equal(2, await SeedRunner.RunAsync(full, db.ConnectionString, new StringWriter(), err,
             (_, _) => Task.FromResult(271L * 1024 * 1024), TestContext.Current.CancellationToken));
-        Assert.Contains("peak estimate is 542 MB", err.ToString());
+        Assert.Contains("peak estimate is 608 MB", err.ToString());
         Assert.Contains("over the 512 MB storage cap", err.ToString());
         Assert.Contains("At the 512 MB default a full-book scale-1.0 reseed is refused on purpose", err.ToString());
         Assert.Equal(before, await StateAsync());
