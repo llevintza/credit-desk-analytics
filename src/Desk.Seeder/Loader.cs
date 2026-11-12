@@ -95,7 +95,7 @@ public static class Loader
 
         // TRUNCATE is transactional in Postgres: a cancellation or failure after this point restores every table.
         using (var cmd = new NpgsqlCommand($"TRUNCATE {string.Join(", ", SeededTables.Select(QuoteTable))}", conn, tx)
-        { CommandTimeout = 180 })
+               { CommandTimeout = 180 })
             cmd.ExecuteNonQuery();
 
         Load("reference.issuer", "issuer_id, name, country", [I, T, T], () => u.Issuers.Select(x => new object?[] { x.Id, x.Name, x.Country }));
