@@ -202,6 +202,11 @@ JSON live in `Desk.Api`'s endpoint handlers, and every read needs `MetaCache`, w
   remote server the string check can't see; the compose stack publishes its database on `localhost:5432` anyway.
   `localhost.evil.com`, other 127/8 addresses, `::ffff:127.0.0.1`, Unix socket paths and every Neon
   hostname are refused with exit 2, naming the host only.
+- **No rate bucket in local-DB mode (#637).** `LocalDesk` keeps one request in flight but has neither §6's 30/min
+  client bucket nor the API's rate limiter (the in-process host maps no limiter). This is a deliberate exemption from
+  AGENTS.md's "rate limits stay on in every environment except unit tests": that rule protects the Render and Neon free
+  tiers, which this mode can't reach because the host check refuses every non-loopback database. API mode keeps the
+  bucket against every origin, local or not.
 - The server reads only the named settings from its environment (the connection strings, `DATABASE_URL`,
   `DB_MAX_POOL_SIZE`, `ENTITLEMENTS_MODE`, `POSITIONS_CACHE_MB`), never a `.env` file.
 
