@@ -243,7 +243,7 @@ That's about **193 columns.** Pad with additional, clearly named analytics to re
 | surveillance / pricing / market | ~60 MB total | ~60 MB |
 | deal, bond, reference, app | small | < 10 MB |
 | app.audit (90 days, `AUDIT_RETENTION_DAYS`) | 90 × audit rows/day × ~193 B (heap + PK + `IX_audit_at`) | ~17 MB per 1,000 rows/day; break-even with the 350 MB budget at ~4,500 rows/day (ADR-0022) |
-| app.sign_in_event (ADR-0034 §5, #648; 90 days, `SIGNIN_EVENT_MAX_ROWS` 20,000) | ≤ 22,000 rows (cap + the 2,000-write early purge) × ~221 B | ≤ ~4.9 MB at its peak (`perf/signin-event-cap.sh`) |
+| app.sign_in_event (ADR-0034 §5, #648; 90 days, `SIGNIN_EVENT_MAX_ROWS` 20,000) | ≤ 22,000 rows (cap + the 2,000-write early purge) × ~221 B | measured 4.70 MB at 22,000 rows, 0.03 MB empty (`perf/signin-event-cap.sh`, #648) |
 | app.access_alert (ADR-0034 §6, #649; `ACCESS_ALERT_MAX_ROWS` 2,000) | ≤ 2,000 × ~327 B | ≤ ~0.65 MB (#649) |
 | **Total (seed, excluding app.audit)** | | **≈ 250 MB; with app.audit it MUST stay < 350 MB** |
 

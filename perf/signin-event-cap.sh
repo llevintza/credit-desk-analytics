@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #648 (ADR-0034 §5, §C): what app.sign_in_event adds to the database at its peak, on the real migrated schema. On a
-# throwaway local Postgres 17 container (trust auth, nothing persisted) it applies the EF migrations up to the one before
-# SignInEvents, seeds scale 1.0 (SEED=42, as-of 2026-10-06), applies SignInEvents, then fills the table to its peak: the
+# throwaway local Postgres 17 container (trust auth, nothing persisted) it applies every EF migration (the seeder refuses
+# pending ones), seeds scale 1.0 (SEED=42, as-of 2026-10-06), measures with the table empty, then fills it to its peak: the
 # 20,000-row cap plus the 2,000-row early-purge trigger (22,000 rows over 90 days, 60 accounts, a 10% tail of unknown
 # identifiers, 2,000 addresses, the measured mix of ADR-0034 §C). It reports pg_database_size at each step.
 # Never Neon or production.
@@ -41,18 +41,13 @@ docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -p "127.0.0.1:$PORT:5432" -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=desk "$IMAGE" >/dev/null
 wait_ready
 
-# The migration just before SignInEvents: main's schema before #648.
-PREVIOUS=$(ls src/Desk.Data/App/Migrations | grep -E '^[0-9]{14}_[A-Za-z]+\.cs$' | sort | grep -B1 '_SignInEvents\.cs$' | head -1 | sed 's/\.cs$//')
-dotnet ef database update "$PREVIOUS" --project src/Desk.Data --startup-project src/Desk.Data >/dev/null
+dotnet ef database update --project src/Desk.Data --startup-project src/Desk.Data >/dev/null
 
-echo "===== seed scale 1.0, SEED=42, as-of 2026-10-06 (schema at $PREVIOUS, main before #648)"
+echo "===== seed scale 1.0, SEED=42, as-of 2026-10-06"
 dotnet run -c Release --no-build --project src/Desk.Seeder -- --if-changed --scale 1.0 --as-of 2026-10-06 \
   | grep -E 'SEED_PEAK_EST_MB|DB_SIZE_MB|ELAPSED_S'
 sql "VACUUM (ANALYZE)"
-sql "SELECT round(pg_database_size('desk') / 1048576.0, 2) AS db_mb_before"
-
-dotnet ef database update --project src/Desk.Data --startup-project src/Desk.Data >/dev/null
-echo "===== SignInEvents applied, table empty"
+echo "===== seeded, app.sign_in_event empty (what main plus this migration holds before any sign-in)"
 sql "$SIZES"
 
 echo "===== app.sign_in_event at its peak: 22,000 rows (cap 20,000 + early-purge trigger 2,000)"
