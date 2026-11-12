@@ -6,8 +6,9 @@
  * flag before the verb or endpoint, a dynamic group or verb, an alias or an extension blocks.
  * Only the listed read verbs and PR/issue flows pass. `gh api` passes any pure GET, and a
  * write only to the anchored PR/issue paths; GraphQL only as a literal read query.
- * Agents never close issues or PRs or post review verdicts (AGENTS.md): no `close` verb, `pr review`
- * only with `--comment`, and no `state` other than open or review `event` other than COMMENT in a write.
+ * Agents never close issues or PRs or post review verdicts (AGENTS.md): no `close` verb,
+ * `pr review` only with `--comment`, and no `state` other than open or review `event` other
+ * than COMMENT in a write. Agents never add or remove Leo's `workflows-approved` label (#638).
  */
 import { base, head } from "./words.mjs";
 
@@ -43,6 +44,50 @@ const WRITE_PATHS = new RegExp(`^repos/[^/]+/[^/]+/(?:${[
 const VALUED = new Set(["-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname"]);
 const FLAGS = new Set(["--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"]);
 const OVERRIDE = /x-http-method(?:-override)?|x-method-override/i;
+
+// #638: Leo's `workflows-approved` label passes `governance-paths (base)` in place of a
+// `[workflows]` title (governance.md, label route). Every agent posts as Leo, so that check
+// can't tell him from an agent; agents never add or remove it (workflow.md). GitHub matches
+// label names case-insensitively, and gh takes a comma-separated list.
+export const APPROVAL_LABEL = "workflows-approved";
+export const namesApproval = (s) => s.split(",").some((x) => x.trim().toLowerCase() === APPROVAL_LABEL);
+const LABEL_BLOCK = `the ${APPROVAL_LABEL} label is Leo's alone; agents never add or remove it (G14, #638)`;
+
+// The label flags of `gh pr|issue edit` (add/remove) and `gh pr|issue create` (`--label`, `-l`,
+// also attached or in a short-flag bundle such as `-dl`). A dynamic value could name the label.
+function labelFlags(verb, rest) {
+  const long = verb === "edit" ? ["--add-label", "--remove-label"] : verb === "create" ? ["--label"] : [];
+  if (!long.length) return undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const t = rest[i].text;
+    const eq = long.find((f) => t.startsWith(`${f}=`));
+    let value;
+    if (long.includes(t)) value = rest[i + 1];
+    else if (eq) value = { ...rest[i], text: t.slice(eq.length + 1) };
+    else if (verb === "create" && /^-[A-Za-z]/.test(t)) {
+      const at = /^-[A-Za-z]*?l/.exec(t)?.[0].length;
+      if (at === undefined) continue;
+      value = at < t.length ? { ...rest[i], text: t.slice(at).replace(/^=/, "") } : rest[i + 1];
+    } else continue;
+    if (value === undefined) continue; // gh itself rejects a label flag without a value
+    if (value.dynamic || namesApproval(value.text)) return block(LABEL_BLOCK);
+  }
+  return undefined;
+}
+
+// `gh api` label writes (#638): a field naming the label, a dynamic or file-read `labels` field,
+// any write to `issues/N/labels/<name>`, and the set-replacing forms that drop it unnamed (PUT
+// or DELETE on `issues/N/labels`, a `labels` field in a PATCH of `issues/N`).
+function apiLabels(method, path, fields) {
+  const labelsKey = (k) => /^labels(?:\[\])?$/i.test(k);
+  if (fields.some(([k, v, w, typed]) => namesApproval(v) || (labelsKey(k) && (w.dynamic || (typed && v.startsWith("@")))))) return block(LABEL_BLOCK);
+  const p = /^repos\/[^/]+\/[^/]+\/issues\/\d+(\/labels(\/.*)?)?$/.exec(path);
+  if (!p) return undefined;
+  if (p[2] !== undefined) return block(LABEL_BLOCK);
+  if (p[1] && (method === "PUT" || method === "DELETE")) return block(`gh api ${method} on issues/N/labels replaces every label; ${LABEL_BLOCK}`);
+  if (!p[1] && method === "PATCH" && fields.some(([k]) => labelsKey(k))) return block(`a labels field in a PATCH of issues/N replaces every label; ${LABEL_BLOCK}`);
+  return undefined;
+}
 
 /** `gh api` arguments: { block } or { method, fields: [[k, v, word]], input, extra, endpoint }. */
 export function apiArgs(args) {
@@ -98,6 +143,8 @@ function api(args) {
   if (a.input) return block("gh api --input (the request body isn't visible; G15)");
   const method = a.method ?? (a.fields.length ? "POST" : "GET");
   if (method === "GET" && !a.extra) return ok;
+  const labels = apiLabels(method, path, a.fields);
+  if (labels) return labels;
   // #519: keys and values case-insensitive; a field whose key is dynamic could be either.
   const verdict = a.fields.find(([k, v, w]) => (w.dynamic && !/^\w+$/.test(k)) || (/^state$/i.test(k) && (w.dynamic || v.toLowerCase() !== "open")) ||
     (/^event$/i.test(k) && (w.dynamic || v.toUpperCase() !== "COMMENT")));
@@ -142,5 +189,6 @@ export function analyseGh(seg) {
   if (!VERBS[g.text].includes(v.text)) return block(`gh ${g.text} ${v.text} is not on the allowlist (G14)`);
   if (g.text === "pr" && v.text === "update-branch" && rest.some((w) => w.text === "--rebase")) return block("gh pr update-branch --rebase (branches are updated by merge; G9)");
   if (g.text === "pr" && v.text === "review") return review(rest);
+  if (g.text === "pr" || g.text === "issue") return labelFlags(v.text, rest) ?? ok;
   return ok;
 }
