@@ -226,6 +226,7 @@ public sealed class MarksTests(PostgresApiFactory api)
             var expected = (await host.Services.GetRequiredService<MarkUniverses>().GetAsync(
                 await host.Services.GetRequiredService<MetaCache>().GetAsync(Ct), [P1], Ct)).Bonds
                 .Count(b => MarkSimulator.LastChange(b.BondId, start + i + 1) == start + i + 1);
+            await clock.TimerDueAsync(Sim.TimeOf(start + i + 1), Ct); // the server's wait for this tick is armed (#625)
             clock.Advance(TimeSpan.FromSeconds(1));
             if (expected > 0) later.AddRange((await stream.ReadAsync(expected)).Select(Data));
         }
@@ -240,6 +241,7 @@ public sealed class MarksTests(PostgresApiFactory api)
         }
 
         // At 30 s the server says bye and closes; the client decides whether to come back.
+        await clock.TimerDueAsync(Sim.TimeOf(start + 21), Ct);
         clock.Advance(TimeSpan.FromSeconds(10));
         var tail = new List<SseItem<string>>();
         while (await stream.NextAsync() is { } e) tail.Add(e);
@@ -396,8 +398,12 @@ public sealed class MarksTests(PostgresApiFactory api)
         await using var host = Scoped(own, [P1], ("MARKS_STREAM_SECONDS", "0.5"));
         var client = await SignInAsync(host);
         await using var stream = await OpenAsync(client);
-        var bonds = Data((await stream.NextAsync())!.Value).GetProperty("bonds").GetInt32();
-        await stream.ReadAsync(bonds);
+        var hello = Data((await stream.NextAsync())!.Value);
+        var endsAt = hello.GetProperty("endsAt").GetDateTimeOffset();
+        await stream.ReadAsync(hello.GetProperty("bonds").GetInt32());
+        // The server arms its lifetime wait after it writes the last mark; advancing before that would move the clock
+        // past a wait not yet created, which then never fires (#625). Wait for it, then advance.
+        await clock.TimerDueAsync(endsAt, Ct);
         clock.Advance(TimeSpan.FromMilliseconds(500)); // half a tick: the lifetime, not the next tick, wakes it
         var tail = new List<SseItem<string>>();
         while (await stream.NextAsync() is { } e) tail.Add(e);
