@@ -111,6 +111,7 @@ The honeypot and fill-time refusals answer 202 on purpose: a bot learns nothing.
   - Their `app.audit` rows follow the existing 90-day audit retention (ADR-0022).
 - **Mechanism (#542):** the ADR-0022 pattern. The purge runs after an access-request insert or an admin action, at most once per 24 h per process, in batches that each commit, plus the idle timer that touches the database only when a purge is due. Never at start-up.
   - **One wake for both purges (#639):** the idle timer is shared with the audit purge (ADR-0022, amendment 2026-11-11). When either slot is due, both purges run in the same wake and both slots are claimed, so an idle instance wakes the database at most once a day for both.
+  - **Off the anonymous path (#639):** an access-request submit doesn't purge inline any more; it nudges the idle timer, which runs the same due check on its own context. The 202 (and the pending-cap 503) never wait on the purge. Admin decisions still purge inline, after their own transaction.
 - **Deletion on request:** Leo deletes the request with `DELETE /api/admin/access-requests/{id}` and, for an approved one, the account with `Desk.UserAdmin`.
 - **No emails or names in logs, `app.audit` or OpenAPI examples.** The anonymous request's audit row carries the endpoint, status and ms only (no `UserName`); structured logs carry the request id. An approved account's own requests are audited under its user name, like any account's. Approval audits the action, the request id and the admin, never the password.
 
