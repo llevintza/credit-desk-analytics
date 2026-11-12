@@ -32,7 +32,8 @@ public sealed class PipelineUnitTests
         http.Request.Method = "POST";
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => mw.InvokeAsync(http));
-        Assert.True(queue.Reader.TryRead(out var e));
+        Assert.True(queue.Reader.TryRead(out var item));
+        var e = item.Audit;
         Assert.Equal(500, e!.Status);
         Assert.Equal("POST /api/positions/query", e.Endpoint); // no route matched: falls back to the path
         Assert.Equal(AuditKinds.Request, e.Kind);

@@ -213,7 +213,7 @@ So the blog's Umami script widens the ADR-0024 exposure today, independent of th
   - The ranges' upper ends are what the budget can take with nothing else growing: 40,000 rows ≈ 8.8 MB, which is already over the 7 MB margin, so raising past the default needs the §C re-check first.
 - **The purge** uses the ADR-0022 mechanism, with no timer or slot of its own:
   - **After a write:** when a sign-in event batch is written and a purge is due. It is due at most once per 24 h per process, or early once **2,000** events have been written since the last purge.
-  - **When idle:** `app.sign_in_event` and `app.access_alert` join the **shared idle timer of #652** (`AccessRequestPurgeTimer`, ADR-0022 amendment 2026-11-11) as one more slot. When any slot is due, that timer runs every slot and force-claims the rest in the same wake: an `IsDue` clock check, never a second daily wake.
+  - **When idle:** `app.sign_in_event` and `app.access_alert` join the **shared idle timer**, `RetentionPurgeTimer` (`src/Desk.Api/Retention/`, #654; ADR-0022 amendment 2026-11-11), as one more slot, registered with `AddRetentionSlot<…>()` in `Program.cs`. When any slot is due, that timer runs every slot and force-claims the rest in the same wake: an `IsDue` clock check, never a second daily wake.
   - **Order:** old rows by `at`, then, above the cap, the oldest rows by `id`, in batches that each commit.
   - **Peaks:** the event table peaks at 22,000 rows ≈ 4.87 MB, and the alert table at 2,000 rows ≈ 0.65 MB (§C).
 - README §5.4 gains both rows when #648 lands. #648's acceptance criteria include a `size-report` (or a local seeded stack) showing the database stays under 350 MB with both tables filled to their caps.

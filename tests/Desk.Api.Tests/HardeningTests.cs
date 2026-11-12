@@ -129,7 +129,7 @@ public sealed class HardeningTests(PostgresApiFactory api)
         Assert.Equal(
         [
             "/api/access-requests", "/api/admin/access-requests", "/api/admin/access-requests/summary", "/api/admin/access-requests/{id}", "/api/admin/access-requests/{id}/approve", "/api/admin/access-requests/{id}/reject",
-            "/api/admin/cache/clear", "/api/admin/usage", "/api/auth/login", "/api/auth/logout", "/api/auth/refresh", "/api/deals", "/api/deals/{dealId}", "/api/funds/{fundId}/performance", "/api/insights/{source}", "/api/marks/stream", "/api/marks/totals", "/api/me",
+            "/api/admin/cache/clear", "/api/admin/usage", "/api/analytics/ga", "/api/auth/login", "/api/auth/logout", "/api/auth/refresh", "/api/deals", "/api/deals/{dealId}", "/api/funds/{fundId}/performance", "/api/insights/{source}", "/api/marks/stream", "/api/marks/totals", "/api/me",
             "/api/meta/as-of", "/api/meta/columns", "/api/meta/portfolios",
             "/api/positions/export", "/api/positions/query", "/api/positions/{positionId}/history", "/api/presets/{page}", "/health", "/health/db",
         ], paths);

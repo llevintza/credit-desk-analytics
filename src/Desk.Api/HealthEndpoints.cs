@@ -1,3 +1,4 @@
+using Desk.Api.Analytics;
 using Desk.Api.Limits;
 using Desk.Data.App;
 using Microsoft.EntityFrameworkCore;
@@ -11,8 +12,10 @@ public static class HealthEndpoints
         // Static on purpose: platform probes must never wake the database (README §7.2).
         // `version` is the git SHA baked in at image build time; the deploy pipeline waits for it (README §14.2).
         // `maintenance` lets the login page show its banner while every /api call returns 503.
+        // `analytics` is ADR-0034 §2's runtime config, read once at start: the Umami website id and whether GA is on.
         var version = app.Configuration["APP_VERSION"] ?? "dev";
-        app.MapGet("/health", (IConfiguration config) => Results.Ok(new HealthResponse("ok", version, MaintenanceMode.IsOn(config))))
+        app.MapGet("/health", (IConfiguration config, AnalyticsOptions analytics) =>
+                Results.Ok(new HealthResponse("ok", version, MaintenanceMode.IsOn(config), analytics.Health)))
            .WithName("Health").WithTags("Health")
            .WithSummary("Liveness probe with the deployed build version; never touches the database.");
 
@@ -88,7 +91,8 @@ public sealed class DbHealthProbe(IServiceProvider services, TimeProvider time, 
     }
 }
 
-public sealed record HealthResponse(string Status, string Version, bool Maintenance);
+/// <param name="Analytics">ADR-0034 §2: <c>{ umamiWebsiteId, gaEnabled }</c>; null id and false when nothing is configured.</param>
+public sealed record HealthResponse(string Status, string Version, bool Maintenance, AnalyticsHealth? Analytics = null);
 
 /// <summary><c>up</c>, and nothing else (#113). Down is a 503 problem titled <see cref="HealthEndpoints.DownTitle"/>.</summary>
 public sealed record DbHealthResponse(string Status);

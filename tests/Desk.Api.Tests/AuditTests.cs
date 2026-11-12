@@ -139,7 +139,8 @@ public sealed class AuditTests
         var queue = new AuditQueue();
         queue.Enqueue(AuditKinds.LoginFailure, new string('u', 300), new string('e', 300), 401,
             System.Diagnostics.Stopwatch.GetTimestamp(), TimeProvider.System, rows: 3, cache: "HIT");
-        Assert.True(queue.Reader.TryRead(out var e));
+        Assert.True(queue.Reader.TryRead(out var item));
+        var e = item.Audit;
         Assert.Equal(256, e!.UserName!.Length);
         Assert.Equal(256, e.Endpoint.Length);
         Assert.Equal(3, e.Rows);

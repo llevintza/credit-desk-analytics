@@ -24,6 +24,7 @@ namespace Desk.Api;
 [JsonSerializable(typeof(Microsoft.AspNetCore.Authentication.BearerToken.AccessTokenResponse))]
 [JsonSerializable(typeof(MeResponse))]
 [JsonSerializable(typeof(HealthResponse))]
+[JsonSerializable(typeof(Desk.Api.Analytics.GaBatchRequest))]
 [JsonSerializable(typeof(DbHealthResponse))]
 [JsonSerializable(typeof(AsOfResponse))]
 [JsonSerializable(typeof(CatalogColumn[]))]
