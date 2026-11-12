@@ -145,7 +145,8 @@ jobs:
         run: |
           # Pages can't send response headers, so the app's CSP (SecurityHeaders.AppCsp) goes in a meta tag, with the
           # API origin added to connect-src. frame-ancestors is ignored in a meta tag (ADR-0024 consequences).
-          csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${API_ORIGIN}; object-src 'none'; base-uri 'self'; form-action 'self'"
+          # https://gateway.umami.is: the SPA's own page-view sender posts there; no Umami script loads (ADR-0034 §3, #657).
+          csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${API_ORIGIN} https://gateway.umami.is; object-src 'none'; base-uri 'self'; form-action 'self'"
           sed -i "s|<meta charset=\"utf-8\">|&\n  <meta http-equiv=\"Content-Security-Policy\" content=\"${csp}\">|" index.html
           grep -q 'http-equiv="Content-Security-Policy"' index.html
           grep -q '<base href="/credit-desk-analytics/">' index.html
