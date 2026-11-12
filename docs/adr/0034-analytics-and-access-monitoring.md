@@ -316,4 +316,4 @@ DB-IP publishes on the 1st. The bump is a small governed `[workflows]` PR (one l
 
 - Countries are up to about two months old in the worst case (a missed bump), and missing until the bump lands if one is missed for longer. That is the fail-soft trade: a stale pin never blocks a deploy.
 - BuildKit caches the `RUN` step by its text and the pin file, so a build that came out without the file because of a network blip stays without it until the pin changes or Render builds without cache. The pin changes every month anyway.
-- `deploy/geoip/download.test.mjs` covers the download script with a stubbed fetch (96.5% lines, 85% branches). Wiring it into the `gate-tests` job is a `ci.yml` change, left to a follow-up because `ci.yml` is in flight elsewhere (#653, #660).
+- `deploy/geoip/download.test.mjs` covers the download script with a stubbed fetch (96.5% lines, 85% branches) and runs in the `gate-tests` job at ≥80% line and branch (R679-1).

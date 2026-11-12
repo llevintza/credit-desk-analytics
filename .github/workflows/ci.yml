@@ -437,6 +437,12 @@ jobs:
         run: node --test .github/scripts/perf-jobs.test.mjs perf/bundle-wire-bytes.test.mjs
       - name: CI image pins agree with their tracked Dockerfiles (#255)
         run: node --test .github/scripts/ci-image-pins.test.mjs
+      - name: GeoIP build-time download script tests, stubbed fetch (#658, ≥80% line/branch)
+        run: |
+          node --test --experimental-test-coverage \
+            --test-coverage-lines=80 --test-coverage-branches=80 \
+            --test-coverage-include=deploy/geoip/download.mjs \
+            deploy/geoip/download.test.mjs
       - name: Payload-size check tests (#136, ≥80% line/branch)
         run: |
           node --test --experimental-test-coverage \
