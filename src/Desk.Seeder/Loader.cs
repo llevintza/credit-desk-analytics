@@ -95,7 +95,7 @@ public static class Loader
 
         // TRUNCATE is transactional in Postgres: a cancellation or failure after this point restores every table.
         using (var cmd = new NpgsqlCommand($"TRUNCATE {string.Join(", ", SeededTables.Select(QuoteTable))}", conn, tx)
-               { CommandTimeout = 180 })
+        { CommandTimeout = 180 })
             cmd.ExecuteNonQuery();
 
         Load("reference.issuer", "issuer_id, name, country", [I, T, T], () => u.Issuers.Select(x => new object?[] { x.Id, x.Name, x.Country }));
@@ -122,6 +122,8 @@ public static class Loader
         var snapCols = ColumnCatalog.PositionSnapshot;
         var snapNames = string.Join(", ", snapCols.Select(c => c.Name));
         var snapTypes = snapCols.Select(DbType).ToArray();
+        // Order matters for speed, not correctness (#640): the snapshot load fills Tables.SnapshotNarrow for both wide
+        // dates as a side effect, and the daily history below reads it. Loading history first would build each snapshot twice.
         Load("core.position_snapshot", snapNames, snapTypes,
             () => t.PositionSnapshotRows(t.AsOf).Concat(t.PositionSnapshotRows(t.PriorBusinessDay)));
         Load("core.position_history", "as_of_date, position_id, market_value, face, price, spread_bp, dv01, cs01, wal, pnl_mtd",
