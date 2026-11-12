@@ -94,6 +94,65 @@ test("gh api writes: methods, fields, paths and GraphQL (G15)", () => {
   assert.match(apiArgs(parse("x -H").segments[0].words).block, /header/);
 });
 
+test("#638: agents never add or remove the workflows-approved label, by any route", () => {
+  rows([
+    // gh pr|issue edit: every flag spelling, case, comma lists, and a dynamic value.
+    "gh pr edit 5 --add-label workflows-approved", "gh pr edit 5 --remove-label workflows-approved", "gh issue edit 5 --add-label workflows-approved",
+    "gh issue edit 5 --remove-label workflows-approved", "gh pr edit 5 --add-label=workflows-approved", "gh pr edit 5 --remove-label=Workflows-Approved",
+    "gh pr edit 5 --add-label 'bug,workflows-approved'", 'gh pr edit 5 --add-label "bug, WORKFLOWS-APPROVED"', "gh pr edit --add-label x --add-label workflows-approved 5",
+    "gh pr edit 5 -R o/r --remove-label workflows-approved", 'gh pr edit 5 --add-label "$L"', "gh issue edit 5 --remove-label=$L",
+    // gh pr|issue create with the label.
+    "gh pr create --label workflows-approved --body-file b.md", "gh pr create -l workflows-approved", "gh pr create -lworkflows-approved",
+    "gh pr create -dl workflows-approved", "gh pr create --label=bug,workflows-approved", "gh issue create -l workflows-approved -t t -b x", 'gh pr create -l "$L"',
+    // R688-2: --recover restores a saved create, labels included, from a file.
+    "gh pr create --recover x.json", "gh issue create --recover x.json", "gh pr create --recover=x.json", "gh issue create -t t --recover=x.json",
+    // gh api: POST naming it, the per-label path, set-replacing PUT/DELETE/PATCH, dynamic or file label fields.
+    "gh api repos/o/r/issues/5/labels -f 'labels[]=workflows-approved'", "gh api repos/o/r/issues/5/labels -X POST -f labels=Workflows-Approved",
+    "gh api repos/{owner}/{repo}/issues/5/labels -F 'labels[]=workflows-approved'", "gh api repos/o/r/issues/5/labels/workflows-approved -X DELETE",
+    "gh api repos/o/r/issues/5/labels/bug -X DELETE", "gh api repos/o/r/issues/5/labels -X DELETE", "gh api repos/o/r/issues/5/labels -X PUT -f 'labels[]=bug'",
+    "gh api repos/o/r/issues/5 -X PATCH -f 'labels[]=bug'", 'gh api repos/o/r/issues/5/labels -f "labels[]=$L"',
+    "gh api repos/o/r/issues/5/labels -F 'labels[]=@l.txt'", "gh api /repos/o/r/issues -f title=t -f 'labels[]=workflows-approved'",
+    "gh api https://api.github.com/repos/o/r/issues/5/labels -f 'labels[]=workflows-approved'", "gh api repos/o/r/issues/5/labels --input l.json",
+    // R688-1: the object form of a labels field (`labels[][name]`) counts as a labels key.
+    "gh api repos/o/r/issues/5 -X PATCH -f 'labels[][name]=bug'", "gh api repos/o/r/issues/5/labels -F 'labels[][name]=@l.txt'",
+    'gh api repos/o/r/issues/5/labels -f "labels[][name]=$L"',
+    // GraphQL: the label mutations (every mutation blocks, G15).
+    `gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelableId: "x", labelIds: ["y"]}) { clientMutationId } }'`,
+    `gh api graphql -f query='mutation { removeLabelsFromLabelable(input: {labelableId: "x", labelIds: ["y"]}) { clientMutationId } }'`,
+    `gh api graphql -f query='mutation { clearLabelsFromLabelable(input: {labelableId: "x"}) { clientMutationId } }'`,
+    // The label itself: create, edit, delete or clone (only `gh label list` is allowed).
+    "gh label create workflows-approved", "gh label delete workflows-approved", "gh label edit workflows-approved -n x", "gh label clone o/r",
+  ], 2);
+  // Other label edits keep their decision.
+  rows([
+    "gh pr edit 5 --add-label bug", "gh pr edit 5 --remove-label bug", "gh issue edit 5 --add-label 'bug,docs'", "gh pr edit 5 --add-label workflows-approved-later",
+    "gh pr create --label bug --body-file b.md", "gh pr create -l bug", "gh pr create -d -t t -b x", "gh pr create -t 'workflows-approved' --body-file b.md",
+    "gh pr edit 5 --title workflows-approved", "gh pr view 5 --json labels", "gh pr list --label workflows-approved", "gh issue list -l workflows-approved", "gh label list",
+    "gh api repos/o/r/issues/5/labels -f 'labels[]=bug'", "gh api repos/o/r/issues/5/labels -f 'labels[][name]=bug'", "gh api repos/o/r/issues/5/labels", "gh api repos/o/r/issues/5/labels/workflows-approved",
+    "gh api repos/o/r/issues/5/events", "gh api repos/o/r/issues/5 -X PATCH -f title=t", "gh api repos/o/r/issues/5/comments -f body=x",
+    `gh api graphql -f query='query { repository(owner: "o", name: "r") { label(name: "workflows-approved") { id } } }'`,
+  ], 0);
+  for (const [tool, args] of [
+    ["mcp__github__add_issue_labels", { owner: "o", repo: "r", issue_number: 5, labels: ["workflows-approved"] }],
+    ["mcp__github__update_issue", { owner: "o", repo: "r", issue_number: 5, labels: ["bug"] }],
+    ["mcp__github__update_pull_request", { owner: "o", repo: "r", pullNumber: 5, labels: ["bug"] }],
+    ["mcp__x__issue_write", { method: "update", labels: ["bug"] }], ["mcp__x__remove_label", { name: "Workflows-Approved" }],
+    ["mcp__x__remove_labels", { labels: "bug,workflows-approved" }], ["mcp__x__clear_issue_labels", { issue: 5 }], ["mcp__x__set_labels", { issue: 5 }],
+    ["mcp__x__create_issue", { title: "t", labels: ["workflows-approved"] }], ["mcp__x__add_labels", { patch: { labels: [{ name: "workflows-approved" }] } }],
+  ]) assert.equal(mcp(tool, args), 2, tool);
+  for (const [tool, args] of [
+    ["mcp__github__add_issue_labels", { owner: "o", repo: "r", issue_number: 5, labels: ["bug"] }],
+    ["mcp__github__create_issue", { owner: "o", repo: "r", title: "t", labels: ["bug"] }], ["mcp__x__remove_label", { name: "bug" }],
+    ["mcp__github__list_labels", { owner: "o", repo: "r", name: "workflows-approved" }], ["mcp__github__get_label", { owner: "o", repo: "r", name: "workflows-approved" }],
+    ["mcp__github__update_issue", { owner: "o", repo: "r", issue_number: 5, title: "t" }],
+  ]) assert.equal(mcp(tool, args), 0, tool);
+  for (const [tool, args, want] of [
+    ["mcp__github__add_issue_labels", { owner: "o", repo: "r", labels: ["workflows-approved"] }, 2],
+    ["mcp__github__update_issue", { owner: "o", repo: "r", labels: ["bug"] }, 2],
+    ["mcp__github__add_issue_labels", { owner: "o", repo: "r", labels: ["bug"] }, 0],
+  ]) assert.deepEqual(mcpShapes(tool, args), [want, want, want], tool);
+});
+
 test("MCP tools (G16): blocked everywhere, the GitHub allowlist, other servers", () => {
   for (const [tool, args] of [
     ["mcp__github__merge_pull_request", { owner: "o", repo: "r", pullNumber: 1 }], ["mcp__github__update_ref", { ref: "heads/main" }],

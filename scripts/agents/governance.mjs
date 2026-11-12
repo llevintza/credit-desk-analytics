@@ -88,8 +88,8 @@ export async function exemptBaseline({ api, event, files, baseDir }) {
  * - Leo, and only Leo, is expected to apply it. Every agent posts as Leo (one GitHub
  *   identity), so no check here can tell Leo from an agent acting through his token. The
  *   rule "agents never add or remove `workflows-approved`" (docs/agents/workflow.md) is the
- *   control for that; the guard doesn't block it today (`gh pr edit --add-label` and
- *   `issues/N/labels` are on its PR allowlist).
+ *   control for that, and the guard backs it up (#638: it blocks every agent route that adds
+ *   or removes the label; best-effort, like every guard rule).
  * - What is checked: the label is on the PR now (API, not the event payload, so a re-run
  *   sees a label applied after the event), and the latest `labeled`/`unlabeled` event for it
  *   in the issue timeline is a `labeled` event whose actor is the repository owner. That

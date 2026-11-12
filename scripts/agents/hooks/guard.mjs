@@ -7,7 +7,8 @@
  *   node scripts/agents/hooks/guard.mjs < hook-input.json
  *
  * Exit 0 allows (with the Cursor-native allow reply on stdout, #579), exit 2 blocks (with a
- * stderr reason, and the Cursor-native deny reply on stdout). Any exception exits 2 (G5), and so does the 1 s hard cap (whatever the input).
+ * stderr reason, and the Cursor-native deny reply on stdout). Any exception exits 2 (G5), and
+ * so does the 1 s hard cap (whatever the input).
  * Under CI it appends to the hook canary first, then evaluates as usual. `node:` only, and it
  * never runs git, a network call or anything from the payload.
  */

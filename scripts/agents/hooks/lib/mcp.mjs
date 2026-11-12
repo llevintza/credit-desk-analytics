@@ -10,7 +10,10 @@
  * - A GitHub server, or any server whose arguments look like GitHub, gets the allowlist:
  *   reads, PR/issue writes and those branch writes.
  * - Every other server passes.
+ * - On any server, a non-read tool that could add or remove `workflows-approved` blocks (#638).
  */
+import { APPROVAL_LABEL, namesApproval } from "./gh.mjs";
+
 const block = (reason) => ({ code: 2, reason });
 const ok = { code: 0 };
 
@@ -43,6 +46,25 @@ function verdict(tool, a) {
   return undefined;
 }
 
+// #638: agents never add or remove Leo's `workflows-approved` label, on any server: a non-read tool
+// with a string naming it (any depth, case-insensitive, comma lists), a `labels` argument outside
+// an add-only or create tool (update tools replace the whole set), or a tool that clears,
+// replaces or sets labels.
+const LABEL_SET_TOOL = /(?:clear|replace|set|remove_all)_\w*labels?(?:_|$)/i;
+function strings(v, out = []) {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) strings(x, out);
+  else if (v !== null && typeof v === "object") for (const x of Object.values(v)) strings(x, out);
+  return out;
+}
+function approvalLabel(tool, a) {
+  const why = `the MCP tool ${tool} could add or remove the ${APPROVAL_LABEL} label, which is Leo's alone (G16, #638)`;
+  if (strings(a).some(namesApproval)) return why;
+  if (LABEL_SET_TOOL.test(tool)) return why;
+  if (!/^(?:add|create)_/.test(tool) && keys(a).some((k) => /^labels$/i.test(k))) return why;
+  return undefined;
+}
+
 function keys(v, out = []) {
   if (Array.isArray(v)) for (const x of v) keys(x, out);
   else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.push(k); keys(x, out); }
@@ -59,7 +81,7 @@ export function decideMcp(call) {
   const a = call.args;
   const admin = keys(a).find((k) => ADMIN_KEYS.has(k.toLowerCase()));
   if (admin) return block(`an MCP call with the admin argument ${admin} (G16)`);
-  const v = READ.test(tool) ? undefined : verdict(tool, a);
+  const v = READ.test(tool) ? undefined : verdict(tool, a) ?? approvalLabel(tool, a);
   if (v) return block(v);
   if (WRITE_VERB.test(tool)) return block(`the MCP tool ${tool} is blocked on every server (G16)`);
   if (READ.test(tool)) return ok;
