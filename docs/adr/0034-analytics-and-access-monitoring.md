@@ -10,13 +10,18 @@ External users will soon get access (epic #645). Leo wants two things: usage ana
 
 - **D1.** Each user gets a stable pseudonymous key, `HMAC-SHA256(server secret, user id)`, truncated, with a short display label. Only an admin view maps a key back to an account. Emails and names never reach GA or Umami.
 - **D2.** Umami Cloud, cookieless, on every page. Its website id is configured at runtime (a Render env var served to the SPA), never committed.
+- **D5 (Leo, 2026-11-12, settled in this ADR's review).** Umami Cloud's free Hobby plan allows **one website** (and 100K events a month), and the account's blog already uses it; Leo won't open more free accounts. The app **shares the blog's website id** (U1 below): its events carry the tag `cda` and event names prefixed `cda-`, and are sent only from the Render host or from `llevintza.github.io` under `/credit-desk-analytics/`.
+- **D6 (Leo, 2026-11-12, settled in this ADR's review).** GA4 runs on the free standard tier **together with** Umami, not instead of it, on **its own GA4 property**, separate from the blog's. Google allows 2,000 properties per Analytics account (Google Analytics Help, answer 9304153), and standard GA4 is free of charge. The property has one web data stream for the app. The server-side Measurement Protocol (A2) sends to that stream's measurement id with that stream's API secret. Roles:
+  - **Umami** (the shared website, tag `cda`): cookieless usage counts for every visitor.
+  - **GA4** (the app's own property): consented usage, region (country), source where it can be attributed, and the pseudonymous `user_id`.
+  - **The server-side access monitor:** security (Decisions 4–6).
 - **D3.** GA4 only after consent, through a small banner; Do-Not-Track is respected. The CSP opens only the hosts the analytics need.
 - **D4.** Security signals come from the server: the API records every sign-in attempt and runs the breach heuristics itself.
 
 Constraints this ADR has to meet:
 
 - **The Pages origin is shared.** Production users load the SPA from GitHub Pages at `https://llevintza.github.io/credit-desk-analytics/`. Every Pages site on the account shares that origin, and the SPA keeps the refresh token in the tab's `sessionStorage` (ADR-0024). The rule "no Pages site on the account loads untrusted third-party scripts" (accepted by Leo 2026-10-11) is enforced by `.github/scripts/pages-script-check.mjs` (#355): it fails on any script that isn't a file of the site, on a script element created at run time, and on a meta CSP whose `script-src` isn't `'self'`.
-- **Free tiers.** No pinger, no new timer that wakes Neon (README §7.2). The database stays under the 350 MB budget (README §5.4, §10); the steady-state peak measured for ADR-0030 already sits near 340 MB on a local full book, and production is ~210 MB.
+- **Free tiers.** No pinger, no new timer that wakes Neon (README §7.2). The database stays under the 350 MB budget (README §5.4, §10), and every `app.*` table also counts toward the reseed peak guard (`SeedRunner` adds the current `pg_database_size` to the new data and refuses above `SEED_CAP_MB` = 700). After #630 (ADR-0033 amendment), production holds **~343 MB**, 7 MB under 350 MB before `app.audit` grows, and the next reseed estimates **677 MB**, 23 MB under 700 MB (and 677 + ~270 MB of Neon change history = 947 MB < 1 GB). Whatever this ADR adds must fit inside those margins.
 - **Web budget.** Initial JS + CSS < 500 KB Brotli (README §10). Today's main measures **122.3 KB** (`npm run build`, `bundle-budget.mjs`, this branch's base `0963da4`).
 - **No PII.** The current login path writes the **raw attempted email** into `app.audit.user_name` for every failed login, including identifiers that match no account (`AuthEndpoints.Refused`). This ADR ends that.
 - ADR-0021 entitlements (the admin page reads no portfolio data, so it is exempt like `/api/admin/usage`), and ADR-0022 retention (purge on write plus the existing idle check).
@@ -31,6 +36,13 @@ Constraints this ADR has to meet:
 3. **A3. The GA client script on the Render origin only.** The Render-served copy loads `gtag.js` after consent; the Pages copy never does.
 4. **A4. Amend ADR-0024 and the #355 check** to allow one third-party script, `https://www.googletagmanager.com/gtag/js`, created at run time after consent, on both origins. Governed (`.github/scripts/`, `pages.yml`): needs Leo and Helms.
 5. **A5. Umami's hosted `script.js`** from `cloud.umami.is` on every page (the vendor's default). Same rule change as A4, for a cookieless tool that has a script-free alternative.
+
+### U. Which Umami website (the Hobby plan's one website, D5)
+
+1. **U1. Share the blog's website id.** App events are told apart by hostname, by path (`/credit-desk-analytics/` on the Pages host), by the Umami `tag` field (`cda`; Umami's overview filters by tag) and by a `cda-` prefix on event names. The 100K events a month are shared with the blog. **Chosen by Leo (2026-11-12).**
+2. **U2. No Umami for the app:** GA4 (consented users only) and the access monitor (sign-ins only). **Rejected:** the users who don't consent to GA, likely most of them, would be invisible, and D2 asked for cookieless counts of everyone.
+3. **U3. Self-host Umami** (MIT; Node 20.19+ and PostgreSQL 12.14+) as a second Render free service with a second Neon project (Neon Free allows 100 projects, 1 GB each). **Rejected:** Render's 750 free instance hours a month are per workspace, so a second always-hit service eats the app's hours. It spins down after 15 idle minutes, so the first hits after a sleep wait ~1 minute or are lost. Every page view would also wake a second Neon compute, and there would be another service to patch.
+4. **U4. Another cookieless free tool.** GoatCounter's hosted service is free "for reasonable public usage", cookieless, and can count without its script (a `/count` image GET). **Rejected:** it has no user id, so D1's key can't be attached. Its CSP host contains the account's site code, a vendor-account value that would sit in the repo. Its retention isn't stated. And it would be a third vendor for one demo.
 
 ### B. Coarse location of a sign-in (free only)
 
@@ -97,15 +109,25 @@ app.ix_sign_in_event_address_at 5193728
 app.ix_sign_in_event_at 2260992
 ```
 
-**221 KB per 1,000 events** (heap 83.6 B/row, indexes 137.2 B/row). Today each login also writes an `app.audit` row of ~193 B (README §5.4); C2 moves the attempt detail out of `app.audit`, but the login audit row stays for the Usage page, so the net cost is the full 221 B per event.
+**221 KB per 1,000 events** (heap 83.6 B/row, indexes 137.2 B/row). The same script measures `app.access_alert` (Decision 6) at **327 B per alert** (2,000 alerts: 655,360 B). Today each login also writes an `app.audit` row of ~193 B (README §5.4); C2 moves the attempt detail out of `app.audit`, but the login audit row stays for the Usage page, so the net cost is the full 221 B per event.
 
-| Volume (90-day retention) | Rows | Size | Share of the 350 MB budget |
-|---|---|---|---|
-| expected: ~40 accounts × ~2.5 sign-ins a day ≈ 100/day | 9,000 | **2.0 MB** | 0.6% |
-| busy: 1,000/day | 90,000 | 19.9 MB | 5.7% |
-| hard cap `SIGNIN_EVENT_MAX_ROWS` = 100,000 | 100,000 | **22.1 MB** | 6.3% |
+**The cap has to fit the headroom, not just the expected volume.** The margins after #630 are 7 MB to the 350 MB budget and 23 MB to the 700 MB reseed cap (Context). A first draft of this ADR capped the table at 100,000 rows (22.1 MB, peaking at 24.3 MB), which would have used up the whole reseed headroom by itself and taken the database over 350 MB. So the cap is set from the margin:
 
-An attack can't grow the table without bound: the login endpoint takes 5 attempts a minute per address (README §7.2), rejected (429) attempts are sampled at one event per address per minute, and the row cap is enforced by the purge (Decision 5).
+| Volume (90-day retention) | Rows | Size |
+|---|---|---|
+| expected: ~40 accounts × ~2.5 sign-ins a day ≈ 100/day | 9,000 | 2.0 MB |
+| **cap `SIGNIN_EVENT_MAX_ROWS` = 20,000** (2.2× the expected 90 days) | 20,000 | 4.42 MB |
+| peak: the cap + the early-purge trigger of 2,000 rows | 22,000 | **4.87 MB** |
+| `app.access_alert` at its cap `ACCESS_ALERT_MAX_ROWS` = 2,000 | 2,000 | **0.65 MB** |
+| **both tables at their peak** | | **5.5 MB** |
+
+| Check | Arithmetic | Result |
+|---|---|---|
+| Database budget (post-#630) | 343 + 5.5 | **348.5 MB ≤ 350** (1.5 MB left) |
+| Next reseed peak vs `SEED_CAP_MB` | 677 + 5.5 | **682.5 MB ≤ 700** (17.5 MB left) |
+| Reseed peak + Neon change history vs 1 GB | 682.5 + 270 | **952.5 MB < 1,024** |
+
+An attack can't grow either table past these numbers. The login endpoint takes 5 attempts a minute per address (README §7.2). Rejected (429) attempts are sampled at one event per address per minute. Both caps are enforced by the purge (Decision 5). Under a long spray the cap means the oldest events go before 90 days, so the window the admin can look back over shrinks to the newest 20,000 attempts; that's the price of the budget. The 1.5 MB left under 350 MB is not this ADR's to spend: `app.audit` already grows into the same margin (Consequences).
 
 ## Decision
 
@@ -129,14 +151,30 @@ An attack can't grow the table without bound: the login endpoint takes 5 attempt
 - **Runtime configuration** on the existing anonymous, static `GET /health` (the login page already calls it to wake the server and read maintenance mode). It gains an `analytics` object: `{ "umamiWebsiteId": "<id>" | null, "gaEnabled": true | false }`, from `ANALYTICS_UMAMI_WEBSITE_ID` (a UUID; anything else is treated as unset with a warning) and from `ANALYTICS_GA_MEASUREMENT_ID` + `ANALYTICS_GA_API_SECRET` both being set. `/health` still touches no database. The GA measurement id and secret are never sent to the browser.
 - **Umami (A1):**
   - The SPA's own sender posts to `https://gateway.umami.is/api/send` (`type: "event"`, payload `website`, `hostname`, `url`, `title`, `language`, `screen`, and `id` = the key once signed in).
-  - **A website of its own, kept apart from the account's blog.** The root Pages site of the account (the blog) already has its own Umami website on the same Umami host. This app gets a **separate website id** (`ANALYTICS_UMAMI_WEBSITE_ID`, #650), with `llevintza.github.io` as its domain and the Render host as the second allowed domain. The sender is the equivalent of the tracker's `data-domains`, plus a path rule: it sends only when the hostname is the Render host, or the hostname is `llevintza.github.io` **and** the path starts with `/credit-desk-analytics/`. So blog pages never produce events under the app's id, and the app never sends under the blog's id (it never loads the blog's tracker or reads its `window.umami`). Local, compose and CI runs send nothing (wrong hostname, and no website id).
+  - **The blog's website, shared (U1, D5).** `ANALYTICS_UMAMI_WEBSITE_ID` holds the blog's existing website id, which Leo sets on Render (#650). App data is kept apart by four marks:
+    - **Hostname and path:** the sender sends only when the hostname is the Render host, or the hostname is `llevintza.github.io` **and** the path starts with `/credit-desk-analytics/`. This is the equivalent of the tracker's `data-domains`, plus a path rule.
+    - **Tag:** every payload carries `tag: "cda"`, so the Umami overview filters the app's traffic from the blog's.
+    - **Event names:** every name is prefixed `cda-`.
+    - **No shared code:** the app never loads the blog's tracker or reads its `window.umami`.
+    Local, compose and CI runs send nothing: the hostname doesn't match, and they have no website id.
+  - **The shared quota.** Hobby allows 100K events a month for the blog and the app together. The app's estimate:
+    - about 100 sessions a day × ~12 route changes = 1,200 page views a day;
+    - about 3 named events per session = 300 a day;
+    - about 50 login-page views a day.
+    That is **~1,550 a day, ~46,500 a month**, leaving ~53,500 for the blog. The sender keeps it bounded: a page view only when the route pattern changes, never on grid scrolling, sorting or filtering; named events only from the closed list; no server-side Umami events (Decision 4). Umami's pricing page says collection isn't interrupted over the limit and extra events are billed, so Leo watches the usage figure in Umami. If the app nears ~60K a month, the fallback is sampling page views in the sender, not a second account.
   - **Page views per route:** on each router navigation, the route **pattern** (`/deals/:id`, never the id or the query string, which can carry grid filters) and a fixed page title. No referrer is sent.
-  - **Named events** (a closed list in one file, #647 settles it): e.g. `export_csv`, `preset_saved`, `preset_applied`, `lab_switch`, `request_demo_submitted`. Event data carries only enumerations and counts, never free text, emails, portfolio or position ids.
+  - **Named events** (a closed list in one file, #647 settles it), each prefixed `cda-`: e.g. `cda-login`, `cda-export-csv`, `cda-preset-saved`, `cda-preset-applied`, `cda-lab-switch`, `cda-request-demo`. Event data carries only enumerations and counts, never free text, emails, portfolio or position ids.
   - Do-Not-Track or Global Privacy Control (`navigator.doNotTrack === "1"`, `navigator.globalPrivacyControl === true`) turns the sender off. Umami is cookieless, so it needs no consent (D2).
 - **GA4 (A2):**
   - Off unless both GA variables are set. The consent banner is shown only to signed-in users without DNT or GPC, once, with **Allow** and **Decline** as equal buttons; the choice is kept in `localStorage` (`desk.analytics-consent`, `granted` or `denied`) and can be changed from the privacy notice. Nothing is sent before **Allow**.
-  - After consent the SPA batches `page_view` (same route pattern) and the named events, with a random `client_id` kept in `localStorage` after consent, `session_id` and `engagement_time_msec`, and posts them to `POST /api/analytics/ga` (signed in only, at most 25 events per call, one call per 30 s or on page hide). The API adds `user_id` = the key, `user_location.country_id` (B2) and `device` from the user agent family, and forwards to Measurement Protocol with the `api_secret`. Best effort: a 2 s timeout, never retried, never touching the database; the endpoint costs one token of the per-user bucket and no database permit.
+  - After consent the SPA batches `page_view` (same route pattern) and the named events, with a random `client_id` kept in `localStorage` after consent, `session_id` and `engagement_time_msec`, and posts them to `POST /api/analytics/ga` (signed in only, at most 25 events per call, one call per 30 s or on page hide). The API adds `user_id` = the key, `user_location.country_id` (B2) and `device` from the user agent family, and forwards to Measurement Protocol with the `api_secret`. Best effort: never retried, never touching the database, no database permit. Requirements for #648:
+    - It carries ADR-0019 OpenAPI metadata.
+    - It is classified as not portfolio-owned in the entitlement classification test.
+    - Its 2 s outbound timeout runs on a token linked to the request's `CancellationToken`.
+    - It is charged one token of the per-user bucket **before** anything is forwarded, so a client can't amplify outbound calls (one inbound call → at most one outbound call of ≤ 25 events).
   - No `ip_override`, no Google Signals, no ads features. Withdrawing consent stops the sends and deletes `client_id`.
+  - **The property (D6):** the app's own GA4 property with one web data stream. `ANALYTICS_GA_MEASUREMENT_ID` and `ANALYTICS_GA_API_SECRET` come from that stream, never from the blog's property. Data retention is set to 14 months, the longer of standard GA4's two options (2 or 14).
+  - **Source:** the session's first `page_view` carries `page_referrer`, the referring **origin** only, and the landing URL's `utm_source`, `utm_medium` and `utm_campaign` as event parameters. Google documents no traffic-source attribution for sessions sent only through the Measurement Protocol, and its `campaign_details` event reaches BigQuery only, not the reports. So GA's source reports may show `(not set)` for these sessions. Source is best-effort, and full attribution would need the client tag (A4).
 
 ### 3. CSP: exact host additions, and the ADR-0024 amendment
 
@@ -164,17 +202,27 @@ So the blog's Umami script widens the ADR-0024 exposure today, independent of th
 - **Country:** B2 when the database file is present; `null` otherwise (B4 behaviour). The file is optional at run time: local, compose, CI and Testcontainers runs have none.
 - **`app.audit`:** login rows stay (the Usage page counts them), but `user_name` on a `login_failure` row becomes the account's own user name when the identifier matched an account, and `null` when it didn't. The raw attempted identifier is never written anywhere again.
 - **Writing:** through the existing `AuditQueue` batch writer, off the request path, so a slow or failing insert never delays a login.
-- **Server-side Umami event:** when `ANALYTICS_UMAMI_WEBSITE_ID` is set, the API also posts `sign_in` with `data.outcome` (and `id` = the key for a known account, nothing for an unknown one) to `https://gateway.umami.is/api/send`. It goes through a bounded in-memory channel (256 entries, dropped when full), with a 2 s timeout, no retry, and the client's user agent family as the `User-Agent` header (Umami drops requests without a browser-like one). The login never awaits it. Umami places these events at Render's region, not the user's: they are counts, not locations.
+- **No server-side Umami event.** An earlier draft had the API post a `sign_in` event to Umami. That needed a browser-like `User-Agent` on a server sender, and Umami's documents don't say whether that's within their terms. It would also spend the shared quota (D5) and place every event at Render's region. It's dropped: `app.sign_in_event` and the Access monitor cover sign-ins, and the SPA's `cda-login` event counts successful ones in Umami.
 
 ### 5. Retention and the size cap
 
-- `SIGNIN_EVENT_RETENTION_DAYS`, default **90** (whole days, 1–365; any other value keeps 90 and logs a warning), and `SIGNIN_EVENT_MAX_ROWS`, default **100,000** (1,000–1,000,000), measured above at 22.1 MB.
-- Purged by the ADR-0022 mechanism, no new timer: after a sign-in event batch is written when a purge is due (at most once per 24 h per process, or early once 10,000 events have been written since the last purge), and by the existing idle check that touches the database only when a purge is due. Old rows go by `at`; then, above the cap, the oldest rows by `id`; in batches that each commit. So the table peaks at cap + 10,000 rows ≈ 24.3 MB.
-- `app.access_alert` (Decision 6) follows the same retention. README §5.4 gains both rows when #648 lands.
+- **Settings** (whole numbers; any other value keeps the default and logs a warning):
+  - `SIGNIN_EVENT_RETENTION_DAYS`: default **90**, range 1–365.
+  - `SIGNIN_EVENT_MAX_ROWS`: default **20,000**, range 1,000–40,000.
+  - `ACCESS_ALERT_MAX_ROWS`: default **2,000**, range 100–5,000.
+  - The ranges' upper ends are what the budget can take with nothing else growing: 40,000 rows ≈ 8.8 MB, which is already over the 7 MB margin, so raising past the default needs the §C re-check first.
+- **The purge** uses the ADR-0022 mechanism, with no timer or slot of its own:
+  - **After a write:** when a sign-in event batch is written and a purge is due. It is due at most once per 24 h per process, or early once **2,000** events have been written since the last purge.
+  - **When idle:** `app.sign_in_event` and `app.access_alert` join the **shared idle timer of #652** as one more slot. When any slot is due, that timer runs every slot and force-claims the rest in the same wake: an `IsDue` clock check, never a second daily wake.
+  - **Order:** old rows by `at`, then, above the cap, the oldest rows by `id`, in batches that each commit.
+  - **Peaks:** the event table peaks at 22,000 rows ≈ 4.87 MB, and the alert table at 2,000 rows ≈ 0.65 MB (§C).
+- README §5.4 gains both rows when #648 lands. #648's acceptance criteria include a `size-report` (or a local seeded stack) showing the database stays under 350 MB with both tables filled to their caps.
 
 ### 6. Heuristics and alerts (#649)
 
 Evaluated **on write**: when the batch writer inserts sign-in events, it runs the checks below for each distinct subject and address in the batch, with indexed range reads on the two composite indexes. No timer, no pinger: a check runs only when someone signs in, which already wakes the instance and the database.
+
+The checks run on the same single writer that drains request-audit rows, so they are **bounded per batch**: at most `ACCESS_ALERT_KEYS_PER_BATCH` (default 32) distinct keys are evaluated per batch (up to 4 indexed reads each, so ≤ 128 reads). Keys over the bound are carried to the next batch, so a spray delays alerts but never backs up the audit queue. #648/#649 measure a 5-per-minute-per-address spray from many addresses against the queue's capacity before #649 merges.
 
 | Heuristic | Setting (default) | Fires when |
 |---|---|---|
@@ -184,7 +232,9 @@ Evaluated **on write**: when the batch writer inserts sign-in events, it runs th
 | H4 new user agent | `ACCESS_ALERT_NEW_UA` (`true`) | a successful sign-in with a `ua_family` not seen for that key in the retention window (not for the key's first sign-in) |
 
 - All values are whole numbers in documented ranges; an invalid value keeps the default and logs a warning (the README §13.2 convention).
-- An alert is a row in `app.access_alert` (`id`, `at`, `kind`, `subject_key` or `address_key`, a small `detail` jsonb of counts and countries, `acknowledged_at`). At most one open alert per kind and key: a repeat inside the window updates its count instead of adding a row.
+- An alert is a row in `app.access_alert`, the measured shape in §C: `id`, `at`, `last_at`, `kind`, `subject_key` or `address_key`, `hits`, a small `detail` jsonb of counts and countries, and `acknowledged_at`.
+  - At most one open alert per kind and key: a repeat inside the window updates `hits` and `last_at` instead of adding a row.
+  - Address-keyed alerts can still multiply under a spray from many addresses, so the table has a hard cap, `ACCESS_ALERT_MAX_ROWS` (2,000, 0.65 MB). The purge drops the oldest **acknowledged** alerts first, then the oldest open ones.
 - Delivery is the admin **Access monitor** page (#649) with a count badge in the admin menu. No email, webhook or push: those would need an outbound sender or a pinger. Alerts never block a sign-in; Identity's lockout is the enforcement.
 - The page shows DB-IP's attribution link ("IP Geolocation by DB-IP", CC BY 4.0) wherever it shows a country.
 
@@ -213,12 +263,17 @@ The consent banner text: "May we send anonymous usage counts to Google Analytics
   - GA4 through the Measurement Protocol alone is "partial reporting" by Google's own description, and against its stated intent of augmenting gtag. If Leo wants full GA reports, the route is A4: an ADR-0024 revision and a `pages-script-check.mjs` change that Leo and Helms sign, accepting that Google's tag can read the refresh token on every Pages site of the account.
   - The `api_secret` and the key secret are two more Render secrets for Leo to set and rotate (#650).
   - Country data is up to a month old, and an 8 MB file joins the image.
+  - **The database margin is nearly spent.** With both new tables at their caps, a post-#630 production database sits at ~348.5 MB of 350 and the next reseed at ~682.5 MB of 700. `app.audit` already grows into the same margin (README §5.4: ~17 MB per 1,000 rows/day over 90 days), and that predates this ADR. Leo's next lever is a budget decision (the README §10 350 MB line, `SEED_CAP_MB`, or `--history-sessions`), not a bigger cap here.
+  - **The Umami quota is shared with the blog** (D5): about 46,500 app events a month of the 100K.
   - A key-secret rotation splits every user's history in GA and Umami.
 - **Story refinements** (posted as comments on the issues):
   - **#647 (web):** the own Umami sender (A1) instead of the Umami script; GA consent banner + batched events to `POST /api/analytics/ga` (A2) instead of `gtag.js`; config from `/health`'s `analytics`; `AppCsp` `connect-src` + `https://gateway.umami.is`; the `/privacy` route and wording above.
   - **#648 (API):** the key service (Decision 1); `analyticsKey` on `/api/me`; the `/health` `analytics` object; `app.sign_in_event` and its retention; the `app.audit` raw-identifier fix; the Umami and GA forwarders; DB-IP lookup with a null fallback.
   - **#649 (admin):** `app.access_alert`, heuristics H1–H4 on write, the Access monitor page with key → account mapping (and identifier lookup), the badge and the DB-IP attribution.
-  - **#650 (Leo):** also `ANALYTICS_KEY_SECRET`, `ANALYTICS_GA_API_SECRET`, and the monthly DB-IP refresh.
+  - **#650 (Leo):**
+    - No new Umami website: set the blog's existing website id as `ANALYTICS_UMAMI_WEBSITE_ID` (D5).
+    - Create the app's own GA4 property with one web data stream, and an MP API secret on that stream (D6). Set `ANALYTICS_GA_MEASUREMENT_ID` and `ANALYTICS_GA_API_SECRET` from it.
+    - Also `ANALYTICS_KEY_SECRET`, and the monthly DB-IP refresh.
   - **New `[workflows]` story:** the Pages meta CSP `connect-src` addition in `pages.yml`, and the GeoIP file in `deploy/Dockerfile`. Not edited here.
   - **Finding for Leo (blog repo, out of scope):** the blog's hosted Umami script on the shared origin (Decision 3a).
 - **Revisit** if Leo wants full GA (A4), if the app gets its own origin (a custom domain, ADR-0024 option 1, which would make A4 cheap), or if sign-ins pass ~1,000 a day (raise the cap or shorten retention against §5.4).
