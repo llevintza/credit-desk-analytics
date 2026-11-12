@@ -84,11 +84,16 @@ export function pinReads(yml) {
   return new Map([...yml.matchAll(PIN_READ)].map((m) => [m[1], m[2]]));
 }
 
-/** The FROM refs of the pin Dockerfiles. */
+/** The FROM refs of the pin Dockerfiles. `FROM <stage>` naming an earlier `AS <stage>` of the same file is a stage, not an image (#658). */
 export function pinRefs(dockerfiles) {
   const pins = [];
-  for (const [file, text] of dockerfiles)
-    for (const m of text.matchAll(/^FROM\s+(\S+)/gm)) pins.push({ file, ...(parseRef(m[1]) ?? { ref: m[1], digest: null }) });
+  for (const [file, text] of dockerfiles) {
+    const stages = new Set();
+    for (const m of text.matchAll(/^FROM\s+(\S+)(?:\s+AS\s+(\S+))?/gim)) {
+      if (!stages.has(m[1].toLowerCase())) pins.push({ file, ...(parseRef(m[1]) ?? { ref: m[1], digest: null }) });
+      if (m[2]) stages.add(m[2].toLowerCase());
+    }
+  }
   return pins;
 }
 
@@ -222,6 +227,16 @@ test("a docker run variable not read from a pin file fails", () => {
   assert.notEqual(text, ci(), "fixture anchor");
   const p = pinProblems({ ...REPO, workflows: withCi(text) });
   assert.ok(p.includes(".github/workflows/ci.yml: $k6_image is not read from a deploy/ci-images pin file"), p.join("\n"));
+});
+
+test("FROM an earlier stage is not an image; FROM a later or unknown name is still checked (#658)", () => {
+  const pinned = "node:22-alpine@sha256:" + OTHER;
+  const ok = `FROM ${pinned} AS node-base\nFROM node-base AS web\nfrom Node-Base as geoip\n`;
+  assert.deepEqual(pinRefs([["deploy/Dockerfile", ok]]).map((p) => p.ref), [pinned]);
+  const early = `FROM later AS first\nFROM ${pinned} AS later\nFROM elsewhere\n`;
+  const p = pinProblems({ ...REPO, pinFiles: [["deploy/Dockerfile", early], ...PIN_FILES.slice(1)] });
+  assert.ok(p.includes("deploy/Dockerfile: later is not pinned by digest"), p.join("\n"));
+  assert.ok(p.includes("deploy/Dockerfile: elsewhere is not pinned by digest"), p.join("\n"));
 });
 
 test("a pin Dockerfile without a digest, or a ci-images dir without a Dependabot entry, fails", () => {
