@@ -85,6 +85,30 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
     }
 
     [Fact]
+    public async Task Every_position_stays_in_the_book_across_the_whole_window()
+    {
+        // #667 (ADR-0033 Amendment 2): an older session joins its history rows to the latest wide snapshot, and the as-of
+        // list probes one position's history, so every live position must have every window session and no history
+        // position may be missing from the snapshot. The daily roll (#548) or real trading must keep this or change both reads.
+        var asOf = SeededDatabase.AsOf;
+        var window = new Desk.Seeder.Generation.Tables(42, 0.1, asOf, Desk.Seeder.Generation.Universe.Generate(42, 0.1, asOf)).HistorySessionDates;
+        var from = window[^1].ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var to = asOf.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var latest = $"(SELECT position_id FROM core.position_snapshot WHERE as_of_date = DATE '{to}')";
+        var inWindow = $"core.position_history h WHERE h.as_of_date BETWEEN DATE '{from}' AND DATE '{to}'";
+
+        Assert.True(await db.ScalarAsync<long>($"SELECT count(*) FROM {latest} s") > 0);
+        // Every snapshot position has exactly one row on each of the window's sessions.
+        Assert.Equal(0, await db.ScalarAsync<long>(
+            $"SELECT count(*) FROM {latest} s WHERE (SELECT count(DISTINCT h.as_of_date) FROM {inWindow} AND h.position_id = s.position_id) <> {window.Count}"));
+        // No position has window history without a row on the latest wide date.
+        Assert.Equal(0, await db.ScalarAsync<long>($"SELECT count(DISTINCT h.position_id) FROM {inWindow} AND h.position_id NOT IN {latest}"));
+        // The two wide dates hold the same position set.
+        Assert.Equal(0, await db.ScalarAsync<long>(
+            "SELECT count(*) FROM (SELECT position_id FROM core.position_snapshot GROUP BY position_id HAVING count(*) <> 2) x"));
+    }
+
+    [Fact]
     public async Task Second_run_with_if_changed_is_a_no_op()
     {
         var o = new StringWriter();
@@ -265,6 +289,21 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
         Assert.Contains("Refused before TRUNCATE", err.ToString());
         Assert.Contains("--cap-mb", err.ToString());
         Assert.DoesNotContain("on purpose", err.ToString()); // the default-cap tail is only for the default (R217-06)
+        Assert.Equal(before, await StateAsync());
+    }
+
+    [Theory]
+    [InlineData(1, true)]           // the next reseed would be over the cap
+    [InlineData(1_000_000, false)]  // well under it
+    public async Task Size_report_warns_when_the_next_reseed_is_near_the_cap(long capMb, bool warns)
+    {
+        // #640: the next version-bumping reseed starts from the reported size, so its headroom is checked on every run.
+        var before = await StateAsync();
+        var o = new StringWriter();
+        var options = SeededDatabase.Options() with { SizeReportOnly = true, IfChanged = false, CapMegabytes = capMb };
+        Assert.Equal(0, await SeedRunner.RunAsync(options, db.ConnectionString, o, new StringWriter(), TestContext.Current.CancellationToken));
+        Assert.Contains("DB_SIZE_MB=", o.ToString());
+        Assert.Equal(warns, o.ToString().Contains("::warning::Seed-cap headroom: the next reseed", StringComparison.Ordinal));
         Assert.Equal(before, await StateAsync());
     }
 

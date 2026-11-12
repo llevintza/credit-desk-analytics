@@ -103,7 +103,9 @@ public static partial class SessionHistory
 
     /// <summary>
     /// Points a fixed query over <c>core.position_snapshot</c> (an insight or a deal read) at <see cref="Relation"/>.
-    /// An alias that follows the table name is kept; without one the relation is named <c>position_snapshot</c>.
+    /// An alias that follows the table name, with or without <c>AS</c>, is kept; without one the relation is named
+    /// <c>position_snapshot</c>. One reference per query: every reference is pinned to the same session, so a self-join
+    /// (say, against the prior day) would read that session twice. <c>SessionHistoryTests</c> holds every caller to one.
     /// </summary>
     public static string Rewrite(string sql, string asOfParameter)
     {
@@ -112,8 +114,8 @@ public static partial class SessionHistory
             $"{relation} AS {(m.Groups["alias"].Success ? m.Groups["alias"].Value : "position_snapshot")}");
     }
 
-    /// <summary><c>core.position_snapshot</c> and its alias, if one follows (a keyword is not an alias).</summary>
-    [GeneratedRegex(@"core\.position_snapshot(?!\w)(?:[ \t]+(?!(?:WHERE|JOIN|LEFT|INNER|GROUP|ORDER|ON|USING|LIMIT|CROSS|UNION|AS)\b)(?<alias>[A-Za-z_]\w*))?",
+    /// <summary><c>core.position_snapshot</c> and its alias, if one follows after an optional <c>AS</c> (a keyword is not an alias).</summary>
+    [GeneratedRegex(@"core\.position_snapshot(?!\w)(?:[ \t]+(?:AS[ \t]+)?(?!(?:WHERE|JOIN|LEFT|INNER|GROUP|ORDER|ON|USING|LIMIT|CROSS|UNION|AS)\b)(?<alias>[A-Za-z_]\w*))?",
         RegexOptions.IgnoreCase)]
     private static partial Regex SnapshotTable();
 

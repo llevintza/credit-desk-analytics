@@ -122,6 +122,8 @@ public static class Loader
         var snapCols = ColumnCatalog.PositionSnapshot;
         var snapNames = string.Join(", ", snapCols.Select(c => c.Name));
         var snapTypes = snapCols.Select(DbType).ToArray();
+        // Order matters for speed, not correctness (#640): the snapshot load fills Tables.SnapshotNarrow for both wide
+        // dates as a side effect, and the daily history below reads it. Loading history first would build each snapshot twice.
         Load("core.position_snapshot", snapNames, snapTypes,
             () => t.PositionSnapshotRows(t.AsOf).Concat(t.PositionSnapshotRows(t.PriorBusinessDay)));
         Load("core.position_history", "as_of_date, position_id, market_value, face, price, spread_bp, dv01, cs01, wal, pnl_mtd",

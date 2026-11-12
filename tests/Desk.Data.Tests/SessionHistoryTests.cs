@@ -72,27 +72,41 @@ public sealed class SessionHistoryTests
     [InlineData("FROM core.position_snapshot p JOIN core.deal d USING (deal_id)", " AS p JOIN core.deal")]
     [InlineData("FROM core.position_snapshot s JOIN core.portfolio p ON", " AS s JOIN core.portfolio")]
     [InlineData("FROM core.position_snapshot\n            WHERE as_of_date = @asOf", " AS position_snapshot\n            WHERE")]
+    [InlineData("FROM core.position_snapshot AS p JOIN core.deal d USING (deal_id)", ") AS p JOIN core.deal")]
+    [InlineData("FROM core.position_snapshot as s\n WHERE s.as_of_date = @asOf", ") AS s\n WHERE")]
     public void Rewrite_points_a_fixed_query_at_the_relation_and_keeps_its_alias(string sql, string expected)
     {
         var rewritten = SessionHistory.Rewrite(sql, "asOf");
         Assert.DoesNotContain("core.position_snapshot p", rewritten);
         Assert.Contains(expected, rewritten);
+        // R666-1: an explicit AS before the alias is not read as a missing alias (") AS position_snapshot AS p").
+        Assert.DoesNotContain(") AS position_snapshot AS", rewritten, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("h.as_of_date = @asOf", rewritten);
         Assert.StartsWith(sql[..sql.IndexOf("core.", StringComparison.Ordinal)], rewritten);
     }
 
     [Fact]
-    public void Every_insight_and_deal_query_is_rewritten_completely()
+    public void Every_insight_and_deal_query_gets_exactly_one_relation_and_no_snapshot_left_over()
     {
-        foreach (var spec in Insights.InsightCatalog.All)
+        // R666-4: Rewrite pins every reference to the session, so a second one (a prior-day self-join) would silently read
+        // the same session twice. Each fixed query names the snapshot once; a query that needs two must not use Rewrite.
+        var relation = SessionHistory.Relation("asOf");
+        var queries = Insights.InsightCatalog.All.Select(s => s.Sql).Concat([Deals.DealRepository.ListSql, Deals.DealRepository.CoreSql]).ToList();
+        Assert.NotEmpty(queries);
+        foreach (var sql in queries)
         {
-            var rewritten = SessionHistory.Rewrite(spec.Sql, "asOf");
-            var outside = rewritten.Replace(SessionHistory.Relation("asOf"), "");
-            Assert.DoesNotContain("FROM core.position_snapshot", outside);
-            Assert.DoesNotContain("core.position_snapshot p ", outside);
+            var rewritten = SessionHistory.Rewrite(sql, "asOf");
+            Assert.Equal(1, rewritten.Split(relation).Length - 1);
+            Assert.DoesNotContain("core.position_snapshot", rewritten.Replace(relation, ""), StringComparison.OrdinalIgnoreCase);
         }
-        foreach (var sql in new[] { Deals.DealRepository.ListSql, Deals.DealRepository.CoreSql })
-            Assert.DoesNotContain("core.position_snapshot", SessionHistory.Rewrite(sql, "asOf").Replace(SessionHistory.Relation("asOf"), ""));
+    }
+
+    [Fact]
+    public void A_second_snapshot_reference_is_rewritten_too_which_is_why_queries_name_it_once()
+    {
+        var sql = "FROM core.position_snapshot a JOIN core.position_snapshot b ON b.position_id = a.position_id";
+        var rewritten = SessionHistory.Rewrite(sql, "asOf");
+        Assert.Equal(2, rewritten.Split(SessionHistory.Relation("asOf")).Length - 1);
     }
 
     [Fact]

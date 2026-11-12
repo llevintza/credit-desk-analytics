@@ -46,6 +46,9 @@ const inTotal = (p: { node?: { rowPinned?: string | null } | null }): boolean =>
 export const UNAVAILABLE = 'n/a';
 export const UNAVAILABLE_NOTE = 'Kept for the two latest dates only: not available for an older session.';
 
+/** Header note on a Static column on an older session (#667): ratings, flags and terms show today's value. */
+export const staticNote = (session: string | null): string => `Current value, not as of ${session ?? 'this session'}.`;
+
 /** True when the column has no value on an older session (#661): unknown or missing history counts as latest-only. */
 export const latestOnly = (c: CatalogColumn): boolean => c.history !== 'Daily' && c.history !== 'Static';
 
@@ -61,7 +64,12 @@ function filterFor(c: CatalogColumn): string | false {
  * catalog group. Every column exists but starts hidden; presets decide what's visible, and only visible columns
  * are requested from the API.
  */
-export function columnDefs(catalog: CatalogColumn[], negatives: () => NegativeStyle, olderSession: () => boolean = () => false): ColGroupDef[] {
+export function columnDefs(
+  catalog: CatalogColumn[],
+  negatives: () => NegativeStyle,
+  olderSession: () => boolean = () => false,
+  session: () => string | null = () => null,
+): ColGroupDef[] {
   const groups = new Map<string, ColDef[]>();
   for (const c of catalog) {
     if (internal.has(c.name)) continue;
@@ -76,7 +84,13 @@ export function columnDefs(catalog: CatalogColumn[], negatives: () => NegativeSt
       field: c.name,
       headerName: c.header,
       // The header says so only when the catalog does (a catalog without history classes says nothing about dates).
-      headerTooltip: c.history === 'Latest' ? `${header} ${UNAVAILABLE_NOTE}` : header,
+      // A Static column on an older session shows today's value (#667), so its header says so while that session is shown.
+      headerTooltip:
+        c.history === 'Latest'
+          ? `${header} ${UNAVAILABLE_NOTE}`
+          : c.history === 'Static'
+            ? () => (olderSession() ? `${header}. ${staticNote(session())}` : header)
+            : header,
       hide: true,
       sortable: true,
       filter: filterFor(c),
