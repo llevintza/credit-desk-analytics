@@ -147,6 +147,7 @@ describe('columnDefs', () => {
       older = true;
       expect(headerTip(withDate('deal_name', '2026-10-20'))).toBe('Deal (deal_name). Current value, not as of 2026-10-20.');
       expect(headerTip(withDate('deal_name', null))).toBe('Deal (deal_name). Current value, not as of this session.');
+      expect(headerTip(col('deal_name'))).toBe('Deal (deal_name). Current value, not as of this session.'); // no date accessor
       expect(headerTip(withDate('market_value', '2026-10-20'))).not.toContain('Current value'); // daily: that day's value
       expect(headerTip(withDate('oas_bp', '2026-10-20'))).not.toContain('Current value'); // latest-only says n/a instead
       older = false;
