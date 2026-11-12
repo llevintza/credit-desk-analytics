@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { GA_SESSION_KEY } from './ga';
 
 /** ADR-0034 §2: the GA choice, kept in localStorage. Storage can be blocked (privacy modes): then it lasts the page. */
 export const CONSENT_KEY = 'desk.analytics-consent';
@@ -19,7 +20,7 @@ export class ConsentStore {
   set(consent: Consent): void {
     this.value.set(consent);
     write(CONSENT_KEY, consent);
-    if (consent === 'denied') write(GA_CLIENT_KEY, null);
+    if (consent === 'denied') forgetGa();
   }
 
   /** A random GA client id, kept after consent only (ADR-0034 §2). */
@@ -29,6 +30,16 @@ export class ConsentStore {
     const id = `${crypto.getRandomValues(new Uint32Array(1))[0]}.${Math.floor(Date.now() / 1000)}`;
     write(GA_CLIENT_KEY, id);
     return id;
+  }
+}
+
+/** Decline drops every piece of GA state: the client id (localStorage) and the tab's GA session (sessionStorage). */
+function forgetGa(): void {
+  write(GA_CLIENT_KEY, null);
+  try {
+    sessionStorage.removeItem(GA_SESSION_KEY);
+  } catch {
+    // Blocked storage: nothing was kept there.
   }
 }
 
