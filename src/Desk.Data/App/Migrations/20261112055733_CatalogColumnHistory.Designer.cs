@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Desk.Data.App.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261112045116_CatalogColumnHistory")]
+    [Migration("20261112055733_CatalogColumnHistory")]
     partial class CatalogColumnHistory
     {
         /// <inheritdoc />
@@ -193,6 +193,57 @@ namespace Desk.Data.App.Migrations
                     b.ToTable("column_catalog", "app");
                 });
 
+            modelBuilder.Entity("Desk.Data.App.IngestRun", b =>
+                {
+                    b.Property<long>("RunId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("run_id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RunId"));
+
+                    b.Property<DateOnly?>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<decimal?>("DbSizeMb")
+                        .HasPrecision(10, 1)
+                        .HasColumnType("numeric(10,1)")
+                        .HasColumnName("db_size_mb");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("GitSha")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("git_sha");
+
+                    b.Property<string>("RowsByTable")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rows_by_table");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("RunId");
+
+                    b.HasIndex("StartedAt");
+
+                    b.ToTable("ingest_run", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_ingest_run_status", "status IN ('running', 'succeeded', 'failed')");
+                        });
+                });
+
             modelBuilder.Entity("Desk.Data.App.PortfolioGrant", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -298,6 +349,59 @@ namespace Desk.Data.App.Migrations
                     b.HasIndex("CompletedAt");
 
                     b.ToTable("seed_metadata", "app");
+                });
+
+            modelBuilder.Entity("Desk.Data.App.SignInEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AddressKey")
+                        .HasColumnType("bigint")
+                        .HasColumnName("address_key");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(2)
+                        .HasColumnType("char(2)")
+                        .HasColumnName("country");
+
+                    b.Property<bool>("Known")
+                        .HasColumnType("boolean")
+                        .HasColumnName("known");
+
+                    b.Property<short>("Outcome")
+                        .HasColumnType("smallint")
+                        .HasColumnName("outcome");
+
+                    b.Property<long?>("SubjectKey")
+                        .HasColumnType("bigint")
+                        .HasColumnName("subject_key");
+
+                    b.Property<string>("UaFamily")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("ua_family");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_sign_in_event_at");
+
+                    b.HasIndex("AddressKey", "At")
+                        .HasDatabaseName("ix_sign_in_event_address_at");
+
+                    b.HasIndex("SubjectKey", "At")
+                        .HasDatabaseName("ix_sign_in_event_subject_at");
+
+                    b.ToTable("sign_in_event", "app");
                 });
 
             modelBuilder.Entity("Desk.Data.Auth.AuthSession", b =>
