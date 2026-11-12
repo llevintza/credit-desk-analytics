@@ -38,3 +38,34 @@ UNION ALL SELECT 'avg_tuple_bytes', avg(pg_column_size(t.*))::numeric(6,1)::text
 
 SELECT indexrelid::regclass AS index, pg_relation_size(indexrelid) AS bytes
 FROM pg_index WHERE indrelid = 'app.sign_in_event'::regclass ORDER BY 1;
+
+-- app.access_alert (ADR-0034 Decision 6), bounded by ACCESS_ALERT_MAX_ROWS: 2,000 alerts, a mix of subject and address keys.
+DROP TABLE IF EXISTS app.access_alert;
+CREATE TABLE app.access_alert (
+    id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    at               timestamptz NOT NULL,   -- first seen
+    last_at          timestamptz NOT NULL,   -- last repeat inside the window
+    kind             smallint    NOT NULL,   -- H1..H4
+    subject_key      bigint,
+    address_key      bigint,
+    hits             integer     NOT NULL,
+    detail           jsonb       NOT NULL,   -- counts and countries only
+    acknowledged_at  timestamptz
+);
+CREATE INDEX ix_access_alert_open ON app.access_alert (kind, subject_key, address_key) WHERE acknowledged_at IS NULL;
+CREATE INDEX ix_access_alert_at ON app.access_alert (at);
+
+INSERT INTO app.access_alert (at, last_at, kind, subject_key, address_key, hits, detail, acknowledged_at)
+SELECT now() - (g * interval '1 hour'), now() - (g * interval '1 hour') + interval '10 minutes',
+       (1 + g % 4)::smallint,
+       CASE WHEN g % 4 = 1 THEN NULL ELSE hashtextextended('user-' || g, 1) END,
+       CASE WHEN g % 4 = 1 THEN hashtextextended('addr-' || g, 2) END,
+       5 + g % 20,
+       jsonb_build_object('failures', 5 + g % 20, 'accounts', 1 + g % 3, 'countries', jsonb_build_array('US', 'DE')),
+       CASE WHEN g % 3 = 0 THEN now() END
+FROM generate_series(1, 2000) AS g;
+VACUUM ANALYZE app.access_alert;
+
+SELECT 'alert_rows' AS what, count(*)::text AS value FROM app.access_alert
+UNION ALL SELECT 'alert_total_bytes', pg_total_relation_size('app.access_alert')::text
+UNION ALL SELECT 'alert_bytes_per_row', (pg_total_relation_size('app.access_alert') / 2000)::text;
