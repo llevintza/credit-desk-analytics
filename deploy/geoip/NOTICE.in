@@ -1,0 +1,7 @@
+dbip-country-lite.mmdb
+
+IP Geolocation by DB-IP (https://db-ip.com)
+Dataset: DB-IP "IP to Country Lite", release @MONTH@ (dbip-country-lite-@MONTH@.mmdb.gz, decompressed, unmodified).
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+The app reads only the two-letter country code of a sign-in address from this file (ADR-0034 §7).
