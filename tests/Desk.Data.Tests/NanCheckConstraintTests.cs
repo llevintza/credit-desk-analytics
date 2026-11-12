@@ -22,6 +22,8 @@ public sealed class MigratedDatabase : IAsyncLifetime
         await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
     }
 
+    public string ConnectionString => _pg.GetConnectionString();
+
     /// <summary>An app context on this database, e.g. to migrate it up or down to a named migration.</summary>
     public AppDbContext NewContext() => new(new DbContextOptionsBuilder<AppDbContext>()
         .UseNpgsql(_pg.GetConnectionString(), n => n.MigrationsHistoryTable("__ef_migrations_history", AppDbContext.Schema)).Options);
