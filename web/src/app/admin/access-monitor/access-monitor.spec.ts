@@ -96,6 +96,14 @@ describe('Access monitor page (ADR-0034 §6, #649)', () => {
     expect(link.getAttribute('rel')).toContain('noopener');
   });
 
+  it('has no alerts or totals before a report arrives', async () => {
+    const { fixture, reportReq } = await render();
+    const page = fixture.componentInstance as unknown as { alerts: () => AccessAlertView[]; totals: () => { keys: number; signIns: number; failures: number } };
+    expect(page.alerts()).toEqual([]);
+    expect(page.totals()).toEqual({ keys: 0, signIns: 0, failures: 0 });
+    reportReq().flush(report());
+  });
+
   it('shows acknowledged alerts on request and empty states', async () => {
     const { q, reportReq, settle, click } = await render();
     reportReq().flush(report());
