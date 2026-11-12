@@ -32,7 +32,10 @@ public sealed class InsightsRepository(IDataSourceRegistry sources, InsightsOpti
     public InsightsOptions Options => options;
 
     /// <summary>The grids of <paramref name="specs"/>, in their order. An empty scope reads nothing: every grid is empty.</summary>
-    public async Task<InsightGrid[]> ReadAsync(IReadOnlyList<InsightSpec> specs, DateOnly asOf, int[] portfolios, CancellationToken ct)
+    /// <param name="history">Set when <paramref name="asOf"/> is an older session of the daily window (#661): positions are
+    /// read through <see cref="Grid.SessionHistory.Relation"/>, so a column not kept for that date aggregates to NULL.</param>
+    public async Task<InsightGrid[]> ReadAsync(IReadOnlyList<InsightSpec> specs, DateOnly asOf, int[] portfolios, CancellationToken ct,
+        Grid.SessionBase? history = null)
     {
         if (portfolios.Length == 0)
             return [.. specs.Select(s => Shape(s, []))];
@@ -47,7 +50,7 @@ public sealed class InsightsRepository(IDataSourceRegistry sources, InsightsOpti
                 try
                 {
                     await using var conn = await sources.OpenAsync(InsightCatalog.ConnectionName(spec.Source), ct);
-                    return await RunAsync(conn, spec, asOf, portfolios, ct);
+                    return await RunAsync(conn, spec, asOf, portfolios, ct, history);
                 }
                 finally
                 {
@@ -63,11 +66,15 @@ public sealed class InsightsRepository(IDataSourceRegistry sources, InsightsOpti
     }
 
     /// <summary>One grid on the given connection. Public for the concurrency tests and the ADR-0012 benchmark.</summary>
-    public static async Task<InsightGrid> RunAsync(NpgsqlConnection conn, InsightSpec spec, DateOnly asOf, int[] portfolios, CancellationToken ct)
+    public static async Task<InsightGrid> RunAsync(NpgsqlConnection conn, InsightSpec spec, DateOnly asOf, int[] portfolios, CancellationToken ct,
+        Grid.SessionBase? history = null)
     {
-        await using var cmd = new NpgsqlCommand(spec.Sql, conn);
+        await using var cmd = new NpgsqlCommand(history is null ? spec.Sql : Grid.SessionHistory.Rewrite(spec.Sql, "asOf"), conn);
         cmd.Parameters.Add(new NpgsqlParameter<DateOnly>("asOf", asOf));
         cmd.Parameters.Add(new NpgsqlParameter<int[]>("portfolios", portfolios));
+        if (history is not null)
+            foreach (var (name, value) in Grid.SessionHistory.Parameters(history))
+                cmd.Parameters.Add(new NpgsqlParameter<DateOnly>(name, (DateOnly)value));
         var rows = new List<object?[]>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))

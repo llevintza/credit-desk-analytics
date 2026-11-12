@@ -123,8 +123,10 @@ public static class Loader
         Load("pricing.vendor_mark", "as_of_date, bond_id, vendor, price", [D, I, T, F], t.VendorMarkRows);
         Load("pricing.internal_mark", "as_of_date, bond_id, price, challenged", [D, I, F, B], t.InternalMarkRows);
 
-        Load("app.column_catalog", "name, ordinal, group_name, kind, aggregation, header", [T, I, T, T, T, T],
-            () => snapCols.Select((c, i) => new object?[] { c.Name, i, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header }));
+        // history (#661): what an older session of the daily window shows for the column (ADR-0033 Amendment 2).
+        Load("app.column_catalog", "name, ordinal, group_name, kind, aggregation, header, history", [T, I, T, T, T, T, T],
+            () => snapCols.Select((c, i) => new object?[] { c.Name, i, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header,
+                c.History.ToString() }));
         return stats;
     }
 }

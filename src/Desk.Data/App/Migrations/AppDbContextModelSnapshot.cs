@@ -164,6 +164,14 @@ namespace Desk.Data.App.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("header");
 
+                    b.Property<string>("History")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Latest")
+                        .HasColumnName("history");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)

@@ -57,6 +57,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Kind).HasColumnName("kind").HasMaxLength(16);
             e.Property(x => x.Aggregation).HasColumnName("aggregation").HasMaxLength(32);
             e.Property(x => x.Header).HasColumnName("header").HasMaxLength(64);
+            // Expand-only (#661): a defaulted column, so the running app and old rows keep working until the reseed fills it.
+            e.Property(x => x.History).HasColumnName("history").HasMaxLength(16).HasDefaultValue("Latest");
             e.HasIndex(x => x.Ordinal).IsUnique();
         });
         b.Entity<AuditEntry>(e =>
