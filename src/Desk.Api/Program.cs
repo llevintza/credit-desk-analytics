@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using Desk.Api;
 using Desk.Api.AccessRequests;
+using Desk.Api.Analytics;
 using Desk.Api.Admin;
 using Desk.Api.Audit;
 using Desk.Api.Auth;
@@ -47,6 +48,16 @@ builder.Services.AddRetentionSlot<AuditRetention>();
 builder.Services.AddSingleton<AccessRequestOptions>();
 builder.Services.AddSingleton<DemoAccountOptions>();
 builder.Services.AddRetentionSlot<AccessRequestRetention>();
+// ADR-0034 (#648): the pseudonymous key, sign-in telemetry and the GA relay. Every id and secret is a Render env var;
+// with none set, all of it is inert. The sign-in events join the shared idle purge as one more slot (R652-3).
+builder.Services.AddSingleton<AnalyticsKeys>();
+builder.Services.AddSingleton<AnalyticsOptions>();
+builder.Services.AddSingleton<CountryLookup>();
+builder.Services.AddSingleton<SignInTelemetry>();
+builder.Services.AddRetentionSlot<SignInEventRetention>();
+builder.Services.AddSingleton<GaForwarder>();
+// The handler's own logging would write the request URI, and the URI carries the GA API secret.
+builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddRetentionPurgeTimer(); // the one idle purge timer: every slot above, at most one DB wake a day (#639, #654)
@@ -83,6 +94,11 @@ builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = Comp
 builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 
 var app = builder.Build();
+
+// Checked at start (ADR-0034 §1): a key secret that is set but too short stops start-up, naming only the variable;
+// an unset one logs its warning once, here. The other analytics settings warn here too.
+app.Services.GetRequiredService<AnalyticsKeys>();
+app.Services.GetRequiredService<AnalyticsOptions>();
 
 // Order matters: CORS answers preflights before anything else can refuse them; maintenance answers before anything
 // that can reach the database; rate limiting partitions by the authenticated user; the audit middleware sees only
@@ -121,6 +137,7 @@ var api = app.MapGroup("/api")
     .RequireAuthorization();
 app.MapHealthEndpoints();
 api.MapAuthEndpoints();
+api.MapGaRelayEndpoints();
 api.MapMetaEndpoints();
 api.MapPositionsEndpoints();
 api.MapPositionHistoryEndpoints();

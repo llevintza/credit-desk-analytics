@@ -27,6 +27,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
     public DbSet<IngestRun> IngestRuns => Set<IngestRun>();
+    public DbSet<SignInEvent> SignInEvents => Set<SignInEvent>();
 
     /// <summary>The partial unique index on <c>lower(email)</c> over pending rows (raw SQL in the AccessRequests migration).</summary>
     public const string PendingEmailIndex = "ux_access_request_pending_email";
@@ -149,6 +150,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.GitSha).HasColumnName("git_sha").HasMaxLength(IngestRun.GitShaMaxLength);
             // The 400-day retention (ADR-0030 D9) deletes by age; the freshness panel (#550) reads the latest run.
             e.HasIndex(x => x.StartedAt);
+        });
+
+        // ADR-0034 §4 (#648): sign-in telemetry, the measured shape of §C. No FK to auth.users: an event outlives a
+        // deleted account until the purge, and an unknown identifier has no account at all.
+        b.Entity<SignInEvent>(e =>
+        {
+            e.ToTable("sign_in_event");
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.At).HasColumnName("at");
+            e.Property(x => x.SubjectKey).HasColumnName("subject_key");
+            e.Property(x => x.AddressKey).HasColumnName("address_key");
+            e.Property(x => x.Outcome).HasColumnName("outcome").HasConversion<short>();
+            e.Property(x => x.Known).HasColumnName("known");
+            e.Property(x => x.Country).HasColumnName("country").HasColumnType("char(2)").HasMaxLength(SignInEvent.CountryLength);
+            e.Property(x => x.UaFamily).HasColumnName("ua_family").HasMaxLength(SignInEvent.UaFamilyMaxLength);
+            // The heuristics (#649) read by subject and by address over a time range; the purge by age.
+            e.HasIndex(x => new { x.SubjectKey, x.At }).HasDatabaseName("ix_sign_in_event_subject_at");
+            e.HasIndex(x => new { x.AddressKey, x.At }).HasDatabaseName("ix_sign_in_event_address_at");
+            e.HasIndex(x => x.At).HasDatabaseName("ix_sign_in_event_at");
         });
 
         b.Entity<DeskUser>(e =>

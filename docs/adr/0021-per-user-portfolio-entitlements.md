@@ -222,6 +222,14 @@ README §6 P4 and this ADR's rule list "deals" among portfolio-owned data. Phase
 - **R1 allowlist:** no entry. The handler doesn't take `IPortfolioEntitlements` and never reads the unscoped portfolio list.
 - **R4:** `EntitlementClassificationTests.Exempt` lists the path with this reason. If the audit row ever records request parameters such as portfolio ids, this exemption lapses and the endpoint needs a scope.
 
+## Amendment (2026-11-12, #648): the GA relay
+
+- **`POST /api/analytics/ga`** (`src/Desk.Api/Analytics/GaRelay.cs`, ADR-0034 §2) is **exempt**. It forwards the signed-in caller's own GA events (route patterns, event names, short enumerations) to the Measurement Protocol and answers 204. It reads no table and returns no data.
+- The relay accepts only names and short string or number values (`GaRelay.Validate`); the SPA sends route patterns, never ids (#647). Nothing portfolio-owned is read or added server-side: the API adds only the caller's pseudonymous key, a country and a browser/OS family.
+- **R1 allowlist:** no entry. The handler doesn't take `IPortfolioEntitlements` and never reads the unscoped portfolio list.
+- **R4:** `EntitlementClassificationTests.Exempt` lists the path with this reason. If the relay ever adds portfolio-owned values to what it forwards, this exemption lapses.
+- **`GET /api/me`** keeps its exemption: its new `analyticsKey` is the caller's own pseudonymous key (ADR-0034 §1).
+
 ## Implementation (2026-10-16, #122)
 
 What #122 built, and where it differs in detail from the text above. Nothing here changes a ruling.

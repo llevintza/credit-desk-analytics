@@ -22,6 +22,7 @@ public sealed class OpenApiResponsesTests(PostgresApiFactory api)
         ["POST /api/auth/refresh"] = "200,400,401,415,429,503",
         ["POST /api/auth/logout"] = "204,401,429,503",
         ["GET /api/me"] = "200,401,429,503",
+        ["POST /api/analytics/ga"] = "204,400,401,415,429,503",
         ["GET /api/meta/as-of"] = "200,401,429,503",
         ["GET /api/meta/columns"] = "200,401,429,503",
         ["GET /api/meta/portfolios"] = "200,401,429,503",

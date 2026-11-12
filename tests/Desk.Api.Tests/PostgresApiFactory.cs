@@ -42,6 +42,12 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     /// </summary>
     public static readonly string Password = PasswordGenerator.Generate();
 
+    /// <summary>
+    /// ADR-0034's <c>ANALYTICS_KEY_SECRET</c> for the run: 32 random bytes, generated per run like <see cref="Password"/>,
+    /// so the shared host records sign-in events and serves analytics keys.
+    /// </summary>
+    public static readonly string AnalyticsSecret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+
     private readonly PostgreSqlContainer _pg =
         new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
 
@@ -121,6 +127,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseSetting("ConnectionStrings:App", ConnectionString);
         builder.UseSetting("SWAGGER_ENABLED", "true");
         builder.UseSetting("AUDIT_FLUSH_SECONDS", "0"); // write audit rows right away so tests can see them
+        builder.UseSetting(Desk.Api.Analytics.AnalyticsKeys.SecretKey, AnalyticsSecret);
         builder.UseSetting("RATE_LIMIT_PER_USER_PER_MIN", "100000");
         builder.UseSetting("RATE_LIMIT_PER_USER_BURST", "100000");
         builder.UseSetting("RATE_LIMIT_LOGIN_PER_IP_PER_MIN", "100000");
