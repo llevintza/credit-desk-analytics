@@ -775,6 +775,8 @@ jobs:
             fi
             echo "::warning::Playwright install attempt $attempt failed (exit $rc; 124 = timed out); retrying in 15 s (#580)"
             sleep 15
+            # A timeout mid-unpack leaves dpkg interrupted, and attempt 2 would then fail at once (#641).
+            sudo dpkg --configure -a || true
           done
       - name: Playwright
         working-directory: e2e

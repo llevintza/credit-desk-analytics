@@ -228,33 +228,119 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
 /// the clock past a wait that is then armed relative to the new time and never fires. Await
 /// <see cref="TimerDueAsync"/> first, then advance.
 /// </summary>
+/// <remarks>
+/// A wait matches exactly one timer (#641): a one-shot timer (a <c>Task.Delay</c>; never a <c>PeriodicTimer</c>) that is
+/// still pending at that instant. A timer that has fired, been disposed or been moved by <c>Change</c> no longer
+/// counts, and each pending timer releases at most one wait, so an earlier or unrelated timer at the same instant
+/// can't release it early.
+/// </remarks>
 public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
 {
     private readonly Lock _gate = new();
-    private readonly List<DateTimeOffset> _armed = [];
+    private readonly List<ArmedTimer> _pending = []; // pending one-shot timers no wait has claimed yet
     private readonly List<(DateTimeOffset Due, TaskCompletionSource Armed)> _waiters = [];
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        var due = GetUtcNow() + dueTime;
-        var timer = base.CreateTimer(callback, state, dueTime, period); // registered before anyone hears of it
-        lock (_gate)
-        {
-            _armed.Add(due);
-            foreach (var w in _waiters.Where(w => w.Due == due).ToList()) { w.Armed.TrySetResult(); _waiters.Remove(w); }
-        }
+        ArgumentNullException.ThrowIfNull(callback);
+        var timer = new ArmedTimer(this);
+        // Created idle, so it can't fire before the wrapper is wired; Change arms it.
+        timer.Inner = base.CreateTimer(s => { timer.Fired(); callback(s); }, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Change(dueTime, period);
         return timer;
     }
 
-    /// <summary>Completes once a timer due exactly at <paramref name="due"/> has been created (before or after this call).</summary>
+    /// <summary>
+    /// Completes once a pending one-shot timer due exactly at <paramref name="due"/> exists (created before or after
+    /// this call), and claims it, so a second wait for the same instant needs a second timer.
+    /// </summary>
     public Task TimerDueAsync(DateTimeOffset due, CancellationToken ct)
     {
         lock (_gate)
         {
-            if (_armed.Contains(due)) return Task.CompletedTask;
+            var match = _pending.Find(t => t.Due == due);
+            if (match is not null) { Claim(match); return Task.CompletedTask; }
             var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _waiters.Add((due, tcs));
             return tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); // same bound as a stream read: a missing timer fails, not hangs
+        }
+    }
+
+    // Callers hold _gate.
+    private void Claim(ArmedTimer timer)
+    {
+        _pending.Remove(timer);
+        timer.Due = null;
+    }
+
+    private sealed class ArmedTimer(ArmedClock clock) : ITimer
+    {
+        private long _generation; // bumped by every Change and Dispose; a fire or an arm from an older one is stale
+        private long _firedGeneration = -1;
+        public ITimer Inner { get; set; } = null!;
+        public DateTimeOffset? Due { get; set; } // set while pending and unclaimed
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            long generation;
+            DateTimeOffset due;
+            lock (clock._gate)
+            {
+                generation = ++_generation;
+                clock._pending.Remove(this);
+                Due = null;
+                due = clock.GetUtcNow() + (dueTime == Timeout.InfiniteTimeSpan ? TimeSpan.Zero : dueTime);
+            }
+            var changed = Inner.Change(dueTime, period); // registered before anyone hears of it
+            var oneShot = dueTime != Timeout.InfiniteTimeSpan && period == Timeout.InfiniteTimeSpan;
+            lock (clock._gate)
+            {
+                if (!oneShot || generation != _generation || _firedGeneration == generation) return changed;
+                var waiter = clock._waiters.FindIndex(w => w.Due == due);
+                if (waiter >= 0)
+                {
+                    clock._waiters[waiter].Armed.TrySetResult();
+                    clock._waiters.RemoveAt(waiter); // this timer is claimed by that wait
+                }
+                else
+                {
+                    Due = due;
+                    clock._pending.Add(this);
+                }
+            }
+            return changed;
+        }
+
+        public void Fired()
+        {
+            lock (clock._gate)
+            {
+                _firedGeneration = _generation;
+                clock._pending.Remove(this);
+                Due = null;
+            }
+        }
+
+        public void Dispose()
+        {
+            Retire();
+            Inner.Dispose();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Retire();
+            return Inner.DisposeAsync();
+        }
+
+        private void Retire()
+        {
+            lock (clock._gate)
+            {
+                _generation++;
+                clock._pending.Remove(this);
+                Due = null;
+            }
         }
     }
 }

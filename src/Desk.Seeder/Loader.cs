@@ -11,7 +11,9 @@ public sealed record LoadStat(string Table, long Rows, TimeSpan Elapsed);
 /// <summary>Bulk loads generated rows with Npgsql binary COPY (README §5.5, ADR-0004).</summary>
 public static class Loader
 {
-    /// <summary>Every table the seeder owns, children first (TRUNCATE order). Accounts are never touched.</summary>
+    /// <summary>Every table the seeder owns, children first: the explicit TRUNCATE list (#545). Accounts are never touched.
+    /// Every table in the migrated database is in exactly one of this list, <see cref="IngestedTables"/> and
+    /// <see cref="UntouchedTables"/>; <c>IngestedTablesTests</c> pins all three, so a new table is a reviewed change.</summary>
     public static readonly string[] SeededTables =
     [
         "pricing.internal_mark", "pricing.vendor_mark", "surveillance.deal_remit", "market.spread_index", "market.rate_curve",
@@ -19,6 +21,19 @@ public static class Loader
         "core.bond", "core.deal", "core.portfolio", "core.fund",
         "reference.sector", "reference.rating_scale", "reference.trustee", "reference.servicer", "reference.issuer",
         "app.column_catalog",
+    ];
+
+    /// <summary>Tables the public market data ingest owns (ADR-0030 D12, #545). The seeder never truncates or writes them;
+    /// it only reads the latest ingested as-of date to bootstrap from (<see cref="IngestedSeries"/>).</summary>
+    public static readonly string[] IngestedTables = ["market.public_series", "market.series_catalog", "app.ingest_run"];
+
+    /// <summary>Every other table, never truncated: seed and migration bookkeeping, app state that users and the API own,
+    /// and accounts (README §7.1).</summary>
+    public static readonly string[] UntouchedTables =
+    [
+        "app.__ef_migrations_history", "app.seed_metadata", "app.audit", "app.preset", "app.portfolio_grant", "app.access_request",
+        "auth.users", "auth.roles", "auth.user_roles", "auth.user_claims", "auth.user_logins", "auth.user_tokens", "auth.role_claims",
+        "auth.data_protection_keys", "auth.sessions",
     ];
 
     public static string QuoteIdent(string name) => "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
