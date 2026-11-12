@@ -119,7 +119,7 @@ public static class AuthEndpoints
             // ADR-0034 §4: the account's own user name when the identifier matched one, else null. The raw attempted
             // identifier is never written anywhere; the sign-in event stores only its key.
             audit.Enqueue(AuditKinds.LoginFailure, user?.UserName, "/api/auth/login", StatusCodes.Status401Unauthorized, started, time);
-            telemetry.Record(http, outcome, user?.Id, user is null ? signIn.UserManager.NormalizeEmail(email) ?? "" : "");
+            telemetry.Record(http, outcome, user?.Id, user is null ? signIn.UserManager.NormalizeEmail(email) : "");
             return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Login failed", detail: LoginFailedDetail);
         }
     }

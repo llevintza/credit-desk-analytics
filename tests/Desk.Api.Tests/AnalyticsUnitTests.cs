@@ -218,6 +218,11 @@ public sealed class AnalyticsUnitTests
             File.WriteAllBytes(odd, TinyMmdb.Country([1, 2, 3, 0], 24, "U1"));
             using var oddLookup = new CountryLookup(Config((CountryLookup.PathKey, odd)), NullLogger<CountryLookup>.Instance);
             Assert.Null(oddLookup.Find(IPAddress.Parse("1.2.3.4"))); // not two letters: unknown
+
+            var damaged = Path.Combine(dir.FullName, "damaged.mmdb");
+            File.WriteAllBytes(damaged, TinyMmdb.Damaged([1, 2, 3, 0], 24));
+            using var damagedLookup = new CountryLookup(Config((CountryLookup.PathKey, damaged)), NullLogger<CountryLookup>.Instance);
+            Assert.Null(damagedLookup.Find(IPAddress.Parse("1.2.3.4"))); // a damaged record: unknown, no exception
         }
         finally
         {
@@ -324,6 +329,8 @@ public sealed class AnalyticsUnitTests
     [InlineData("""{"client_id":"1"}""", false)]
     [InlineData("""{"client_id":"1","events":[null]}""", false)]
     [InlineData("""{"client_id":"1","events":[{"name":"page-view"}]}""", false)]
+    [InlineData("""{"client_id":"1","events":[{"name":""}]}""", false)]
+    [InlineData("""{"client_id":"1","events":[{"name":"x","params":{"k":1e400}}]}""", false)]
     [InlineData("""{"client_id":"1","events":[{"name":"x","params":{"bad-key":1}}]}""", false)]
     [InlineData("""{"client_id":"1","events":[{"name":"x","params":{"k":true}}]}""", false)]
     [InlineData("""{"client_id":"1","events":[{"name":"x","params":{"k":{"nested":1}}}]}""", false)]
@@ -364,7 +371,13 @@ internal sealed class ListLogger<T> : ILogger<T>
 /// </summary>
 internal static class TinyMmdb
 {
-    public static byte[] Country(byte[] network, int prefix, string iso)
+    public static byte[] Country(byte[] network, int prefix, string iso) =>
+        Build(network, prefix, Map(("country", Map(("iso_code", Str(iso))))));
+
+    /// <summary>The network's record is a pointer into nowhere: a damaged file the reader rejects on lookup.</summary>
+    public static byte[] Damaged(byte[] network, int prefix) => Build(network, prefix, [0x20, 0x7F, 0xFF]);
+
+    private static byte[] Build(byte[] network, int prefix, byte[] data)
     {
         var nodes = prefix; // one node per prefix bit; the last points at the record
         var tree = new List<byte>();
@@ -376,7 +389,6 @@ internal static class TinyMmdb
             Record(tree, left);
             Record(tree, right);
         }
-        var data = Map(("country", Map(("iso_code", Str(iso)))));
         var meta = Map(
             ("node_count", UInt(6, (uint)nodes)),
             ("record_size", UInt(5, 24)),

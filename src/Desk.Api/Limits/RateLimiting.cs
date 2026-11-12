@@ -238,7 +238,7 @@ public static class RateLimiting
             http.RequestServices.GetRequiredService<ClientAddressDiagnostics>().Rejected(http);
         // ADR-0034 §4: a refused sign-in is recorded, sampled at one event per address per minute (the body isn't read).
         if (http.GetEndpoint()?.Metadata.GetMetadata<SignInEndpoint>() is not null)
-            http.RequestServices.GetService<Analytics.SignInTelemetry>()?.RateLimited(http);
+            http.RequestServices.GetRequiredService<Analytics.SignInTelemetry>().RateLimited(http);
         http.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
         await Results.Problem(
                 statusCode: StatusCodes.Status429TooManyRequests,

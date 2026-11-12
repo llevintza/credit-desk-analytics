@@ -41,9 +41,9 @@ public sealed class CountryLookup : IDisposable
                 ? iso.ToUpperInvariant()
                 : null;
         }
-        catch (InvalidDatabaseException)
+        catch (Exception ex) when (ex is InvalidDatabaseException or DeserializationException)
         {
-            return null; // a damaged record: unknown, as if the file had none
+            return null; // a damaged or unexpected record: unknown, as if the file had none
         }
     }
 

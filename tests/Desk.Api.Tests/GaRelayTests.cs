@@ -228,6 +228,35 @@ public sealed class GaRelayTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public void The_body_adds_the_country_and_omits_user_id_and_params_it_does_not_have()
+    {
+        var dir = Directory.CreateTempSubdirectory("geoip-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "country.mmdb");
+            File.WriteAllBytes(path, TinyMmdb.Country([198, 51, 100, 0], 24, "de"));
+            var config = AnalyticsUnitTests.Config((CountryLookup.PathKey, path));
+            var forwarder = new GaForwarder(new Clients(new FakeGoogle()), new AnalyticsOptions(config, NullLogger<AnalyticsOptions>.Instance),
+                AnalyticsUnitTests.Keys(), new CountryLookup(config, NullLogger<CountryLookup>.Instance), new ClientAddress(false),
+                TimeProvider.System, new ListLogger<GaForwarder>());
+            var http = new DefaultHttpContext(); // not signed in: no user_id (the endpoint itself never lets this through)
+            http.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.7");
+            var batch = JsonSerializer.Deserialize<GaBatchRequest>("""{"client_id":"1","events":[{"name":"login"}]}""")!;
+
+            using var doc = JsonDocument.Parse(forwarder.Body(http, batch));
+            var root = doc.RootElement;
+            Assert.False(root.TryGetProperty("user_id", out _));
+            Assert.Equal("DE", root.GetProperty("user_location").GetProperty("country_id").GetString());
+            Assert.Equal("Other", root.GetProperty("device").GetProperty("browser").GetString());
+            Assert.Empty(root.GetProperty("events")[0].GetProperty("params").EnumerateObject());
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task The_relay_client_writes_no_log_line_that_could_carry_the_secret()
     {
         // IHttpClientFactory's default logging writes the request URI; the relay's client has it removed.

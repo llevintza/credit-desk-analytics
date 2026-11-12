@@ -141,6 +141,73 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task The_timer_skips_the_slot_while_a_purge_of_it_is_in_flight()
+    {
+        var r = Retention(new FakeTimeProvider(PostgresApiFactory.Start));
+        await using var db = api.NewContext();
+        await using var gate = new BlockingDelete();
+        await using var blocked = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(api.ConnectionString).AddInterceptors(gate).Options);
+        var running = r.PurgeAfterWriteAsync(blocked, Ct); // the writer's purge, held at its first DELETE
+        await gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Assert.False(await ((IRetentionSlot)r).PurgeOnTimerAsync(db, releaseOnFailure: true, NullLogger<SignInEventRetention>.Instance, Ct));
+        gate.Release.TrySetResult();
+        Assert.NotNull(await running);
+    }
+
+    [Fact]
+    public async Task A_failed_purge_after_a_write_is_logged_and_the_events_stay_saved()
+    {
+        var subject = Random.Shared.NextInt64();
+        var time = new FakeTimeProvider(PostgresApiFactory.Start);
+        var services = new ServiceCollection();
+        services.AddDbContextFactory<AppDbContext>(o => o.UseNpgsql(api.ConnectionString).AddInterceptors(new FailingDelete()));
+        await using var sp = services.BuildServiceProvider();
+        var logger = new ListLogger<AuditWriter>();
+        var writer = new AuditWriter(new AuditQueue(), sp, AnalyticsUnitTests.Config(), new AuditRetention(AnalyticsUnitTests.Config(), time, NullLogger<AuditRetention>.Instance),
+            logger, Retention(time));
+
+        await writer.WriteAsync([], [Event(PostgresApiFactory.Start, subject)], Ct);
+        Assert.Equal(1, await CountAsync(subject));
+        Assert.Contains(logger.Lines, l => l.Text.StartsWith("Sign-in event retention purge failed", StringComparison.Ordinal));
+    }
+
+    /// <summary>Fails every DELETE on app.sign_in_event: the purge, never the insert.</summary>
+    private sealed class FailingDelete : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken ct = default) =>
+            command.CommandText.Contains("DELETE FROM app.sign_in_event", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("delete refused")
+                : base.NonQueryExecutingAsync(command, eventData, result, ct);
+    }
+
+    /// <summary>Holds the first DELETE on app.sign_in_event until <see cref="Release"/> is set.</summary>
+    private sealed class BlockingDelete : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor, IAsyncDisposable
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (command.CommandText.Contains("DELETE FROM app.sign_in_event", StringComparison.Ordinal))
+            {
+                Reached.TrySetResult();
+                await Release.Task.WaitAsync(ct);
+            }
+            return result;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Release.TrySetResult();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task A_failed_timer_purge_gives_the_slot_and_the_write_count_back()
     {
         var time = new FakeTimeProvider(PostgresApiFactory.Start);
