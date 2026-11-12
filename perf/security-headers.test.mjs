@@ -1,15 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { apiRows, cspRows, isLocalHost, LOCAL_HOSTS, main, mainScript, metaContent, pagesRows, parseArgs, parseCsp, table } from './security-headers.mjs';
+import { APP_CONNECT, apiRows, cspRows, isLocalHost, LOCAL_HOSTS, main, mainScript, metaContent, pagesRows, parseArgs, parseCsp, table } from './security-headers.mjs';
 
 // #66: the header check fails closed. A missing or loosened header fails, a page that isn't a 200 is exit 2,
 // and the Pages copy is held to its meta CSP, meta referrer and frame guard.
 const APP_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
   "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+// The API-served copy also connects to Umami's collection API (ADR-0034 §3, #647).
+const UMAMI = 'https://gateway.umami.is';
+const API_CSP = APP_CSP.replace("connect-src 'self'", `connect-src 'self' ${UMAMI}`);
 const API_HEADERS = {
-  'content-security-policy': APP_CSP,
+  'content-security-policy': API_CSP,
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'same-origin',
@@ -45,10 +48,18 @@ test('apiRows: over https HSTS must be at least a year', () => {
   assert.deepEqual(failed(apiRows('api', new Headers(API_HEADERS), { https: true })), ['HSTS max-age ≥ 31536000']);
 });
 
+test('apiRows: connect-src names exactly Umami besides the origin (ADR-0034 §3)', () => {
+  assert.deepEqual(APP_CONNECT, [UMAMI]);
+  const csp = (c) => apiRows('api', new Headers({ ...API_HEADERS, 'content-security-policy': c }), { https: false });
+  assert.deepEqual(failed(csp(APP_CSP)), [`CSP connect-src 'self' ${UMAMI}`]); // without it
+  assert.deepEqual(failed(csp(API_CSP.replace(UMAMI, 'https://cloud.umami.is'))), [`CSP connect-src 'self' ${UMAMI}`]);
+  assert.deepEqual(failed(csp(API_CSP.replace(UMAMI, `${UMAMI} https:`))), [`CSP connect-src 'self' ${UMAMI}`]); // nothing wider
+});
+
 test('apiRows: every missing header fails', () => {
   assert.deepEqual(failed(apiRows('api', new Headers(), { https: false })), [
     "CSP default-src 'self'", "CSP script-src 'self' only", "CSP object-src 'none'", "CSP base-uri 'self'",
-    'CSP has no unsafe-eval', "CSP 'unsafe-inline' only in style-src", "CSP connect-src 'self'", "CSP frame-ancestors 'none'",
+    'CSP has no unsafe-eval', "CSP 'unsafe-inline' only in style-src", `CSP connect-src 'self' ${UMAMI}`, "CSP frame-ancestors 'none'",
     'X-Content-Type-Options nosniff', 'X-Frame-Options DENY', 'Referrer-Policy same-origin',
     'Permissions-Policy denies camera, microphone, geolocation', 'Cross-Origin-Opener-Policy same-origin',
   ]);
