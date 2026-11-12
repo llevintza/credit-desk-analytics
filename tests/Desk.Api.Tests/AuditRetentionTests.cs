@@ -126,7 +126,7 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
     }
 
     /// <summary>
-    /// The services <see cref="AuditPurgeTimer"/> resolves: a pooled factory on <paramref name="cs"/> that counts
+    /// The services the idle timer (<see cref="Desk.Api.AccessRequests.AccessRequestPurgeTimer"/>) resolves: a pooled factory on <paramref name="cs"/> that counts
     /// DELETEs and, when <paramref name="connections"/> is given, every connection it opens.
     /// </summary>
     private static ServiceProvider Services(string cs, DeleteCounter deletes, DbConnectionCounter? connections = null)
@@ -189,7 +189,7 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
         await timer.StartAsync(Ct);
 
         await AuditPurgeTimerTests.TickAsync(timer, time); // first check: due, nothing to delete
-        Assert.Single(logger.Lines);
+        Assert.Single(logger.Audit);
 
         // A row ages past the window during the idle day. The 23 hourly checks before the day is up each run,
         // and none of them opens a connection or deletes anything.
@@ -200,7 +200,7 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
         Assert.Equal(opened, connections.Opened);
         Assert.Equal(deleted, deletes.Count);
         Assert.Single(await RemainingAsync(marker, cs));
-        Assert.Single(logger.Lines);
+        Assert.Single(logger.Audit);
 
         await AuditPurgeTimerTests.TickAsync(timer, time); // 24 h after the last purge: due again
         await timer.StopAsync(Ct);
@@ -208,8 +208,8 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
         Assert.Empty(await RemainingAsync(marker, cs));
         Assert.True(connections.Opened > opened);
         Assert.Equal(deleted + 1, deletes.Count);
-        Assert.Equal(2, logger.Lines.Count);
-        Assert.StartsWith("Purged 1 ", logger.Lines[1].Text);
+        Assert.Equal(2, logger.Audit.Count);
+        Assert.StartsWith("Purged 1 ", logger.Audit[1].Text);
     }
 
     [Fact]
@@ -217,7 +217,10 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
     {
         var hosted = api.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().ToList();
         Assert.Single(hosted.OfType<AuditWriter>());
-        Assert.Equal(TimeSpan.FromMinutes(AuditPurgeTimer.DefaultCheckMinutes), Assert.Single(hosted.OfType<AuditPurgeTimer>()).CheckEvery);
+        // #639: one idle timer runs both purges; there is no separate audit timer any more.
+        Assert.Equal(TimeSpan.FromMinutes(Desk.Api.AccessRequests.AccessRequestPurgeTimer.DefaultCheckMinutes),
+            Assert.Single(hosted.OfType<Desk.Api.AccessRequests.AccessRequestPurgeTimer>()).CheckEvery);
+        Assert.DoesNotContain(hosted, h => h.GetType().Name == "AuditPurgeTimer");
     }
 
     [Fact]

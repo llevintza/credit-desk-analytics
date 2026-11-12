@@ -147,6 +147,42 @@ describe('Login', () => {
       expect(q('request-demo-link')).toBeNull();
     });
 
+    it('probes again once /health is ready after a cold start, and shows the link then (#639)', async () => {
+      const { fixture, http, q } = await render();
+      expect(q('waking')).not.toBeNull();
+      // The first probe fails while the server is still waking.
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).error(new ProgressEvent('error'));
+      await fixture.whenStable();
+      expect(q('request-demo-link')).toBeNull();
+      http.expectNone({ method: 'GET', url: '/api/access-requests' }); // no retry while waking
+      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      await fixture.whenStable();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
+      await fixture.whenStable();
+      expect(q('request-demo-link')).not.toBeNull();
+      http.verify(); // exactly one re-probe
+    });
+
+    it('keeps the link hidden when the re-probe after ready also says off', async () => {
+      const { fixture, http, q } = await render();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 404, statusText: 'Not Found' });
+      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      await fixture.whenStable();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 404, statusText: 'Not Found' });
+      await fixture.whenStable();
+      expect(q('request-demo-link')).toBeNull();
+      http.verify();
+    });
+
+    it('does not probe again when the first probe answered 204', async () => {
+      const { fixture, http, q } = await render();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      await fixture.whenStable();
+      expect(q('request-demo-link')).not.toBeNull();
+      http.verify();
+    });
+
     it('shows the link on a 204, swaps to the form and back, keeping the maintenance banner', async () => {
       const { fixture, http, q } = await render();
       http.expectOne('/health').flush({ status: 'ok', version: 'v', maintenance: true });
