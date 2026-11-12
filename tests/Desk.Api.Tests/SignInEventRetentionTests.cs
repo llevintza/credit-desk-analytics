@@ -81,7 +81,12 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
 
         var r = new SignInEventRetention(AnalyticsUnitTests.Config((SignInEventRetention.MaxRowsConfigKey, "1000")),
             new FakeTimeProvider(PostgresApiFactory.Start), NullLogger<SignInEventRetention>.Instance) { BatchSize = 4 };
-        Assert.Equal(total - SignInEventRetention.MinMaxRows, await r.PurgeAfterWriteAsync(db, Ct));
+        // The purge's count includes the access alerts that share the slot: those other tests left behind past the window
+        // (AccessAlertEvaluatorTests writes at two years back) go too, so a run order that puts them first adds them.
+        var cutoff = PostgresApiFactory.Start - r.Window;
+        var staleAlerts = await db.AccessAlerts.CountAsync(a => a.LastAt < cutoff, Ct);
+        Assert.True(await db.AccessAlerts.CountAsync(Ct) - staleAlerts <= r.AlertMaxRows); // so the alert trim deletes nothing more
+        Assert.Equal(total - SignInEventRetention.MinMaxRows + staleAlerts, await r.PurgeAfterWriteAsync(db, Ct));
 
         Assert.Equal(SignInEventRetention.MinMaxRows, await db.SignInEvents.CountAsync(Ct));
         Assert.Equal(SignInEventRetention.MinMaxRows, await db.SignInEvents.CountAsync(e => newest.Contains(e.Id), Ct));
