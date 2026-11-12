@@ -164,8 +164,9 @@ public static class AccessMonitorEndpoints
     {
         var started = Stopwatch.GetTimestamp();
         if (!keys.Enabled) return Off(audit, http, started, time);
-        var users = await db.Users.AsNoTracking().OrderBy(u => u.Email).Select(u => new { u.Id, u.Email }).ToListAsync(ct);
-        var accounts = users.Select(u => Account(keys, u.Id, u.Email ?? "")).ToList();
+        // coalesce in SQL: Identity allows a null email, though every account here is created with one.
+        var users = await db.Users.AsNoTracking().OrderBy(u => u.Email).Select(u => new { u.Id, Email = u.Email ?? "" }).ToListAsync(ct);
+        var accounts = users.Select(u => Account(keys, u.Id, u.Email)).ToList();
         var collisions = accounts.GroupBy(a => a.Key).Where(g => g.Count() > 1).Select(g => g.Key).Order(StringComparer.Ordinal).ToList();
         Audit(audit, http, $"GET /api{Path}/accounts", StatusCodes.Status200OK, started, time, accounts.Count);
         http.Response.Headers.CacheControl = "no-store";
@@ -190,7 +191,7 @@ public static class AccessMonitorEndpoints
         var normalised = users.NormalizeEmail(identifier);
         var user = await users.FindByEmailAsync(identifier);
         var key = keys.Identifier(normalised)!.Value;
-        var result = new KeyLookupResult(AnalyticsKeys.Hex(key), AnalyticsKeys.Label(key), user is null ? null : Account(keys, user.Id, user.Email ?? ""));
+        var result = new KeyLookupResult(AnalyticsKeys.Hex(key), AnalyticsKeys.Label(key), user is null ? null : Account(keys, user.Id, user.Email!)); // found by its email, so it has one
         Audit(audit, http, endpoint, StatusCodes.Status200OK, started, time, user is null ? 0 : 1);
         http.Response.Headers.CacheControl = "no-store";
         return Results.Json(result, DeskJsonContext.Default.KeyLookupResult);

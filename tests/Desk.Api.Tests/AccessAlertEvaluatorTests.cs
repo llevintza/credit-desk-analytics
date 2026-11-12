@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Desk.Api.Analytics;
+using Desk.Api.Audit;
 using Desk.Data.App;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -74,6 +76,35 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
         Assert.Equal(6, Int(alert, "failures"));
         Assert.Equal(T0.AddMinutes(12), alert.LastAt);
         Assert.Equal(T0.AddMinutes(10), alert.At);
+    }
+
+    [Fact]
+    public async Task A_batch_out_of_time_order_is_judged_up_to_its_newest_event()
+    {
+        // The writer saves in queue order, which isn't always time order: the window still ends at the newest event.
+        var (subject, address) = (NewKey(), NewKey());
+        await WriteAsync(Evaluator(), [.. Enumerable.Range(0, 5).Select(i => Ev(T0.AddMinutes(10 - i), subject, address))]);
+        var alert = Assert.Single(await AlertsAsync(subject));
+        Assert.Equal(T0.AddMinutes(10), alert.LastAt);
+        Assert.Equal(5, Int(alert, "failures"));
+    }
+
+    [Fact]
+    public async Task The_writer_evaluates_carried_keys_on_a_batch_without_sign_in_events()
+    {
+        // KeysPerBatch 1: the second subject waits; a later batch of request-audit rows only still evaluates it.
+        var e = Evaluator(Options((AccessAlertOptions.KeysPerBatchKey, "1"), (AccessAlertOptions.AccountFailuresKey, "2"), (AccessAlertOptions.AddressFailuresKey, "1000"), (AccessAlertOptions.AddressAccountsKey, "100")));
+        var writer = new AuditWriter(new AuditQueue(), api.Services, AnalyticsUnitTests.Config(), api.Services.GetRequiredService<AuditRetention>(),
+            NullLogger<AuditWriter>.Instance, signInRetention: null, alerts: e);
+        var (first, second, address) = (NewKey(), NewKey(), NewKey());
+        await writer.WriteAsync([], [Ev(T0, first, address), Ev(T0.AddMinutes(1), first, address), Ev(T0, second, address), Ev(T0.AddMinutes(1), second, address)], Ct);
+        Assert.Equal(2, e.PendingKeys); // the address and the second subject
+        Assert.Empty(await AlertsAsync(second));
+
+        await writer.WriteAsync([new AuditEntry { At = T0, Kind = AuditKinds.Request, Endpoint = "GET /api/me", Status = 200 }], Ct);
+        await writer.WriteAsync([new AuditEntry { At = T0, Kind = AuditKinds.Request, Endpoint = "GET /api/me", Status = 200 }], Ct);
+        Assert.Equal(0, e.PendingKeys);
+        Assert.Single(await AlertsAsync(second));
     }
 
     [Fact]

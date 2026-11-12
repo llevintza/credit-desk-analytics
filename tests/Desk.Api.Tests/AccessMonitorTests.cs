@@ -196,11 +196,13 @@ public sealed class AccessMonitorTests(PostgresApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         var tooLong = await admin.PostAsJsonAsync($"{Base}/lookup", new KeyLookupRequest(new string('a', 257)), Ct);
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        var missing = await admin.PostAsJsonAsync($"{Base}/lookup", new KeyLookupRequest(null), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
 
-        var audit = await api.WaitForAuditAsync(a => a.Kind == AuditKinds.AccessKeyLookup && a.UserName == me.Email, atLeast: 4);
+        var audit = await api.WaitForAuditAsync(a => a.Kind == AuditKinds.AccessKeyLookup && a.UserName == me.Email, atLeast: 5);
         Assert.All(audit, a => Assert.Equal($"POST {Base}/lookup", a.Endpoint));
-        Assert.Equal([0, 1, null, null], audit.OrderBy(a => a.Id).Select(a => a.Rows));
-        Assert.Equal([200, 200, 400, 400], audit.OrderBy(a => a.Id).Select(a => a.Status));
+        Assert.Equal([0, 1, null, null, null], audit.OrderBy(a => a.Id).Select(a => a.Rows));
+        Assert.Equal([200, 200, 400, 400, 400], audit.OrderBy(a => a.Id).Select(a => a.Status));
         Assert.DoesNotContain(audit, a => a.Endpoint.Contains("nobody", StringComparison.OrdinalIgnoreCase) || a.Endpoint.Contains('@'));
         // The middleware's own request row is skipped: these are the only rows for the lookup.
         await using var db = api.NewContext();
