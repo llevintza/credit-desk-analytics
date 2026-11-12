@@ -160,8 +160,15 @@ public sealed class AccessAlertEvaluator(AccessAlertOptions options, SignInEvent
     }
 
     /// <summary>
-    /// Keeps the newest <paramref name="maxRows"/> alerts: the oldest acknowledged ones go first, then the oldest open
-    /// ones (ADR-0034 §6). The table is at most a few thousand rows, so one count and one delete each.
+    /// Keeps <paramref name="maxRows"/> alerts (ADR-0034 §6, R673-1). The oldest acknowledged ones go first. Then open ones
+    /// go in tiers, so a flood of cheap alerts can't push out the one on a real account:
+    /// <list type="number">
+    /// <item>address alerts (H2), and H1 on an identifier that never matched an account;</item>
+    /// <item>H1 on a real account (one of its events is <see cref="SignInEvent.Known"/>);</item>
+    /// <item>H3 and H4, which need a successful sign-in, so are always on a real account.</item>
+    /// </list>
+    /// Within a tier, the oldest goes first. The table is at most a few thousand rows, so one count and one delete each;
+    /// the account check is an index probe on <c>ix_sign_in_event_subject_at</c>, for H1 rows only.
     /// </summary>
     internal static async Task<int> TrimAsync(AppDbContext db, int maxRows, CancellationToken ct)
     {
@@ -171,7 +178,14 @@ public sealed class AccessAlertEvaluator(AccessAlertOptions options, SignInEvent
         var deleted = await db.AccessAlerts.Where(a => acknowledged.Contains(a.Id)).ExecuteDeleteAsync(ct);
         excess -= deleted;
         if (excess <= 0) return deleted;
-        var open = db.AccessAlerts.OrderBy(a => a.Id).Take(excess).Select(a => a.Id);
+        var open = db.AccessAlerts
+            .Where(a => a.AcknowledgedAt == null)
+            .OrderBy(a => a.Kind == AccessAlertKind.SeveralPlaces || a.Kind == AccessAlertKind.NewUserAgent ? 2
+                : a.Kind == AccessAlertKind.AccountFailures && db.SignInEvents.Any(e => e.SubjectKey == a.SubjectKey && e.Known) ? 1
+                : 0)
+            .ThenBy(a => a.Id)
+            .Take(excess)
+            .Select(a => a.Id);
         return deleted + await db.AccessAlerts.Where(a => open.Contains(a.Id)).ExecuteDeleteAsync(ct);
     }
 

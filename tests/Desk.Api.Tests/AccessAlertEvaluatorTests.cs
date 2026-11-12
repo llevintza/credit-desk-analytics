@@ -32,8 +32,8 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
     private static long NewKey() => Random.Shared.NextInt64(long.MinValue, long.MaxValue);
 
     private static SignInEvent Ev(DateTimeOffset at, long? subject, long address, SignInOutcome outcome = SignInOutcome.WrongPassword,
-        string? country = null, string? ua = "Chrome/macOS") =>
-        new() { At = at, SubjectKey = subject, AddressKey = address, Outcome = outcome, Known = subject is not null, Country = country, UaFamily = ua };
+        string? country = null, string? ua = "Chrome/macOS", bool? known = null) =>
+        new() { At = at, SubjectKey = subject, AddressKey = address, Outcome = outcome, Known = known ?? subject is not null, Country = country, UaFamily = ua };
 
     /// <summary>Inserts and evaluates, as the writer does: save, then evaluate the saved rows on the same context.</summary>
     private async Task<int> WriteAsync(AccessAlertEvaluator evaluator, params SignInEvent[] events)
@@ -269,7 +269,7 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
     }
 
     [Fact]
-    public async Task Trim_drops_the_oldest_acknowledged_alerts_first_then_the_oldest_open_ones()
+    public async Task Trim_drops_the_oldest_acknowledged_alerts_first_then_the_oldest_cheap_open_ones()
     {
         await using var db = api.NewContext();
         var mine = Enumerable.Range(0, 6).Select(i => new AccessAlert
@@ -281,9 +281,13 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
         await db.SaveChangesAsync(Ct);
         var total = await db.AccessAlerts.CountAsync(Ct);
         var acknowledged = await db.AccessAlerts.CountAsync(a => a.AcknowledgedAt != null, Ct);
-        var oldestOpen = await db.AccessAlerts.Where(a => a.AcknowledgedAt == null).OrderBy(a => a.Id).Select(a => a.Id).FirstAsync(Ct);
+        // The first open tier: address alerts, and H1 on an identifier that never matched an account (mine are address alerts).
+        var oldestOpen = await db.AccessAlerts
+            .Where(a => a.AcknowledgedAt == null && (a.Kind == AccessAlertKind.AddressFailures
+                || (a.Kind == AccessAlertKind.AccountFailures && !db.SignInEvents.Any(e => e.SubjectKey == a.SubjectKey && e.Known))))
+            .OrderBy(a => a.Id).Select(a => a.Id).FirstAsync(Ct);
 
-        // One more than every acknowledged row: all of those go (mine at 1 and 3 among them), then the oldest open one.
+        // One more than every acknowledged row: all of those go (mine at 1 and 3 among them), then the oldest cheap open one.
         var cap = total - acknowledged - 1;
         Assert.Equal(acknowledged + 1, await AccessAlertEvaluator.TrimAsync(db, cap, Ct));
         Assert.Equal(cap, await db.AccessAlerts.CountAsync(Ct));
@@ -308,6 +312,39 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
         await using var check = api.NewContext();
         Assert.True(await check.AccessAlerts.CountAsync(Ct) <= 100);
         Assert.Single(await AlertsAsync(subject)); // the newest, open alert stays
+    }
+
+    [Fact]
+    public async Task A_flood_of_cheap_alerts_at_the_cap_never_evicts_an_alert_on_a_real_account()
+    {
+        // R673-1: a spray opens a cap's worth of address alerts and H1 alerts on identifiers that match no account. The
+        // older H3 and H1 on real accounts must survive; under oldest-first trimming both went first.
+        var cap = Retention((SignInEventRetention.AlertMaxRowsConfigKey, "100"));
+        var accounts = Evaluator(Options((AccessAlertOptions.AccountFailuresKey, "2"), (AccessAlertOptions.AddressFailuresKey, "1000"),
+            (AccessAlertOptions.AddressAccountsKey, "100"), (AccessAlertOptions.KeysPerBatchKey, "256")), cap);
+        var (travelled, failing) = (NewKey(), NewKey());
+        await WriteAsync(accounts, Ev(T0, travelled, NewKey(), SignInOutcome.Success, "US"));
+        await WriteAsync(accounts, Ev(T0.AddHours(1), travelled, NewKey(), SignInOutcome.Success, "DE"));
+        await WriteAsync(accounts, Ev(T0.AddHours(2), failing, NewKey()), Ev(T0.AddHours(2).AddMinutes(1), failing, NewKey()));
+        var h3 = Assert.Single(await AlertsAsync(travelled));
+        Assert.Equal(AccessAlertKind.SeveralPlaces, h3.Kind);
+        var h1 = Assert.Single(await AlertsAsync(failing));
+        Assert.Equal(AccessAlertKind.AccountFailures, h1.Kind);
+
+        // 60 address alerts (H2), then 60 H1 alerts on unknown identifiers: 120 new rows against a cap of 100.
+        var addresses = Enumerable.Range(0, 60).Select(_ => NewKey()).ToArray();
+        var spray = Evaluator(Options((AccessAlertOptions.AddressFailuresKey, "2"), (AccessAlertOptions.KeysPerBatchKey, "256")), cap);
+        await WriteAsync(spray, [.. addresses.SelectMany(a => new[] { Ev(T0.AddHours(3), null, a), Ev(T0.AddHours(3).AddMinutes(1), null, a) })]);
+        var unknown = Enumerable.Range(0, 60).Select(_ => NewKey()).ToArray();
+        await WriteAsync(accounts, [.. unknown.SelectMany(u => new[]
+            { Ev(T0.AddHours(4), u, NewKey(), known: false), Ev(T0.AddHours(4).AddMinutes(1), u, NewKey(), known: false) })]);
+
+        await using var db = api.NewContext();
+        Assert.Equal(100, await db.AccessAlerts.CountAsync(Ct));
+        Assert.True(await db.AccessAlerts.AnyAsync(a => a.Id == h3.Id, Ct));
+        Assert.True(await db.AccessAlerts.AnyAsync(a => a.Id == h1.Id, Ct));
+        // Within the cheap tier the oldest go first: the newest unknown-identifier alert stays.
+        Assert.Single(await AlertsAsync(unknown[^1]));
     }
 
     // ---- Settings ----
