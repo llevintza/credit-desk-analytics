@@ -674,7 +674,7 @@ The **website is public** (anyone can reach the login page). The **data is not**
   3. Register the server in your **user-level** MCP config, for example `claude mcp add --scope user desk -- desk-mcp serve --api http://localhost:8080`. The project `.mcp.json` stays empty until #557.
   4. Run `desk-mcp logout --api http://localhost:8080` to end the sign-in. After 24 h (or 8 h idle) the tools ask you to sign in again.
 - **Production:** only Leo, with his own account and the explicit `--live` opt-in. Agents use a local stack with a locally created account, as for e2e and k6. Each production call can wake Render and Neon, so no scheduled or looping use (§7.2).
-- **Install `desk-mcp`** (#554; a `dotnet tool` packed from this checkout, never published to a feed):
+- **Install `desk-mcp`** (#554; a `dotnet tool` packed from this checkout, never published to a feed). It is framework-dependent and needs both the .NET 10 runtime (`Microsoft.NETCore.App`) **and** the ASP.NET Core 10 runtime (`Microsoft.AspNetCore.App`), in API mode too, because it carries `Desk.Api.dll` for local-DB mode (#558); the .NET 10 SDK includes both, and `dotnet --list-runtimes` shows them:
 
   ```sh
   dotnet pack src/Desk.Mcp -c Release -o ~/.local/share/desk-mcp/packages

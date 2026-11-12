@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Text.Json;
 
 namespace Desk.Mcp.Tests;
 
@@ -13,7 +14,7 @@ public sealed class ToolPackageTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task The_packed_tool_carries_no_web_root_or_static_web_assets()
+    public async Task The_packed_tool_carries_no_web_root_or_static_web_assets_and_needs_ASP_NET_Core()
     {
         var bin = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
         var configuration = bin.Parent!.Name;
@@ -42,6 +43,12 @@ public sealed class ToolPackageTests
             Assert.DoesNotContain(entries, e => e.Contains("wwwroot", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(entries, e => e.Contains("staticwebassets", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(entries, e => e.EndsWith(".html", StringComparison.OrdinalIgnoreCase));
+
+            // README §8.1 (R636-4): the install needs the ASP.NET Core runtime as well as .NET's, in API mode too.
+            using var config = JsonDocument.Parse(zip.GetEntry("tools/net10.0/any/Desk.Mcp.runtimeconfig.json")!.Open());
+            var frameworks = config.RootElement.GetProperty("runtimeOptions").GetProperty("frameworks").EnumerateArray()
+                .Select(f => f.GetProperty("name").GetString()).ToList();
+            Assert.Equal(["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"], frameworks);
         }
         finally
         {
