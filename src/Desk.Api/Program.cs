@@ -123,6 +123,7 @@ app.MapHealthEndpoints();
 api.MapAuthEndpoints();
 api.MapMetaEndpoints();
 api.MapPositionsEndpoints();
+api.MapPositionHistoryEndpoints();
 api.MapFundEndpoints();
 api.MapInsightsEndpoints();
 api.MapDealEndpoints();
@@ -154,6 +155,7 @@ public static class DeskReadServices
         services.AddSingleton<GridRepository>();
         services.AddSingleton<FundRepository>();
         services.AddSingleton<DealRepository>();
+        services.AddSingleton<Desk.Data.History.PositionHistoryRepository>();
         services.AddSingleton(InsightsOptions.From(config));
         services.AddSingleton<InsightsRepository>();
         services.AddSingleton<MetaRepository>();

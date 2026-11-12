@@ -3,7 +3,8 @@ import { DestroyRef, Injectable, inject } from '@angular/core';
 import { Observable, defer, filter, finalize, map, shareReplay } from 'rxjs';
 import type { Tokens } from '../core/token.store';
 import {
-  AsOf, CatalogColumn, DealDetail, DealList, FundPerformance, FundRange, GridBlock, GridRequest, Health, InsightSource, InsightsResult, MarkTotals, Me, Portfolio, Preset,
+  AsOf, CatalogColumn, DealDetail, DealList, FundPerformance, FundRange, GridBlock, GridRequest, Health, InsightSource, InsightsResult, MarkTotals, Me, Portfolio,
+  PositionHistory, Preset,
   PresetState, RequestInfo, UsageReport,
 } from './api.types';
 
@@ -93,6 +94,11 @@ export class DeskApi {
   /** P4: one deal's capital structure, surveillance trend and the scope's positions in it. */
   deal(dealId: number, asOf: string | null, portfolioIds: number[]): Observable<DealDetail> {
     return this.http.get<DealDetail>(`/api/deals/${dealId}`, { params: DeskApi.scopeParams(asOf, portfolioIds) });
+  }
+
+  /** #629: one position's daily-session and month-end history up to the as-of date (null = the latest). */
+  positionHistory(positionId: number, asOf: string | null): Observable<PositionHistory> {
+    return this.http.get<PositionHistory>(`/api/positions/${positionId}/history`, { params: asOf ? { asOf } : {} });
   }
 
   /** Admin: requests per user per day, cache hit ratio and the slowest requests of the last `days` UTC days. */

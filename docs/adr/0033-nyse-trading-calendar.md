@@ -63,7 +63,7 @@ ELAPSED_S=7.2
 
 ## Decision
 
-`Desk.Data.Calendar.NyseCalendar` (option 1) is the seeder's trading calendar. The seeder's business days, prior day, month-end trade day and default `--as-of` (the last session before today's UTC date) all use it, and so do the generated calendar dates: a fund flow on a weekend or holiday moves to the next session, and a position's `last_trade_date` moves back to the session on or before it. An explicit `--as-of` on a weekend or NYSE holiday is refused (exit 1). `SeedVersion` goes to 1.1.0, so the next deploy reseeds production at the latest session. The book keeps two snapshot dates; no daily narrow history.
+`Desk.Data.Calendar.NyseCalendar` (option 1) is the seeder's trading calendar. The seeder's business days, prior day, month-end trade day and default `--as-of` (the last session before today's UTC date) all use it, and so do the generated calendar dates: a fund flow on a weekend or holiday moves to the next session, and a position's `last_trade_date` moves back to the session on or before it. An explicit `--as-of` on a weekend or NYSE holiday is refused (exit 1). `SeedVersion` goes to 1.1.0, so the next deploy reseeds production at the latest session. The book keeps two snapshot dates; no daily narrow history. **Reversed by Amendment 1 (#629):** the narrow history now carries every NYSE session of a trailing 22-session window; the wide snapshot keeps its two dates.
 
 ## Consequences
 
@@ -74,3 +74,78 @@ ELAPSED_S=7.2
 - The ingest (#546, #548) should reuse `NyseCalendar` for its roll dates, unless its sources publish on another calendar. For the public par-yield curve on an NYSE session with no bond-market observation (Columbus Day, Veterans Day), it either carries the last published curve forward, labelled as carried, or adds a bond-market calendar (option 3) beside this one. #548 decides; this ADR doesn't.
 - **This default as-of is a stopgap until the ingest exists, and it doesn't amend ADR-0030 D12.** Once `app.ingest_run` holds a successful run, D12 holds: a version-bumped seed bootstraps at the latest ingested as-of date, not at the clock's last session, so the snapshot never runs ahead of the ingested curves. #545/#548 implement that switch.
 - Revisit when the pipeline has a licensed exchange calendar source (option 4), when the ingest needs the bond-market calendar (option 3), or if the snapshot retention changes.
+
+## Amendment 1 (2026-11-11, #629): daily narrow history over a trailing NYSE-session window
+
+### Context
+
+Option 5 was rejected above for size, but that wasn't what Leo meant: the book should show a continuous daily history over a recent window of NYSE sessions, not two dates. The target was two months (about 42 sessions) if it fits, else one week (5). The hard limits are Neon Free's 1 GB per project, `SEED_CAP_MB=700` for the reseed peak (current database + new data, because `TRUNCATE` keeps the old files until `COMMIT`), Neon's ~270 MB of change history for 6 h after a reseed (so peak + 270 < 1 GB), README §10's 350 MB database budget and the seeder's hard `--max-mb` 400.
+
+### Options considered
+
+1. **One week (5 sessions).**
+2. **The largest window that fits every budget** (22 sessions measured; 23 and 24 measured too).
+3. **Two months (42 sessions).**
+
+The window is a seeder option (`--history-sessions`, 0 to 260) in every case; this decides the default.
+
+### Evaluation
+
+Seeded locally at scale 1.0, seed 42, as-of 2026-11-10, Postgres from `deploy/ci-images/postgres` (the compose image), Apple Silicon, a fresh database per window. The book without the window is 283 MB (production read 281 MB after the 2026-11-11 reseed). History is `core.position_history`'s growth over the month-end-only book. The next reseed's peak is the seeder's own rule: the database with the window + the book (274 MB) + the window (H).
+
+| Window | Sessions | `history_rows` | History (H) | `DB_SIZE_MB` | Next reseed peak | Peak + 270 | Seed `ELAPSED_S` | Fits |
+|---|---|---|---|---|---|---|---|---|
+| None (ADR-0033 as first decided) | 0 | 480,024 | 0 | 283 | 557 | 827 | 9.4–13.3 | yes |
+| One week (11-04 .. 11-10) | 5 | 580,029 | 25 MB | 308 | 607 | 877 | 7.0–8.4 | yes |
+| **Largest within every budget, chosen (10-12 .. 11-10)** | **22** | **900,045** | **60 MB** | **343** | **677** | **947** | **7.6–8.3** | **yes** |
+| 23 sessions (10-09 .. 11-10) | 23 | 920,046 | 63 MB | 346 | 683 | 953 | 6.7–8.0 | yes |
+| 24 sessions (10-08 .. 11-10) | 24 | 940,047 | 65 MB | 348 | 687 | 957 | 8.1 | yes, 2 MB under 350 |
+| Two months (09-14 .. 11-10) | 42 | 1,280,064 | 139 MB | 422 | 835 | 1,105 | 7.4–9.5 | **no**: over 700, over 1 GB, and over `--max-mb` 400 (the seed rolls back) |
+
+`ELAPSED_S` is a range over the runs on a shared machine; all are far under the 90 s budget. Sizes moved by up to ±6 MB between runs of the same window (page fill and TOAST), so the 23- and 24-session rows are within noise of the 350 MB line. The first rollback measurement with `perf/seed-daily-history.sql` (values copied from the snapshot) read 22 sessions at 345 MB / peak 679 MB and 24 at 701 MB, which is why Leo picked 22 as the largest window that fits every budget.
+
+**The arithmetic with the chosen default.** The deploy that ships this reseeds production from 281 MB: peak ≈ 281 + 274 + 60 = **615 MB** ≤ 700, and 615 + 270 = 885 MB < 1 GB. Production then holds ~343 MB, so the **next** reseed estimates 343 + 274 + 60 = **677 MB** ≤ 700 (23 MB of headroom), and 677 + 270 = **947 MB** < 1,024 MB (77 MB). The database is 7 MB under the 350 MB budget before `app.audit` grows.
+
+**How to reproduce:**
+
+```
+docker build -t seedmeasure-pg deploy/ci-images/postgres
+docker run -d --name seedmeasure-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=desk -p 55432:5432 seedmeasure-pg
+export DATABASE_URL='Host=localhost;Port=55432;Database=desk;Username=postgres'
+# per window N: drop and recreate the database, then
+dotnet ef database update --project src/Desk.Data --startup-project src/Desk.Data --connection "$DATABASE_URL"
+dotnet run -c Release --project src/Desk.Seeder -- --force --scale 1.0 --as-of 2026-11-10 --cap-mb 4096 --max-mb 4096 --history-sessions N
+
+== sessions=22 (empty migrated DB 9 MB)
+Generating as of 2026-11-10 (prior business day 2026-11-09): 1500 deals, 9538 bonds, 20001 positions, daily history 22 sessions (2026-10-12 .. 2026-11-10)
+  core.position_history           900,045 rows     1.6 s
+SEED_ACTION=seeded (version 1.2.0, scale 1.0, seed 42, as of 2026-11-10, forced) in 8.0 s
+DB_SIZE_MB=343
+ELAPSED_S=8.3
+history_rows=900045 history_total=127 MB          (67 MB without the window)
+```
+
+The rollback estimate for any window on a seeded book without one: `psql "$DATABASE_URL" -v sessions=N -f perf/seed-daily-history.sql` (prints `history_mb`, `db_mb`, `next_peak_mb` and `with_change_history_mb`; run `VACUUM FULL core.position_history` between windows, because a rolled-back insert leaves the files grown).
+
+### Decision
+
+Option 2: **the seeder writes one narrow `core.position_history` row per position for every NYSE session of a trailing 22-session window ending at the as-of date** (`--history-sessions`, default `Tables.DefaultHistorySessions = 22`). Sessions come from `NyseCalendar`.
+
+- **Values.** The as-of and prior-day rows carry the wide snapshot's own values for those dates (market value, current face, price, spread, DV01, CS01, WAL, MTD P&L). Older sessions walk backwards from the prior day, deterministic from the seed (`history-daily` RNG stream):
+  - a spread move, and the price move it implies through spread duration plus a little noise;
+  - DV01/CS01 from the new market value;
+  - WAL longer by the elapsed time;
+  - MTD P&L unwound by each session's P&L (MV change + carry) within a month, and redrawn for the previous month's last session.
+
+  Face stays at the current face over the window. Money is `decimal`, and there is no NaN.
+- **Month-ends.** The window replaces the month-end series over its span. A month-end on a session keeps one row, the daily one. A calendar month-end on a weekend inside the span (2026-10-31) gets none, so the window is one unbroken run of sessions. Before the window, the 24 month-ends are unchanged.
+- **The seeder's peak estimate** adds the window's measured size to the book's (`SeedRunner.HistoryMegabytesAtScale1`: linear between the measured windows above, +4.2 MB per session above 42), so the guard stays honest for any `--history-sessions`.
+- **`SeedVersion` 1.2.0**, so the next deploy reseeds production.
+- **Visible in the app:** `GET /api/positions/{id}/history` (entitlement-scoped in SQL, ADR-0021; `dailyFrom` marks where the run of consecutive sessions starts) and a per-position history panel under the positions grid. It opens on a double-click or Enter, and draws an inline-SVG line, so there is no chart dependency.
+
+### Consequences
+
+- **Little headroom.** The next production reseed's peak estimate is ~677 MB against the 700 MB cap, and the database is ~7 MB under 350 MB before `app.audit`. Any growth (a wider window, more rows elsewhere, a scale above 1.0) needs a re-measure first. A wider `--history-sessions` in production would also need the cap raised and so must stay under 1 GB with the change history. Production reseeds stay at least 6 h apart; the last was 2026-11-11 22:02 UTC.
+- `--if-changed` compares version, seed and scale, not the window, so a different `--history-sessions` needs `--force` (or a `SeedVersion` bump) to take effect. Deploy uses the default.
+- The window is seed-time only. It freezes with the as-of date until the daily roll (#548) appends a session and its retention (#549) trims the oldest. Those issues decide whether retention keeps 22 sessions.
+- A new unscheduled closure inside the window changes the generator's output (one session fewer), so it needs a `SeedVersion` bump, as in the main Consequences above.
