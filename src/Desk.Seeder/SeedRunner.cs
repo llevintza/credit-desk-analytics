@@ -78,6 +78,11 @@ public static class SeedRunner
         var committed = false;
         if (!options.SizeReportOnly)
         {
+            // ADR-0030 D12 (#545): bootstrap at the latest ingested as-of date, if any. Read only; the ingested tables are
+            // never truncated (Loader.IngestedTables). With none ingested the options are unchanged and nothing is printed.
+            options = options with { AsOf = IngestedSeries.ResolveAsOf(options, await IngestedSeries.LatestAsync(conn, ct), out var bootstrapNote) };
+            if (bootstrapNote is not null) output.WriteLine(bootstrapNote);
+
             string? lastVersion = null; decimal lastScale = 0; int lastSeed = 0; DateTimeOffset lastAt = default;
             await using (var cmd = new NpgsqlCommand(
                 "SELECT version, scale, seed, completed_at FROM app.seed_metadata ORDER BY completed_at DESC LIMIT 1", conn))
