@@ -21,7 +21,7 @@ public sealed class ArmedClockTests
     public async Task A_periodic_timer_at_the_same_instant_does_not_release_the_wait()
     {
         var clock = new ArmedClock(Start);
-        using var periodic = new PeriodicTimer(OneSecond, clock); // an AuditPurgeTimer-style tick, also due at Start + 1 s
+        using var periodic = new PeriodicTimer(OneSecond, clock); // a RetentionPurgeTimer-style tick, also due at Start + 1 s
         var wait = clock.TimerDueAsync(Due, Ct);
         Assert.False(await ReleasedAsync(wait));
 
