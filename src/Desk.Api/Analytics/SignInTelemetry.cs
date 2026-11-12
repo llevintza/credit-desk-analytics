@@ -24,10 +24,10 @@ public sealed class SignInTelemetry(AnalyticsKeys keys, CountryLookup countries,
     internal static readonly TimeSpan RateLimitedWindow = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<long, long> _lastRateLimited = new();
-    private long _lastPrune = NeverPruned;
+    private readonly Lock _pruneGate = new();
+    private long _nextPrune = time.GetTimestamp(); // guarded by _pruneGate: the first prune may run at once
     private long _skipped;
     private long _prunes;
-    private const long NeverPruned = long.MinValue;
 
     public bool Enabled => keys.Enabled;
 
@@ -82,11 +82,13 @@ public sealed class SignInTelemetry(AnalyticsKeys keys, CountryLookup countries,
     /// <summary>At most one prune per window: under a flood of fresh addresses a prune frees nothing, so it isn't repeated.</summary>
     private void PruneIfDue(long now, long window)
     {
-        var last = Interlocked.Read(ref _lastPrune);
-        if (last != NeverPruned && now - last < window) return;
-        if (Interlocked.CompareExchange(ref _lastPrune, now, last) != last) return; // another caller is pruning
-        Interlocked.Increment(ref _prunes);
-        Prune(now, window);
+        lock (_pruneGate) // taken only on a full map with a new address; at most one O(n) prune per window runs under it
+        {
+            if (now < _nextPrune) return;
+            _nextPrune = now + window;
+            Interlocked.Increment(ref _prunes);
+            Prune(now, window);
+        }
     }
 
     private void Prune(long now, long window)
