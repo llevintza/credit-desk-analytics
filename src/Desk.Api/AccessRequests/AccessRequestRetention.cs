@@ -56,9 +56,16 @@ public sealed class AccessRequestRetention
     /// at the next check); batches that committed stay deleted. Out of <paramref name="budget"/> with work left, the
     /// slot is released so the next caller carries on.
     /// </summary>
-    internal async Task<AccessRequestPurgeResult?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, CancellationToken ct)
+    internal Task<AccessRequestPurgeResult?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, CancellationToken ct) =>
+        PurgeIfDueAsync(db, budget, releaseOnFailure, force: false, ct);
+
+    /// <summary>
+    /// As above; with <paramref name="force"/> the slot is claimed even when it isn't due, so the idle timer can run
+    /// this purge in the same wake as the audit purge and keep the two slots in phase (#639).
+    /// </summary>
+    internal async Task<AccessRequestPurgeResult?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, bool force, CancellationToken ct)
     {
-        if (!TryClaim(out var now, out var previous)) return null;
+        if (!TryClaim(force, out var now, out var previous)) return null;
         var total = AccessRequestPurgeResult.None;
         // Accounts first, so an approved request goes in the same transaction as its account; then the other requests.
         // A full batch means there may be more of that class.
@@ -119,11 +126,14 @@ public sealed class AccessRequestRetention
     private void Release(DateTimeOffset claimed, long previous) =>
         Interlocked.CompareExchange(ref _lastAttemptTicks, previous, claimed.UtcTicks);
 
-    private bool TryClaim(out DateTimeOffset now, out long previous)
+    /// <summary>Whether a purge is due now: a clock read, no database (#639: the idle timer checks before it opens a context).</summary>
+    internal bool IsDue => _time.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastAttemptTicks) >= PurgeInterval.Ticks;
+
+    private bool TryClaim(bool force, out DateTimeOffset now, out long previous)
     {
         now = _time.GetUtcNow();
         previous = Interlocked.Read(ref _lastAttemptTicks);
-        return now.UtcTicks - previous >= PurgeInterval.Ticks
+        return (force || now.UtcTicks - previous >= PurgeInterval.Ticks)
             && Interlocked.CompareExchange(ref _lastAttemptTicks, now.UtcTicks, previous) == previous;
     }
 }

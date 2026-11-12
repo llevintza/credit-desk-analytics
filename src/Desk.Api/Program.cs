@@ -48,7 +48,6 @@ builder.Services.AddSingleton<DemoAccountOptions>();
 builder.Services.AddSingleton<AccessRequestRetention>();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
-builder.Services.AddHostedService<AuditPurgeTimer>();
 builder.Services.AddHostedService<AccessRequestPurgeTimer>();
 // The read side the MCP server's local-DB mode shares (ADR-0031 §3, #558): see DeskReadServices below.
 builder.Services.AddDeskReadServices(builder.Configuration);
