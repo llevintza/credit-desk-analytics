@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using Desk.Api.Positions;
 using Desk.Data.Grid;
 using Microsoft.Extensions.DependencyInjection;
@@ -107,6 +108,58 @@ public sealed class ToolsTests(DeskApiFixture api)
             Assert.False(a.DestructiveHint);
             Assert.False(string.IsNullOrEmpty(t.Description));
         });
+    }
+
+    /// <summary>
+    /// #637 (A-633-1): ADR-0031 §4's tool table names every registered tool once, with exactly its inputs, an optional
+    /// input marked <c>?</c>. Inputs are the backticked names in the Inputs cell outside parentheses.
+    /// </summary>
+    [Fact]
+    public async Task The_ADR_0031_tool_table_matches_the_registered_tools_and_their_inputs()
+    {
+        var (session, home) = await SignedInAsync();
+        using var _ = home;
+        await using var __ = session;
+        var tools = await session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var registered = tools.ToDictionary(t => t.Name, t =>
+        {
+            var schema = t.ProtocolTool.InputSchema;
+            var required = schema.TryGetProperty("required", out var r) ? r.EnumerateArray().Select(e => e.GetString()!).ToHashSet() : [];
+            var names = schema.TryGetProperty("properties", out var p) ? p.EnumerateObject().Select(e => e.Name) : [];
+            return names.Select(n => required.Contains(n) ? n : n + "?").Order().ToList();
+        });
+
+        var table = AdrToolTable();
+        Assert.Equal(registered.Keys.Order(), table.Keys.Order());
+        Assert.All(table, row => Assert.True(registered[row.Key].SequenceEqual(row.Value),
+            $"{row.Key}: the ADR lists [{string.Join(", ", row.Value)}], the server registers [{string.Join(", ", registered[row.Key])}]"));
+    }
+
+    private static Dictionary<string, List<string>> AdrToolTable()
+    {
+        var adr = FindUp(Path.Combine("docs", "adr", "0031-mcp-server.md"));
+        var lines = File.ReadAllLines(adr);
+        var header = Array.FindIndex(lines, l => l.TrimStart().StartsWith("| Tool (story) |", StringComparison.Ordinal));
+        Assert.True(header >= 0, "ADR-0031 §4 has no tool table");
+        var rows = new Dictionary<string, List<string>>();
+        foreach (var line in lines.Skip(header + 2).TakeWhile(l => l.TrimStart().StartsWith("| `", StringComparison.Ordinal)))
+        {
+            var cells = Regex.Split(line.Trim().Trim('|'), @"(?<!\\)\|").Select(c => c.Trim()).ToList();
+            var name = Regex.Match(cells[0], "`([a-z_]+)`").Groups[1].Value;
+            var inputs = Regex.Replace(cells[2], @"\([^)]*\)", "");
+            rows.Add(name, [.. Regex.Matches(inputs, @"`([a-z_]+\??)`").Select(m => m.Groups[1].Value).Order()]);
+        }
+        return rows;
+    }
+
+    private static string FindUp(string relative)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, relative);
+            if (File.Exists(path)) return path;
+        }
+        throw new InvalidOperationException($"{relative} not found above {AppContext.BaseDirectory}.");
     }
 
     [Fact]

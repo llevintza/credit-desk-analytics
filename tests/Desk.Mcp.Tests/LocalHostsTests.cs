@@ -29,7 +29,6 @@ public sealed class LocalHostsTests
     [InlineData("[::1]")]
     [InlineData("0:0:0:0:0:0:0:1")]
     [InlineData("[0:0:0:0:0:0:0:1]")]
-    [InlineData("postgres")]
     public void Local_hosts_are_allowed(string host) => Assert.True(LocalHosts.IsLocal(host));
 
     [Theory]
@@ -53,6 +52,9 @@ public sealed class LocalHostsTests
     [InlineData("desk.onrender.com")]
     [InlineData("/var/run/postgresql")]
     [InlineData("app")]
+    [InlineData("postgres")]
+    [InlineData("POSTGRES")]
+    [InlineData("postgres.")]
     [InlineData("local host")]
     [InlineData("")]
     public void Anything_else_is_refused(string host) => Assert.False(LocalHosts.IsLocal(host));
@@ -104,6 +106,23 @@ public sealed class LocalHostsTests
     [InlineData("localhost.evil.com", "localhost.evil.com")]
     public void Every_host_of_a_multi_host_list_must_be_local(string hosts, string refused) =>
         Assert.Contains($"'{refused}' is not local", LocalHosts.Check(Config(("DATABASE_URL", Cs(hosts)))));
+
+    /// <summary>
+    /// #637: the compose service name resolves through DNS (a search domain could send it to a remote server), so it is
+    /// refused like any other name, on every source and in a multi-host list, and the message names only loopback hosts.
+    /// </summary>
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("localhost:5432,postgres:5432")] // a leading quote before postgres:<digit> reads as an image literal to ci-image-pins
+    [InlineData("localhost,postgres")]
+    public void The_bare_compose_service_name_is_refused(string hosts)
+    {
+        var error = LocalHosts.Check(Config(("DATABASE_URL", Cs(hosts))));
+        Assert.NotNull(error);
+        Assert.Contains("'postgres' is not local", error);
+        Assert.Contains("Only localhost, 127.0.0.1 and [::1] are allowed", error);
+        Assert.DoesNotContain(Secret, error);
+    }
 
     [Fact]
     public void Server_is_read_like_Host() =>
@@ -166,6 +185,7 @@ public sealed class LocalHostsTests
     [InlineData("ep-quiet-sky-123456.us-east-2.aws.neon.tech")]
     [InlineData("[::ffff:127.0.0.1]")]
     [InlineData("10.0.0.5")]
+    [InlineData("postgres")]
     public async Task Serve_db_refuses_a_remote_host_with_exit_2_before_any_connection(string host)
     {
         var (code, stderr, connects) = await RunAsync(McpSession.LocalEnv(Cs(host)), "serve", "--db", "--as", "viewer@desk.example");

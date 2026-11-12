@@ -21,7 +21,7 @@ The server has to fit rules the repo already has:
 
 The transport and backend:
 
-1. **(A) stdio server over the API.** A new console project `src/Desk.Mcp` built on the official C# MCP SDK (the `ModelContextProtocol` NuGet package, pinned at 2.3.0 in #554; re-pin deliberately, see "Revisit when"), with stdio transport: no listener and no port. Each tool is a typed call to one existing `/api` endpoint, signed in as a real account.
+1. **(A) stdio server over the API.** A new console project `src/Desk.Mcp` built on the official C# MCP SDK (the `ModelContextProtocol` NuGet package, pinned at 2.3.0 in #554 and re-pinned at 2.4.0 in #622: a minor release with no breaking API, bringing stdio cancellation and protocol-negotiation fixes; re-pin deliberately, see "Revisit when"), with stdio transport: no listener and no port. Each tool is a typed call to one existing `/api` endpoint, signed in as a real account.
 2. **(B) stdio server over a local database.** The same server reads through the `Desk.Data` repositories and `GridSqlBuilder` directly, with an `IPortfolioEntitlements` built for a named local account. The host is restricted to local ones.
 3. **(C) Remote streamable-HTTP endpoint at `/mcp` inside Desk.Api**, so hosted assistants can connect without a local install.
 4. **(D) stdio server straight to the production database (Neon)**, through `Desk.Data` with the app role's connection string.
@@ -94,7 +94,7 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
 1. **Shape.** `src/Desk.Mcp` is a console app on the official C# MCP SDK with stdio transport. It opens no listener and no port. It ships as a `dotnet tool` (`desk-mcp`) packed from the repo build and installed from a local folder; nothing is published to a public feed. stdout carries only the protocol; logs go to stderr and never contain tokens, passwords, emails or connection strings. It offers tools only (no MCP resources or prompts), each annotated `readOnlyHint: true`, `idempotentHint: true` and `openWorldHint: false`.
 2. **API mode (default; #554–#556).**
    - The server is a typed client of `/api`. Entitlements, rate limits, caching, audit and maintenance mode apply unchanged.
-   - **Origins.** `login` and `serve` take `--api <origin>`. `http://` is refused except for `localhost`, `127.0.0.1` and `[::1]`. **D17:** any origin other than those local hosts and compose service names also needs an explicit `--live` (the `perf/security-headers.mjs` precedent). Only Leo passes it, with his own account. Agents use a local stack with an account they created locally with `Desk.UserAdmin`, as for e2e and k6. The AGENTS.md line goes in with #557.
+   - **Origins.** `login` and `serve` take `--api <origin>`. `http://` is refused except for `localhost`, `127.0.0.1` and `[::1]`. **D17:** any origin other than those local hosts also needs an explicit `--live`; no bare name is exempt, not even the compose service `app` (#637: it resolves through DNS, and compose serves it over plain http that only the loopback names reach) (the `perf/security-headers.mjs` precedent). Only Leo passes it, with his own account. Agents use a local stack with an account they created locally with `Desk.UserAdmin`, as for e2e and k6. The AGENTS.md line goes in with #557.
    - **Auth (D16 = (i)).**
      - `desk-mcp login --api <origin>` prompts for the email and the password on the terminal, never as arguments or environment variables. It calls `POST /api/auth/login` and stores only the origin and the refresh token, never the email or the password.
      - The token file lives in the user's config directory (`$XDG_CONFIG_HOME/desk-mcp/`, else `~/.config/desk-mcp/`; on Windows `%APPDATA%\desk-mcp\` with a user-only ACL), one file per origin. It is created 0600 and replaced by write-temp-then-rename. It is never under the repo.
@@ -106,7 +106,7 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    - **PATs (ii)** are not built. They are reconsidered with #559, under their own ADR.
 3. **Local-DB mode (#558).**
    - `desk-mcp serve --db --as <local account email>` reads `ConnectionStrings__App` from the environment.
-   - **Before any connection**, it refuses any host but `localhost`, `127.0.0.1`, `[::1]` and the compose service names, with exit 2 and a message naming the host only. Neon is never a valid target.
+   - **Before any connection**, it refuses any host but `localhost`, `127.0.0.1` and `[::1]`, with exit 2 and a message naming the host only. Neon is never a valid target.
    - It reads the account's role and grants once at start, and `ENTITLEMENTS_MODE` as the API does. From them it builds a fixed `IPortfolioEntitlements`, which stays synchronous with no I/O afterwards (ADR-0021).
    - The tools call the same `Desk.Data` repositories and `GridSqlBuilder` as the API: `AsNoTracking`, a `CancellationToken` throughout, and a 10 s command timeout. There is no new SQL outside them, and no read of `MetaSnapshot.UnscopedPortfolios` or `MetaRepository.PortfoliosAsync` (`EntitlementArchitectureTests`' allowlist does not grow).
    - An equality test pins its results to API mode for the same query.
@@ -117,13 +117,13 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    | `get_as_of_dates` (#554) | `GET /api/meta/as-of` | none | The loaded as-of dates, newest first. Not portfolio-owned. |
    | `list_columns` (#554) | `GET /api/meta/columns` | none | Name, group, type and aggregation per catalog column. |
    | `list_portfolios` (#554) | `GET /api/meta/portfolios` | none | The **entitled** portfolios only (ADR-0021). |
-   | `query_positions` (#555) | `POST /api/positions/query` | `as_of?`, `portfolios?` (intersected with the entitled set by the API), `columns?` (default: the Risk preset), `filters?` (the API's filter model), `sort?`, `limit?` (default 100, max 500) | `columns` header + row arrays, then the totals row over **all** filtered rows. The description says the totals mix net sums and gross \|MV\|- or face-weighted averages (README §8, #191, #459). |
-   | `get_positions_summary` (#555) | `POST /api/positions/query` (summary only) | as `query_positions`, without `limit` | The totals row only. |
-   | `get_fund_performance` (#556) | `GET /api/funds/{id}/performance` | `fund_id`, `from?`, `to?` (months) or `range?` | Monthly rows; all-or-nothing per the ADR-0021 fund amendment (refused when not every portfolio of the fund is entitled). |
-   | `list_insight_sources` (#556) | none (no request) | none | The five sources (`core`, `market`, `surveillance`, `pricing`, `reference`) and the aggregation grain of their grids. |
-   | `get_insight` (#556) | `GET /api/insights/{source}` | `source`, `grid?`, `as_of?`, `portfolios?`, `limit?` | Each grid as header + row arrays, capped per grid; scoped in SQL by the API. |
-   | `list_deals` (#556) | `GET /api/deals` | `as_of?`, `portfolios?`, `limit?` | Deals with the representative bond and the caller's holdings. The endpoint returns every deal from cache, and the server applies the row cap. |
-   | `get_deal` (#556) | `GET /api/deals/{id}` | `deal_id`, `as_of?`, `portfolios?` | Tranches, 12 months of surveillance, and the caller's scoped positions. 404 → a clean "no such deal". |
+   | `query_positions` (#555) | `POST /api/positions/query` | `as_of?`, `portfolios?` (intersected with the entitled set by the API), `columns?` (default: the Risk preset), `filters?` (the API's filter model), `sort?` (at most 5 keys, #626), `limit?` (default 100, max 500) | `columns` header + row arrays, then `totals` over **all** filtered rows and `totals_aggregation` naming each total's aggregation (#626). The description says the totals mix net sums and gross \|MV\|- or face-weighted averages (README §8, #191, #459). |
+   | `get_positions_summary` (#555) | `POST /api/positions/query` (summary only) | `as_of?`, `portfolios?`, `columns?`, `filters?` (as `query_positions`, without `sort` and `limit`) | `rows_matched`, `totals` and `totals_aggregation` only; no rows are read. |
+   | `get_fund_performance` (#556) | `GET /api/funds/{id}/performance` | `fund_id`, `range?` (`QTD`, `YTD`, `1Y`, `ITD` or `CUSTOM`; default `YTD`), `from?`, `to?` (months, `CUSTOM` only) | One row per month-end for the whole fund; all-or-nothing per the ADR-0021 fund amendment (refused as "No such fund" when not every portfolio of the fund is entitled). |
+   | `list_insight_sources` (#556) | none (no request) | none | The five sources (`core`, `market`, `surveillance`, `pricing`, `reference`) and the aggregation grain of their grids, compiled in: an unknown source or grid says to update `desk-mcp` (#637). |
+   | `get_insight` (#556) | `GET /api/insights/{source}` | `source`, `grid?`, `as_of?`, `portfolios?`, `limit?` (rows **per grid**) | Each grid as header + row arrays, capped per grid; scoped in SQL by the API. |
+   | `list_deals` (#556) | `GET /api/deals` | `as_of?`, `portfolios?`, `sector?`, `status?`, `held_only?` (#633), `limit?` | Deals with the representative bond and the caller's holdings. The endpoint returns every deal from cache; the server applies the `sector`/`status`/`held_only` filters (`rows_matched` counts after them) and the row cap. |
+   | `get_deal` (#556) | `GET /api/deals/{id}` | `deal_id`, `as_of?`, `portfolios?`, `limit?` (rows **per table**, #633) | Terms, then tranches, 12 months of surveillance and the caller's scoped positions, each a table capped at `limit`. 404 → a clean "no such deal". |
 
    **Not exposed:**
    - presets (they write);
@@ -143,6 +143,8 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    - **Bytes:** 65,536 bytes of UTF-8 per tool result.
    - **Row shape:** one `columns` header plus row arrays, not an object per row. Per the table above, that fits about 2.8 times the rows in the same bytes.
    - **Truncation flag:** when either cap cuts, the result says so: `truncated: true`, `truncated_by: "rows" | "bytes"`, `rows_returned`, and `rows_matched` when the endpoint reports it.
+   - **Multi-table results (#633):** `get_insight` and `get_deal` cap each table at its own `limit` first and then share the one 64 KB cap, cutting every table to the same largest row count that fits. Each table carries its own `truncated`, `truncated_by`, `rows_returned` and `rows_matched`, and the result carries a top-level `truncated` that is true when any table was cut.
+   - **This table is pinned (#637):** `ToolsTests` checks every registered tool's name and input names (and which are optional, marked `?`) against the table above.
 6. **Limits.**
    - A client-side token bucket of **30 requests/min**, half the per-account 60/min. The partitions are keyed on the account id (#361), so the SPA under the same account shares the bucket.
    - A **concurrency of 1**, matching the per-account limiter; that also keeps insights reads well inside their 5-in-flight partition.
@@ -197,9 +199,16 @@ JSON live in `Desk.Api`'s endpoint handlers, and every read needs `MetaCache`, w
 - The host check (`LocalHosts`) runs first, with no DNS lookup and no connection. It covers every source (`Core`,
   `Market`, `Surveillance`, `Pricing`, `Reference`, `App`, each falling back to `DATABASE_URL`) and every host of a
   multi-host list. A missing host is refused too, because Npgsql would then fall back to `PGHOST`. Allowed hosts:
-  `localhost`, `127.0.0.1`, the IPv6 loopback (`::1`, `[::1]`, any spelling, no scope id) and the compose service
-  `postgres`. `localhost.evil.com`, other 127/8 addresses, `::ffff:127.0.0.1`, Unix socket paths and every Neon
+  `localhost`, `127.0.0.1` and the IPv6 loopback (`::1`, `[::1]`, any spelling, no scope id). The compose service
+  name `postgres` is refused too (#637): it resolves through DNS, and with a resolver search domain it could reach a
+  remote server the string check can't see; the compose stack publishes its database on `localhost:5432` anyway.
+  `localhost.evil.com`, other 127/8 addresses, `::ffff:127.0.0.1`, Unix socket paths and every Neon
   hostname are refused with exit 2, naming the host only.
+- **No rate bucket in local-DB mode (#637).** `LocalDesk` keeps one request in flight but has neither §6's 30/min
+  client bucket nor the API's rate limiter (the in-process host maps no limiter). This is a deliberate exemption from
+  AGENTS.md's "rate limits stay on in every environment except unit tests": that rule protects the Render and Neon free
+  tiers, which this mode can't reach because the host check refuses every non-loopback database. API mode keeps the
+  bucket against every origin, local or not.
 - The server reads only the named settings from its environment (the connection strings, `DATABASE_URL`,
   `DB_MAX_POOL_SIZE`, `ENTITLEMENTS_MODE`, `POSITIONS_CACHE_MB`), never a `.env` file.
 

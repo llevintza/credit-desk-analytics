@@ -10,6 +10,9 @@ namespace Desk.Mcp.LocalDb;
 /// The local-DB mode's host check (ADR-0031 §3, #558): before anything connects, every data source's connection string
 /// must name only local hosts. It is pure string work: no DNS lookup and no socket, so a name that merely resolves to
 /// a loopback address (or one that starts with <c>localhost.</c>) is still refused. Neon is never a valid target.
+/// Only names that never leave the machine pass: a bare name such as the compose service <c>postgres</c> goes through
+/// DNS, and with a resolver search domain it could reach a remote server the string check can't see (#637). The compose
+/// stack publishes its database on <c>localhost:5432</c>, so the loopback names cover it.
 /// </summary>
 internal static class LocalHosts
 {
@@ -20,10 +23,10 @@ internal static class LocalHosts
         ConnectionStrings.Pricing, ConnectionStrings.Reference, ConnectionStrings.App,
     ];
 
-    /// <summary>Host names allowed as written: loopback, and the compose database service (docker-compose.yml).</summary>
-    private static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase) { "localhost", "127.0.0.1", "postgres" };
+    /// <summary>Host names allowed as written: loopback only, never a name that needs DNS.</summary>
+    private static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase) { "localhost", "127.0.0.1" };
 
-    public const string Allowed = "localhost, 127.0.0.1, [::1] and the compose service postgres";
+    public const string Allowed = "localhost, 127.0.0.1 and [::1]";
 
     /// <summary>
     /// Checks every source. Returns null when all are local, else a message that names the source and the refused host
@@ -91,9 +94,9 @@ internal static class LocalHosts
     }
 
     /// <summary>
-    /// True for <c>localhost</c>, <c>127.0.0.1</c>, the compose service, and the IPv6 loopback in any spelling
-    /// (<c>::1</c>, <c>[::1]</c>, <c>0:0:0:0:0:0:0:1</c>), with no scope id. Everything else is refused, including
-    /// <c>localhost.evil.com</c>, IPv4-mapped <c>::ffff:127.0.0.1</c>, other 127/8 addresses and Unix socket paths.
+    /// True for <c>localhost</c>, <c>127.0.0.1</c> and the IPv6 loopback in any spelling (<c>::1</c>, <c>[::1]</c>,
+    /// <c>0:0:0:0:0:0:0:1</c>), with no scope id. Everything else is refused, including the compose service name
+    /// <c>postgres</c>, <c>localhost.evil.com</c>, IPv4-mapped <c>::ffff:127.0.0.1</c>, other 127/8 addresses and Unix socket paths.
     /// </summary>
     internal static bool IsLocal(string host)
     {
