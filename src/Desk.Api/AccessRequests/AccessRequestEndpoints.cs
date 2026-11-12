@@ -88,6 +88,7 @@ public static class AccessRequestEndpoints
         AppDbContext db,
         ILookupNormalizer normalizer,
         AuditQueue audit,
+        AccessRequestRetention retention,
         TimeProvider time,
         ILoggerFactory loggers,
         CancellationToken ct)
@@ -111,6 +112,8 @@ public static class AccessRequestEndpoints
         var valid = new Valid(NormalizeEmail(request.Email)!, Text(request.Name), Text(request.Purpose));
 
         string outcome;
+        int? full = null;
+        var normalized = normalizer.NormalizeEmail(valid.Email);
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({PendingCapLock})", ct);
@@ -118,16 +121,11 @@ public static class AccessRequestEndpoints
             if (pending >= options.MaxPending)
             {
                 await tx.RollbackAsync(ct);
-                log.LogWarning("Access request {Outcome}: {Pending} pending, cap {Max}", "pending_cap", pending, options.MaxPending);
-                audit.Enqueue(AuditKinds.AccessRequest, null, AuditEndpoint, StatusCodes.Status503ServiceUnavailable, started, time);
-                http.Response.Headers.RetryAfter = AccessRequestOptions.PendingCapRetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
-                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Requests are paused",
-                    detail: "Too many requests are waiting for a decision. Please try again later.");
+                full = pending;
+                outcome = "pending_cap";
             }
-
             // An address that already has an account is answered like any other, and nothing is stored for it.
-            var normalized = normalizer.NormalizeEmail(valid.Email);
-            if (await db.Users.AsNoTracking().AnyAsync(u => u.NormalizedEmail == normalized, ct))
+            else if (await db.Users.AsNoTracking().AnyAsync(u => u.NormalizedEmail == normalized, ct))
             {
                 outcome = "existing_account";
             }
@@ -141,7 +139,21 @@ public static class AccessRequestEndpoints
                     """, ct);
                 outcome = inserted == 1 ? "stored" : "duplicate";
             }
-            await tx.CommitAsync(ct);
+            if (full is null)
+                await tx.CommitAsync(ct);
+        }
+
+        // The database is awake for this request anyway: run the retention purge if it's due (ADR-0029 §4, #542). At
+        // the pending cap too, where old pending rows past retention are exactly what frees room.
+        await retention.PurgeAfterWriteAsync(db, loggers, ct);
+
+        if (full is { } count)
+        {
+            log.LogWarning("Access request {Outcome}: {Pending} pending, cap {Max}", outcome, count, options.MaxPending);
+            audit.Enqueue(AuditKinds.AccessRequest, null, AuditEndpoint, StatusCodes.Status503ServiceUnavailable, started, time);
+            http.Response.Headers.RetryAfter = AccessRequestOptions.PendingCapRetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Requests are paused",
+                detail: "Too many requests are waiting for a decision. Please try again later.");
         }
 
         audit.Enqueue(AuditKinds.AccessRequest, null, AuditEndpoint, StatusCodes.Status202Accepted, started, time);

@@ -3,7 +3,8 @@
  * `governance-paths (base)` (docs/agents/governance.md; ADR-0020 §7). Main's copy runs in
  * a `pull_request_target` job: it lists the PR's changed files through the API (the shared
  * pr-data checks) and fails unless a PR that touches a governance path has a `[workflows]`
- * title. It is a base-run SIGNAL the PR can't remove; human governance review is the control.
+ * title or Leo's `workflows-approved` label (#574; see labelApproval). It is a base-run SIGNAL
+ * the PR can't remove; human governance review is the control.
  *
  *   node scripts/agents/governance.mjs [--base <dir>]
  *
@@ -76,23 +77,78 @@ export async function exemptBaseline({ api, event, files, baseDir }) {
   }
 }
 
-export async function evaluate({ api, event, baseDir }) {
+/**
+ * The label route (#574; Helms's plan change). A PR that can't carry a `[workflows]` title
+ * (a Dependabot bump) satisfies the title rule when Leo applies this label. No PR passes
+ * automatically, Dependabot pin-only bumps included.
+ *
+ * Threat model, and the limit of what this check proves:
+ * - Only an account with triage rights or more can apply a label, so a fork author or an
+ *   outside contributor can't. The PR author doesn't control it the way they control the title.
+ * - Leo, and only Leo, is expected to apply it. Every agent posts as Leo (one GitHub
+ *   identity), so no check here can tell Leo from an agent acting through his token. The
+ *   rule "agents never add or remove `workflows-approved`" (docs/agents/workflow.md) is the
+ *   control for that; the guard doesn't block it today (`gh pr edit --add-label` and
+ *   `issues/N/labels` are on its PR allowlist).
+ * - What is checked: the label is on the PR now (API, not the event payload, so a re-run
+ *   sees a label applied after the event), and the latest `labeled`/`unlabeled` event for it
+ *   in the issue timeline is a `labeled` event whose actor is the repository owner. That
+ *   rules out a bot (dependabot[bot], github-actions[bot]) or another collaborator applying it.
+ * - The label isn't bound to a head SHA: like the title, it stays through later pushes.
+ *   Human governance review of every head remains the control (governance.md).
+ * - Any doubt (an API error, an unexpected shape, more than MAX_EVENT_PAGES of events) means
+ *   "not approved", never a pass.
+ */
+export const APPROVAL_LABEL = "workflows-approved";
+export const MAX_EVENT_PAGES = 30;
+
+/** Returns "approved", "absent" (no label, the common case) or "unverified" (label, but no proof). */
+export async function labelApproval({ api, event, approver }) {
+  try {
+    const issue = await api(`issues/${event.number}`);
+    if (!Array.isArray(issue.labels)) return "unverified";
+    if (!issue.labels.some((l) => l?.name === APPROVAL_LABEL)) return "absent";
+    let last;
+    for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
+      const batch = await api(`issues/${event.number}/events?per_page=100&page=${page}`);
+      if (!Array.isArray(batch)) return "unverified";
+      for (const e of batch) if ((e?.event === "labeled" || e?.event === "unlabeled") && e.label?.name === APPROVAL_LABEL) last = e;
+      if (batch.length < 100) {
+        const actor = last?.actor?.login;
+        const ok = last?.event === "labeled" && typeof actor === "string" && typeof approver === "string" && approver !== "" && actor.toLowerCase() === approver.toLowerCase();
+        return ok ? "approved" : "unverified";
+      }
+    }
+    return "unverified";
+  } catch {
+    return "unverified";
+  }
+}
+
+export async function evaluate({ api, event, baseDir, approver }) {
   const files = await collectFiles(api, event);
   const exempt = await exemptBaseline({ api, event, files, baseDir });
   const matched = files.flatMap(names).filter((n) => isGovernance(n) && !(exempt && n === BASELINE));
   const unique = [...new Set(matched)];
   const titled = event.title.startsWith("[workflows]");
-  return { files: files.length, matched: unique, exempt, ok: unique.length === 0 || titled };
+  // The label is only looked up when it can change the result (a governance path, no title).
+  const label = unique.length > 0 && !titled ? await labelApproval({ api, event, approver }) : "absent";
+  return { files: files.length, matched: unique, exempt, label, ok: unique.length === 0 || titled || label === "approved" };
 }
 
-export function summary({ files, matched, exempt, ok }) {
+export function summary({ files, matched, exempt, label = "absent", ok }) {
   const lines = ["## governance-paths (base)", "", `${files} changed files.`];
   if (exempt) lines.push("", "`perf/coverage-baseline.json`: raise-only bump, exempt (governance.md; the reviewer's governance check still applies).");
   if (matched.length === 0) lines.push("", "No governance paths touched.");
   else {
     lines.push("", `**Governance review required (gate 3 + Leo):** ${matched.length} governance path(s).`, "", "| Path |", "|---|");
     for (const n of capNames(matched)) lines.push(`| <code>${escapeHtml(n)}</code> |`);
-    lines.push("", ok ? "The title starts with `[workflows]`." : "**Fail:** the PR title must start with `[workflows]`. Editing the title re-runs this job.");
+    if (label === "approved") lines.push("", `Leo applied the \`${APPROVAL_LABEL}\` label (the repository owner is the latest to label it).`);
+    else if (ok) lines.push("", "The title starts with `[workflows]`.");
+    else {
+      lines.push("", `**Fail:** the PR title must start with \`[workflows]\`, or Leo applies the \`${APPROVAL_LABEL}\` label. Editing the title re-runs this job; after labelling, re-run it.`);
+      if (label === "unverified") lines.push("", `The \`${APPROVAL_LABEL}\` label couldn't be traced to the repository owner: a bot or another account applied it last, or the API read failed (fail closed).`);
+    }
   }
   return `${lines.join("\n")}\n`;
 }
@@ -103,12 +159,15 @@ export async function main(argv, env, { write = (s) => process.stdout.write(s), 
     const baseDir = i >= 0 && argv[i + 1] ? argv[i + 1] : ".";
     const event = readEvent(env.GITHUB_EVENT_PATH);
     const api = githubApi({ token: env.GH_TOKEN, repo: env.GITHUB_REPOSITORY, fetchImpl });
-    const result = await evaluate({ api, event, baseDir });
+    // The owner comes from GITHUB_REPOSITORY, which githubApi has already checked is owner/repo.
+    const approver = String(env.GITHUB_REPOSITORY).split("/")[0];
+    const result = await evaluate({ api, event, baseDir, approver });
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary(result));
-    write(`governance-paths: ${result.files} changed files, ${result.matched.length} governance paths${result.exempt ? ", baseline bump exempt" : ""}\n`);
+    const labelNote = result.label === "absent" ? "" : `, ${APPROVAL_LABEL} label ${result.label}`;
+    write(`governance-paths: ${result.files} changed files, ${result.matched.length} governance paths${result.exempt ? ", baseline bump exempt" : ""}${labelNote}\n`);
     if (result.matched.length) logUntrusted(write, result.matched);
     if (!result.ok) {
-      write("::error::governance paths changed: the PR title must start with [workflows] (gate 3 + Leo)\n");
+      write(`::error::governance paths changed: the PR title must start with [workflows], or Leo applies the ${APPROVAL_LABEL} label (gate 3 + Leo)\n`);
       return 1;
     }
     return 0;

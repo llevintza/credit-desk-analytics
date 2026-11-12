@@ -11,7 +11,7 @@ internal sealed record CatalogColumn(string Name, string Group, string Kind, str
 /// (ADR-0031 §5). Tools check client-supplied column names against it before a request is sent, for a clean tool
 /// error; the API's whitelist stays authoritative. Concurrent first calls share one read.
 /// </summary>
-internal sealed class DeskCatalog(DeskApiClient api)
+internal sealed class DeskCatalog(IDeskReader api)
 {
     /// <summary>The preset a positions tool shows when no columns are named (ADR-0031 §4).</summary>
     public const string DefaultPreset = "Risk";
@@ -58,7 +58,7 @@ internal sealed class DeskCatalog(DeskApiClient api)
     }
 
     /// <summary>A name as the error shows it: quoted, JSON-escaped and cut at 64 characters, so input can't shape the message.</summary>
-    private static string Quote(string name) => JsonSerializer.Serialize(name.Length > 64 ? name[..64] + "…" : name);
+    internal static string Quote(string name) => JsonSerializer.Serialize(name.Length > 64 ? name[..64] + "…" : name);
 
     private static string Text(JsonElement item, string key) =>
         item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";

@@ -1,0 +1,50 @@
+:host { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: auto; }
+.toolbar { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.filters button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.spacer { flex: 1; }
+.counter { font-variant-numeric: tabular-nums; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
+.counter.bad, .bad { color: var(--down); }
+.note { color: var(--muted); }
+.notice { margin: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); }
+.notice.bad { border-color: var(--down); }
+.empty { color: var(--muted); margin: 8px; }
+.error-tile { margin: 8px; padding: 8px 12px; border: 1px solid var(--down); color: var(--down); background: var(--surface-2); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.skeleton { height: 160px; margin: 8px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); opacity: 0.6; border-radius: 2px; }
+.scroll { overflow-x: auto; padding: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+tbody th { font-weight: 500; }
+tbody tr:nth-child(even) { background: var(--zebra); }
+.email { white-space: nowrap; }
+.purpose { max-width: 360px; overflow-wrap: anywhere; }
+.status { text-transform: capitalize; }
+.status[data-status='approved'] { color: var(--up); }
+.status[data-status='rejected'] { color: var(--muted); }
+.actions { white-space: nowrap; text-align: right; }
+.actions button + button { margin-left: 4px; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.danger { color: var(--down); }
+button:disabled { opacity: 0.6; cursor: default; }
+
+/* Phone width: each request becomes a card, so Approve is one tap without scrolling sideways. */
+@media (max-width: 640px) {
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table, tbody, tr, th, td { display: block; width: auto; }
+  tr { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 8px; padding: 4px; }
+  th, td { border-bottom: none; }
+  td[data-label]::before { content: attr(data-label) ': '; color: var(--muted); }
+  .actions { text-align: left; }
+  .actions button { min-height: 36px; }
+}
+
+.backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 50%); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.dialog { background: var(--surface-1); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 16px; width: min(440px, 100%); box-shadow: 0 8px 24px rgb(0 0 0 / 35%); }
+.dialog h2 { margin: 0 0 8px; font-size: 15px; }
+.dialog p { margin: 6px 0; }
+.who { font-weight: 600; overflow-wrap: anywhere; }
+.hint { padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--surface-2); }
+.muted { color: var(--muted); }
+.secret { display: block; margin: 10px 0; padding: 8px; font: 15px ui-monospace, monospace; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; user-select: all; overflow-wrap: anywhere; }
+.buttons { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 12px; flex-wrap: wrap; }

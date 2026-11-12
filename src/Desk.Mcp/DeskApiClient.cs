@@ -14,7 +14,7 @@ internal sealed record TokenPair(string? TokenType, string AccessToken, long Exp
 /// at call time, or once on a 401), never on a timer. A refused refresh means "sign in again". Every failure surfaces as an
 /// <see cref="McpException"/> whose message carries the status and title, never a token or an email.
 /// </summary>
-internal sealed class DeskApiClient(HttpClient http, TokenStore store, RequestGate gate, TimeProvider time, ILogger<DeskApiClient> log)
+internal sealed class DeskApiClient(HttpClient http, TokenStore store, RequestGate gate, TimeProvider time, ILogger<DeskApiClient> log) : IDeskReader
 {
     /// <summary>The longest total wait on 429 + Retry-After before a call reports "rate limited".</summary>
     public static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);

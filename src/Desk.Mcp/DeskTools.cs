@@ -10,7 +10,7 @@ namespace Desk.Mcp;
 /// entitlements, limits, caching and audit. Names stay on the allow side of <c>decideMcp</c> (DeskToolNameGuardTests).
 /// </summary>
 [McpServerToolType]
-internal sealed class DeskTools(DeskApiClient api)
+internal sealed class DeskTools(IDeskReader api)
 {
     [McpServerTool(Name = "get_as_of_dates", ReadOnly = true, Idempotent = true, OpenWorld = false, Destructive = false)]
     [Description("The as-of dates loaded on the desk, newest first, and the latest one. Not portfolio-owned.")]

@@ -1,13 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Desk.Api.Positions;
 using Desk.Data.Grid;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Desk.Mcp.Tests;
 
@@ -22,29 +20,7 @@ public sealed class PositionToolsTests(DeskApiFixture api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string Query = "POST " + PositionTools.QueryPath;
 
-    /// <summary>Grants exactly the portfolios it was built with.</summary>
-    private sealed class StubEntitlements(params int[] ids) : IPortfolioEntitlements
-    {
-        public IReadOnlyCollection<int> For(ClaimsPrincipal user, MetaSnapshot meta) => ids;
-    }
-
-    private sealed record Signed(McpSession Session, ConfigHome Home, WebApplicationFactory<global::Program> Host, string Email) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await Session.DisposeAsync();
-            Home.Dispose();
-        }
-    }
-
-    private async Task<Signed> SignedInAsync(IPortfolioEntitlements? entitlements = null)
-    {
-        var host = api.Host(entitlements is null ? null : s => s.AddSingleton(entitlements));
-        var home = new ConfigHome();
-        var email = await DeskApiFixture.CreateUserAsync(host, DateTimeOffset.UtcNow);
-        Assert.Equal(0, await McpSession.LoginAsync(host, home, email, TextWriter.Null));
-        return new Signed(await McpSession.StartAsync(host, home), home, host, email);
-    }
+    private Task<SignedSession> SignedInAsync(IPortfolioEntitlements? entitlements = null) => SignedSession.StartAsync(api, entitlements);
 
     /// <summary>The login body, built from parameters (the fixture's generated password, never a literal).</summary>
     private static object LoginBody(string email, string password) => new { email, password };
@@ -96,10 +72,29 @@ public sealed class PositionToolsTests(DeskApiFixture api)
     [InlineData("""{"limit":501}""", "limit must be between 1 and 500")]
     [InlineData("""{"as_of":"6 Oct 2026"}""", "as_of must be a date as yyyy-MM-dd")]
     [InlineData("""{"sort":[{"column":"market_value","direction":"down"}]}""", "Sort direction must be \"asc\" or \"desc\"")]
+    [InlineData("""
+        {"sort":[{"column":"market_value"},{"column":"price"},{"column":"spread_bp"},{"column":"deal_name"},{"column":"sector"},{"column":"vintage"}]}
+        """, "sort takes at most 5 keys; got 6")]
     public async Task Bad_arguments_are_refused_before_any_request(string args, string expected)
     {
         await using var s = await SignedInAsync();
         Assert.Contains(expected, await s.Session.ErrorAsync("query_positions", args));
+        Assert.Empty(s.Session.Requests.All);
+    }
+
+    [Fact]
+    public async Task The_sort_direction_error_cuts_and_redacts_the_column_name()
+    {
+        await using var s = await SignedInAsync();
+        var token = new string('k', 30) + new string('Q', 70);
+        var long_ = await s.Session.ErrorAsync("query_positions", $$"""{"sort":[{"column":"{{token}}","direction":"sideways"}]}""");
+        Assert.Contains("Sort direction must be \"asc\" or \"desc\" (column \"[token]", long_);
+        Assert.DoesNotContain("kkkkkkkkkk", long_);
+        Assert.DoesNotContain("QQQQQQQQQQ", long_);
+
+        var mail = await s.Session.ErrorAsync("query_positions", """{"sort":[{"column":"someone@example.com","direction":"up"}]}""");
+        Assert.Contains("(column \"[email]\")", mail);
+        Assert.DoesNotContain("someone", mail);
         Assert.Empty(s.Session.Requests.All);
     }
 
@@ -262,6 +257,18 @@ public sealed class PositionToolsTests(DeskApiFixture api)
         Assert.NotEmpty(values);
         Assert.All(values, v => Assert.True(v > 0));
         Assert.Equal(values.OrderDescending(), values);
+    }
+
+    [Fact]
+    public async Task Five_sort_keys_are_accepted_and_sent()
+    {
+        await using var s = await SignedInAsync();
+        var result = await s.Session.JsonAsync("query_positions", """
+            {"columns":["sector"],"limit":3,"sort":[{"column":"sector"},{"column":"vintage","direction":"desc"},{"column":"deal_name"},
+             {"column":"price"},{"column":"market_value","direction":"desc"}]}
+            """);
+        Assert.Equal(3, Rows(result).Count);
+        Assert.Equal(1, s.Session.Requests.All.Count(r => r == Query));
     }
 
     [Fact]

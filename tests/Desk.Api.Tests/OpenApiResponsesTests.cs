@@ -42,6 +42,7 @@ public sealed class OpenApiResponsesTests(PostgresApiFactory api)
         ["POST /api/access-requests"] = "202,400,415,429,503",
         ["GET /api/access-requests"] = "204,429,503",
         ["GET /api/admin/access-requests"] = "200,400,401,403,429,503",
+        ["GET /api/admin/access-requests/summary"] = "200,401,403,429,503",
         ["POST /api/admin/access-requests/{id}/approve"] = "200,401,403,404,409,429,503",
         ["POST /api/admin/access-requests/{id}/reject"] = "200,401,403,404,409,429,503",
         ["DELETE /api/admin/access-requests/{id}"] = "204,401,403,404,429,503",

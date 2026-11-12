@@ -169,6 +169,7 @@ From outside the harness (ADR §8 H15; [`governance.md`](governance.md)):
 - merge PRs, by any route (gh, API, MCP, web UI);
 - dispatch, rerun, cancel, enable or disable workflows (`deploy.yml` and `db-ops.yml` act on production);
 - read or change rulesets, branch protection, the default branch, environments, secrets, variables, deploy keys, collaborators, webhooks;
+- add or remove the `workflows-approved` label on a PR (Leo only; it satisfies `governance-paths (base)` in place of a `[workflows]` title, #574 and [`governance.md`](governance.md#governance-paths-base-required-once-dep-r1dep-r2-h1). Every agent posts as Leo, so the check can't tell him from an agent: this rule is the control);
 - create labels, releases or gists; anything that needs curl/wget; secret rotation; an authorized history rewrite (Tech Coordinator writes the exact commands; Leo runs them in a plain terminal, outside any harness session).
 
 ## Other command shapes the guard rejects

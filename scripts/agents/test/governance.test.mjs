@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { githubApi } from "../lib/common.mjs";
-import { BASELINE, GOVERNANCE_PATHS, evaluate, isGovernance, main, raiseOnly, summary } from "../governance.mjs";
+import { APPROVAL_LABEL, BASELINE, GOVERNANCE_PATHS, MAX_EVENT_PAGES, evaluate, isGovernance, main, raiseOnly, summary } from "../governance.mjs";
 import { BASE, HEAD, capture, eventFile, fakeGithub, scratch } from "./helpers.mjs";
 
 const BASE_JSON = { dotnet: { line: 99.9, branch: 98.9 }, web: { line: 99.8, branch: 100 } };
@@ -17,8 +17,15 @@ const baseDir = (json = JSON.stringify(BASE_JSON)) => {
 };
 const mod = (...names) => names.map((filename) => ({ filename, status: "modified" }));
 const event = (title = "feat(api): x") => ({ number: 7, headSha: HEAD, baseSha: BASE, title });
-const run = ({ files, tree = {}, title, base = baseDir(), overrides } = {}) =>
-  evaluate({ api: githubApi({ repo: "o/r", fetchImpl: fakeGithub({ files, tree, overrides }).fetchImpl }), event: event(title), baseDir: base });
+const run = ({ files, tree = {}, title, base = baseDir(), overrides, approver = "o" } = {}) =>
+  evaluate({ api: githubApi({ repo: "o/r", fetchImpl: fakeGithub({ files, tree, overrides }).fetchImpl }), event: event(title), baseDir: base, approver });
+
+// #574 label route: recorded-shape issue and issue-events responses.
+const LABEL = { id: 1, name: APPROVAL_LABEL };
+const labelEv = (event, login = "o", name = APPROVAL_LABEL) => ({ event, actor: { login }, label: { name } });
+const EVENTS = (n = 1) => `issues/7/events?per_page=100&page=${n}`;
+const labelled = (events, labels = [LABEL]) => ({ "issues/7": { number: 7, labels }, [EVENTS()]: events });
+const dependabot = (overrides) => run({ files: mod(".github/workflows/claude-review.yml"), title: "build(deps): bump x", overrides });
 const bump = (head, extra = [], opts = {}) =>
   run({ files: [...mod(BASELINE), ...extra], tree: { [BASELINE]: typeof head === "string" ? head : JSON.stringify(head) }, ...opts });
 const raised = { dotnet: { line: 100, branch: 98.9 }, web: { line: 99.8, branch: 100 } };
@@ -50,7 +57,7 @@ test("every GOVERNANCE_PATHS glob is on governance.md's path list", () => {
 });
 
 test("a governance path needs a [workflows] title; app-only PRs pass", async () => {
-  assert.deepEqual(await run({ files: mod("src/Desk.UserAdmin/UserAdminApp.cs") }), { files: 1, matched: [], exempt: false, ok: true });
+  assert.deepEqual(await run({ files: mod("src/Desk.UserAdmin/UserAdminApp.cs") }), { files: 1, matched: [], exempt: false, label: "absent", ok: true });
   const r = await run({ files: mod("src/Desk.UserAdmin/AGENTS.md") });
   assert.deepEqual([r.ok, r.matched], [false, ["src/Desk.UserAdmin/AGENTS.md"]]);
   assert.equal((await run({ files: mod("src/Desk.UserAdmin/AGENTS.md"), title: "[workflows] docs: x" })).ok, true);
@@ -58,6 +65,65 @@ test("a governance path needs a [workflows] title; app-only PRs pass", async () 
   assert.equal((await run({ files: mod("docker-compose.yml") })).ok, false);
   assert.equal((await run({ files: mod("x"), title: " [workflows]" })).ok, true, "no governance path, any title");
   assert.equal((await run({ files: mod(".github/x"), title: "[Workflows] x" })).ok, false, "the prefix is exact");
+});
+
+test("#574 label route: the owner's workflows-approved label passes a governance PR without the title", async () => {
+  const r = await dependabot(labelled([labelEv("labeled")]));
+  assert.deepEqual([r.ok, r.label, r.matched], [true, "approved", [".github/workflows/claude-review.yml"]]);
+  assert.equal((await dependabot(labelled([labelEv("labeled", "O")]))).ok, true, "logins compare case-insensitively");
+  // Re-labelled after a removal: the latest event wins.
+  assert.equal((await dependabot(labelled([labelEv("labeled", "x"), labelEv("unlabeled", "o"), labelEv("labeled")]))).ok, true);
+  // Other labels' events don't count either way.
+  assert.equal((await dependabot(labelled([labelEv("labeled"), labelEv("unlabeled", "o", "P2"), { event: "commented" }]))).ok, true);
+  // The latest relevant event is on a later page.
+  const filler = Array.from({ length: 100 }, () => labelEv("labeled", "dependabot[bot]", "dependencies"));
+  const paged = { ...labelled(filler), [EVENTS(2)]: [labelEv("labeled")] };
+  assert.equal((await dependabot(paged)).label, "approved");
+});
+
+test("#574 label route: no auto-pass, and every doubt fails closed", async () => {
+  const fails = {
+    "no label (Dependabot gets no auto-pass)": [labelled([], []), "absent"],
+    "another label only": [labelled([], [{ name: "dependencies" }]), "absent"],
+    "case variant of the label": [labelled([labelEv("labeled", "o", "Workflows-Approved")], [{ name: "Workflows-Approved" }]), "absent"],
+    "applied by dependabot[bot]": [labelled([labelEv("labeled", "dependabot[bot]")]), "unverified"],
+    "applied by github-actions[bot]": [labelled([labelEv("labeled", "github-actions[bot]")]), "unverified"],
+    "applied by another collaborator": [labelled([labelEv("labeled", "someone")]), "unverified"],
+    "owner labelled, then a bot re-labelled": [labelled([labelEv("labeled"), labelEv("unlabeled"), labelEv("labeled", "dependabot[bot]")]), "unverified"],
+    "latest event is an unlabel": [labelled([labelEv("labeled"), labelEv("unlabeled")]), "unverified"],
+    "no labeled event in the timeline": [labelled([]), "unverified"],
+    "event with no actor": [labelled([{ event: "labeled", label: { name: APPROVAL_LABEL } }]), "unverified"],
+    "labels not an array": [{ "issues/7": { labels: null } }, "unverified"],
+    "events not an array": [labelled({ message: "x" }), "unverified"],
+    "issue api error": [{ "issues/7": { status: 403 } }, "unverified"],
+    "events api error": [labelled({ status: 503 }), "unverified"],
+  };
+  for (const [name, [overrides, label]] of Object.entries(fails)) {
+    const r = await dependabot(overrides);
+    assert.deepEqual([r.ok, r.label], [false, label], name);
+  }
+  // No approver (an unexpected GITHUB_REPOSITORY) never matches.
+  for (const approver of ["", undefined]) {
+    const r = await run({ files: mod(".github/x.yml"), title: "x", overrides: labelled([labelEv("labeled", "")]), approver });
+    assert.equal(r.ok, false, `approver ${JSON.stringify(approver)}`);
+  }
+  // Too many events to read: fail closed after MAX_EVENT_PAGES full pages.
+  const full = Array.from({ length: 100 }, () => labelEv("labeled"));
+  const many = { "issues/7": { labels: [LABEL] } };
+  for (let p = 1; p <= MAX_EVENT_PAGES + 1; p++) many[EVENTS(p)] = full;
+  assert.equal((await dependabot(many)).label, "unverified");
+});
+
+test("#574 label route: only looked up when it can change the result", async () => {
+  const gh = (title, files) => {
+    const f = fakeGithub({ files, overrides: labelled([labelEv("labeled")]) });
+    return { f, go: () => evaluate({ api: githubApi({ repo: "o/r", fetchImpl: f.fetchImpl }), event: event(title), baseDir: baseDir(), approver: "o" }) };
+  };
+  for (const [title, files] of [["[workflows] x", mod(".github/a.yml")], ["feat: x", mod("src/a.cs")]]) {
+    const { f, go } = gh(title, files);
+    assert.equal((await go()).label, "absent");
+    assert.ok(!f.calls.some((c) => c.startsWith("issues/")), title);
+  }
 });
 
 test("renames out of a governance path and deletions still match", async () => {
@@ -123,6 +189,24 @@ test("summary: escaped, capped table; the title is never printed", () => {
   const many = summary({ files: 250, matched: Array.from({ length: 250 }, (_, i) => `.github/f${i}`), exempt: false, ok: true });
   assert.match(many, /\+50 more/);
   assert.match(summary({ files: 1, matched: [], exempt: true, ok: true }), /raise-only bump, exempt[\s\S]*No governance paths/);
+  // #574: the label outcomes.
+  assert.match(summary({ files: 1, matched: [".github/a"], exempt: false, label: "approved", ok: true }), /Leo applied the `workflows-approved` label/);
+  const absent = summary({ files: 1, matched: [".github/a"], exempt: false, label: "absent", ok: false });
+  assert.match(absent, /or Leo applies the `workflows-approved` label/);
+  assert.ok(!absent.includes("couldn't be traced"));
+  assert.match(summary({ files: 1, matched: [".github/a"], exempt: false, label: "unverified", ok: false }), /couldn't be traced to the repository owner: a bot or another account applied it last, or the API read failed \(fail closed\)/);
+  assert.match(summary({ files: 1, matched: [".github/a"], exempt: false, ok: true }), /The title starts with `\[workflows\]`\./);
+});
+
+test("main: the label route passes, names the outcome, and the owner comes from GITHUB_REPOSITORY", async () => {
+  const env = { GITHUB_EVENT_PATH: eventFile({ title: "build(deps): bump x" }), GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: "" };
+  const files = mod(".github/workflows/claude-review.yml");
+  const yes = capture();
+  assert.equal(await main([], env, { write: yes.write, fetchImpl: fakeGithub({ files, overrides: labelled([labelEv("labeled")]) }).fetchImpl }), 0);
+  assert.match(yes.text(), /^governance-paths: 1 changed files, 1 governance paths, workflows-approved label approved\n/);
+  const bot = capture();
+  assert.equal(await main([], env, { write: bot.write, fetchImpl: fakeGithub({ files, overrides: labelled([labelEv("labeled", "dependabot[bot]")]) }).fetchImpl }), 1);
+  assert.match(bot.text(), /workflows-approved label unverified\n[\s\S]*::error::governance paths changed: the PR title must start with \[workflows\], or Leo applies the workflows-approved label/);
 });
 
 test("main: exit codes, summary file, escaped names, and the title stays out of the output", async () => {
@@ -136,7 +220,7 @@ test("main: exit codes, summary file, escaped names, and the title stays out of 
   assert.match(fail.text(), /^::error::governance-paths: unsafe path in PR data\n::stop-commands::/);
 
   const no = capture();
-  assert.equal(await main([], env(secretTitle), { write: no.write, fetchImpl: fakeGithub({ files: mod(".github/a.yml") }).fetchImpl }), 1);
+  assert.equal(await main([], env(secretTitle), { write: no.write, fetchImpl: fakeGithub({ files: mod(".github/a.yml"), overrides: labelled([], []) }).fetchImpl }), 1);
   assert.match(no.text(), /^governance-paths: 1 changed files, 1 governance paths\n::stop-commands::(\w+)\n"\.github\/a\.yml"\n::\1::\n::error::governance paths changed/);
   assert.ok(!no.text().includes("SECRET-TITLE") && !readFileSync(sum, "utf8").includes("SECRET-TITLE"));
 

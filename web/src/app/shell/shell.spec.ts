@@ -48,6 +48,8 @@ describe('Shell', () => {
     expect(el.querySelector('[data-testid=as-of] option')?.textContent).toContain('today');
     expect(q('freshness')?.textContent).toContain('06:30 ET');
     expect([...el.querySelectorAll('nav a')].map((a) => a.textContent?.trim().split(' ')[0])).not.toContain('Usage');
+    expect(el.textContent).not.toContain('Access requests');
+    expect(el.querySelector('nav a[href="/admin/access-requests"]')).toBeNull();
     expect(q('expiry')?.textContent).toContain('2026-11-30');
     expect(q('api-state')?.textContent).toContain('Ready');
     expect(el.textContent).toContain('build abcdef1');
@@ -57,6 +59,7 @@ describe('Shell', () => {
   it('shows admin pages to admins and no expiry line without one', async () => {
     const { el, q, fixture } = await render({ ...viewer, roles: ['admin'], expiresAt: '' });
     expect(el.querySelectorAll('nav a').length).toBe(navItems.length);
+    expect(el.querySelector('nav a[href="/admin/access-requests"]')?.textContent).toContain('Access requests');
     expect(q('expiry')).toBeNull();
     TestBed.inject(AuthService).me.set(null); // signed out under the shell (session ended)
     await fixture.whenStable();
@@ -195,6 +198,8 @@ describe('Shell', () => {
     expect(navigate).toHaveBeenCalledWith(['/', 'funds']);
     key({ key: '6', code: 'Digit6', altKey: true });
     expect(navigate).toHaveBeenCalledWith(['/', 'usage']);
+    key({ key: '7', code: 'Digit7', altKey: true });
+    expect(navigate).toHaveBeenCalledWith(['/', 'admin', 'access-requests']);
     key({ key: 'E', ctrlKey: true, shiftKey: true });
     expect(actions.exportCsv).toHaveBeenCalled();
     key({ key: 'p', metaKey: true, shiftKey: true });
@@ -216,7 +221,8 @@ describe('Shell', () => {
     TestBed.inject(KeyboardService).register({});
     expect(key({ key: '/' }).defaultPrevented).toBe(false);
     expect(key({ key: '6', code: 'Digit6', altKey: true }).defaultPrevented).toBe(false); // Usage is admin-only
-    expect(key({ key: '7', code: 'Digit7', altKey: true }).defaultPrevented).toBe(false);
+    expect(key({ key: '7', code: 'Digit7', altKey: true }).defaultPrevented).toBe(false); // Access requests too
+    expect(key({ key: '8', code: 'Digit8', altKey: true }).defaultPrevented).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
     expect(key({ key: 'e', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
     expect(key({ key: 'p', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);

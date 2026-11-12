@@ -9,6 +9,7 @@ import { ScopeService } from '../core/scope.service';
 import { StatusService } from '../core/status.service';
 import { ThemeService } from '../core/theme.service';
 
+/** `path` may hold several segments (`admin/access-requests`). */
 export interface NavItem { path: string; label: string; key: number; admin?: boolean; }
 
 export const navItems: NavItem[] = [
@@ -18,6 +19,7 @@ export const navItems: NavItem[] = [
   { path: 'deals', label: 'Deals', key: 4 },
   { path: 'lab', label: 'Performance Lab', key: 5 },
   { path: 'usage', label: 'Usage', key: 6, admin: true },
+  { path: 'admin/access-requests', label: 'Access requests', key: 7, admin: true },
 ];
 
 /** The application shell (README §9.2): top bar, left nav, status bar and the global shortcuts (§9.3). */
@@ -88,12 +90,12 @@ export class Shell {
     if (e.key === '/' && !typing && actions.focusQuickFilter) {
       e.preventDefault();
       actions.focusQuickFilter();
-    } else if (e.altKey && /^Digit[1-6]$/.test(e.code)) {
+    } else if (e.altKey && /^Digit[1-7]$/.test(e.code)) {
       // e.code, not e.key: on macOS Option+2 types "™", but the physical key is still Digit2.
       const item = this.nav().find((n) => n.key === Number(e.code.slice(5)));
       if (item) {
         e.preventDefault();
-        void this.router.navigate(['/', item.path]);
+        void this.router.navigate(['/', ...item.path.split('/')]); // one command per segment, or the / is encoded
       }
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'e' && actions.exportCsv) {
       e.preventDefault();
