@@ -27,6 +27,14 @@
   </button>
 </section>
 
+@if (scope.isOlderSession() && latestOnlyCount() > 0) {
+  <p class="session-note" data-testid="older-session-note" role="note">
+    {{ scope.asOf() }} is an older session of the daily history: market value, face, price, spread, DV01, CS01, durations,
+    WAL, MTD P&amp;L and their 1-day changes are that day's; identity and terms are today's; the other
+    {{ latestOnlyCount() }} columns are kept for the two latest dates only and show n/a.
+  </p>
+}
+
 @if (loadError() ?? query.error(); as message) {
   <div class="error-tile" role="alert">{{ message }}</div>
 }

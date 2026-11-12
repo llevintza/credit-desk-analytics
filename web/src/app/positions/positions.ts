@@ -11,7 +11,7 @@ import { ThemeService } from '../core/theme.service';
 import { Preset } from '../data-access/api.types';
 import { DeskApi } from '../data-access/desk-api';
 import { Row } from '../data-access/to-rows';
-import { columnDefs, totalLabel } from './column-defs';
+import { columnDefs, latestOnly, totalLabel } from './column-defs';
 import { deskGridTheme, registerGridModules } from './grid-setup';
 import { Mark, MarkTotals, markedColumnIds } from './marks';
 import { MarksOverlay, OverlayStatus } from './marks-overlay';
@@ -62,6 +62,8 @@ export class Positions {
   protected readonly ownPreset = computed(() => this.presets().find((p) => p.name === this.preset())?.builtIn === false);
   protected readonly columns = signal<ColGroupDef[] | null>(null);
   private readonly totalRowLabel = signal(totalLabel([]));
+  /** How many catalog columns an older session of the daily window can't show (#661), for the notice above the grid. */
+  protected readonly latestOnlyCount = signal(0);
   protected readonly loadError = signal<string | null>(null);
   protected readonly exporting = signal(false);
   protected readonly saving = signal(false);
@@ -114,7 +116,8 @@ export class Positions {
     this.scope.load(); // no-op when the shell already loaded it
     forkJoin({ catalog: this.api.columns(), presets: this.api.presets(page) }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: ({ catalog, presets }) => {
-        this.columns.set(columnDefs(catalog, this.theme.negatives));
+        this.columns.set(columnDefs(catalog, this.theme.negatives, () => this.scope.isOlderSession()));
+        this.latestOnlyCount.set(catalog.filter((c) => latestOnly(c)).length);
         this.totalRowLabel.set(totalLabel(catalog));
         this.presets.set(presets);
         this.preset.set(initialPreset(presets, Positions.remembered()));
