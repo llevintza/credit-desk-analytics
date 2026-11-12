@@ -12,8 +12,9 @@ internal sealed record InsightGridInfo(string Source, string Id, string Title, s
 /// <summary>
 /// <c>list_insight_sources</c> and <c>get_insight</c> (ADR-0031 §4, #556) over <c>GET /api/insights/{source}</c>. Every
 /// grid is scoped in SQL by the API to the entitled portfolios (ADR-0021), so an empty scope is zero rows everywhere.
-/// The grids and their grains are fixed here, so <c>list_insight_sources</c> sends no request; <c>InsightCatalogDriftTests</c>
-/// keeps them equal to the API's <c>InsightCatalog</c>. Calls are one at a time (<see cref="RequestGate"/>), well inside the
+/// The grids and their grains are fixed here, so <c>list_insight_sources</c> sends no request;
+/// <c>SharedHelperTests.The_insight_grids_match_the_APIs_catalog_in_order</c> keeps them equal to the API's
+/// <c>InsightCatalog</c>. Calls are one at a time (<see cref="RequestGate"/>), well inside the
 /// API's 5-in-flight insights partition.
 /// </summary>
 [McpServerToolType]
