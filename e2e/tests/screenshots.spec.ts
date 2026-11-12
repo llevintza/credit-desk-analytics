@@ -81,6 +81,9 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByTestId('as-of').selectOption(options[10].split(' ')[0]);
     await expect(page.getByTestId('older-session-note')).toBeVisible();
     await expect(page.locator('[row-index="0"]:not(.summary-row) [col-id=oas_bp]').first()).toHaveText('n/a');
+    // #667: a Static column's header says it shows the current value, not that session's.
+    await page.locator('.ag-header-cell[col-id=deal_name]').hover();
+    await expect(page.locator('.ag-tooltip')).toContainText('Current value, not as of');
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${dir}/positions-older-session-${theme}.png` });
   });
