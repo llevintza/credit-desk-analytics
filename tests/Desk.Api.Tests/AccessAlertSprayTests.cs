@@ -47,8 +47,8 @@ public sealed class AccessAlertSprayTests(PostgresApiFactory api)
             timings.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
 
-        // 1,000 new keys a batch, 32 evaluated: the backlog fills to the bound and stays there.
-        Assert.Equal(AccessAlertEvaluator.MaxPending, evaluator.PendingKeys);
+        // 1,000 new keys a batch, 32 evaluated: the backlog fills to the bound each batch, then that batch evaluates 32.
+        Assert.Equal(AccessAlertEvaluator.MaxPending - options.KeysPerBatch, evaluator.PendingKeys);
         Assert.True(evaluator.DroppedKeys > 0);
         timings.Sort();
         var (median, worst) = (timings[timings.Count / 2], timings[^1]);
