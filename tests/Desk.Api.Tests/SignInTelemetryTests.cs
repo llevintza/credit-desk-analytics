@@ -154,9 +154,14 @@ public sealed class SignInTelemetryTests(PostgresApiFactory api)
     {
         // Its own host at the production login limit (5 a minute per address, README §7.2), so its sampling memory and
         // its limiter are fresh. The rejections carry no subject: the body is never read.
-        await using var host = api.WithSettings(("RATE_LIMIT_LOGIN_PER_IP_PER_MIN", "5"));
-        await using var db0 = api.NewContext();
-        var before = await db0.SignInEvents.CountAsync(e => e.Outcome == SignInOutcome.RateLimited, Ct);
+        // #671: every host in the collection writes to one database, and TestServer gives them all the same (null) peer
+        // address, so a count over the whole table also counts other tests' 429 samples (LimitsTests and friends), and
+        // which of those ran first depends on test order. A secret of its own gives this host an address key no other
+        // host can produce, so its rows are exactly the rows under that key.
+        var secret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        await using var host = api.WithSettings(("RATE_LIMIT_LOGIN_PER_IP_PER_MIN", "5"), (AnalyticsKeys.SecretKey, secret));
+        var addressKey = host.Services.GetRequiredService<AnalyticsKeys>().Address(Limits.ClientAddress.Key(null))!.Value;
+        Assert.NotEqual(Keys.Address(Limits.ClientAddress.Key(null)), addressKey);
 
         var client = Client(host);
         var statuses = new List<HttpStatusCode>();
@@ -165,11 +170,23 @@ public sealed class SignInTelemetryTests(PostgresApiFactory api)
         Assert.Equal(5, statuses.Count(s => s == HttpStatusCode.Unauthorized));
         Assert.Equal(3, statuses.Count(s => s == HttpStatusCode.TooManyRequests));
 
-        var limited = await EventsAsync(e => e.Outcome == SignInOutcome.RateLimited, atLeast: before + 1);
-        await Task.Delay(300, Ct); // a second sample would have been written with the first
+        // A barrier instead of a fixed wait: every event is queued before its response returns, and the host's one
+        // writer drains its queue in order, one SaveChanges per batch. So once a row queued after the 8th response is
+        // in the database, every event before it is too, including any second sample that shouldn't exist.
+        var sentinel = $"sentinel-{Guid.NewGuid():N}";
+        host.Services.GetRequiredService<Audit.AuditQueue>()
+            .Enqueue(AuditKinds.Request, sentinel, "barrier #671", 200, System.Diagnostics.Stopwatch.GetTimestamp(), api.Time);
+        await api.WaitForAuditAsync(a => a.UserName == sentinel);
+
         await using var db = api.NewContext();
-        Assert.Equal(before + 1, await db.SignInEvents.CountAsync(e => e.Outcome == SignInOutcome.RateLimited, Ct));
-        Assert.All(limited, e => { Assert.Null(e.SubjectKey); Assert.False(e.Known); Assert.Equal("Chrome/macOS", e.UaFamily); });
+        var rows = await db.SignInEvents.AsNoTracking().Where(e => e.AddressKey == addressKey).ToListAsync(Ct);
+        // The five that reached the handler, each recorded; the three refused, sampled to exactly one.
+        Assert.Equal(5, rows.Count(e => e.Outcome == SignInOutcome.UnknownAccount));
+        var limited = Assert.Single(rows, e => e.Outcome == SignInOutcome.RateLimited);
+        Assert.Equal(6, rows.Count);
+        Assert.Null(limited.SubjectKey);
+        Assert.False(limited.Known);
+        Assert.Equal("Chrome/macOS", limited.UaFamily);
     }
 
     [Fact]
