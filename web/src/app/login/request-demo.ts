@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 import { AccessRequestService } from './access-request.service';
 
 /** ADR-0029 §4: email at most 254 characters, name and purpose at most 500. */
@@ -56,6 +57,7 @@ export function retryWhen(header: string | null): string {
 export class RequestDemo {
   private readonly requests = inject(AccessRequestService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly analytics = inject(AnalyticsService);
   /** When the form rendered: the API drops a submit sooner than 3 s after it (ADR-0029 §3). */
   private readonly startedAt = new Date().toISOString();
 
@@ -117,7 +119,10 @@ export class RequestDemo {
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => this.state.set({ kind: 'sent' }),
+        next: () => {
+          this.state.set({ kind: 'sent' });
+          this.analytics.track('cda-request-demo');
+        },
         error: (e: unknown) => this.state.set({ kind: 'failed', message: this.explain(e) }),
       });
   }

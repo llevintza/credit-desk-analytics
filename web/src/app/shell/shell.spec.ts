@@ -9,6 +9,7 @@ import { ScopeService } from '../core/scope.service';
 import { sessionInterceptor } from '../core/session.interceptor';
 import { StatusService } from '../core/status.service';
 import { Shell, navItems } from './shell';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 const viewer = { email: 'v@example.com', roles: ['viewer'], expiresAt: '2026-11-30T00:00:00Z' };
 
@@ -149,7 +150,13 @@ describe('Shell', () => {
   it('signs out to the login page, with no unconfirmed sign-out notice', async () => {
     const { el, http } = await render();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const analytics = TestBed.inject(AnalyticsService);
+    const track = vi.spyOn(analytics, 'track');
+    const flush = vi.spyOn(analytics, 'flush');
     ([...el.querySelectorAll('.user button')].find((b) => b.textContent?.includes('Sign out')) as HTMLButtonElement).click();
+    // Counted and flushed before the logout call, while the session can still send the GA batch.
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-logout');
+    expect(flush).toHaveBeenCalledTimes(1);
     http.expectOne('/api/auth/logout').flush(null);
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith(['/login']);

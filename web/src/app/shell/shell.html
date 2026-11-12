@@ -57,6 +57,7 @@
 </nav>
 
 <main class="content">
+  <app-consent-banner />
   @if (apiLabel() === 'Maintenance') {
     <div class="banner" role="status" data-testid="maintenance">Down for maintenance: data is unavailable for now. Please try again later.</div>
   }
