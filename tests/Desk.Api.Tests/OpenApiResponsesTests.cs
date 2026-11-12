@@ -47,6 +47,11 @@ public sealed class OpenApiResponsesTests(PostgresApiFactory api)
         ["POST /api/admin/access-requests/{id}/approve"] = "200,401,403,404,409,429,503",
         ["POST /api/admin/access-requests/{id}/reject"] = "200,401,403,404,409,429,503",
         ["DELETE /api/admin/access-requests/{id}"] = "204,401,403,404,429,503",
+        ["GET /api/admin/access-monitor"] = "200,400,401,403,429,503",
+        ["GET /api/admin/access-monitor/summary"] = "200,401,403,429,503",
+        ["POST /api/admin/access-monitor/alerts/{id}/acknowledge"] = "204,401,403,404,429,503",
+        ["GET /api/admin/access-monitor/accounts"] = "200,401,403,409,429,503",
+        ["POST /api/admin/access-monitor/lookup"] = "200,400,401,403,409,415,429,503",
     };
 
     public static TheoryData<string> PinnedOperations => [.. Pinned.Keys];

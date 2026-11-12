@@ -1,0 +1,168 @@
+<section class="toolbar" aria-label="Access monitor controls">
+  <div class="windows" role="group" aria-label="Window">
+    @for (w of windows; track w) {
+      <button type="button" [attr.data-testid]="'window-' + w" [class.active]="w === days()" [attr.aria-pressed]="w === days()"
+              (click)="setWindow(w)">{{ w === 1 ? 'Last 24 h' : 'Last ' + w + ' days' }}</button>
+    }
+  </div>
+  <button type="button" data-testid="refresh" (click)="refresh()">Refresh</button>
+  <span class="spacer"></span>
+  <form class="lookup" (submit)="find($event, identifier)" aria-label="Look up the keys of an email">
+    <label class="sr-only" for="lookup-identifier">Email to look up</label>
+    <input #identifier id="lookup-identifier" type="email" autocomplete="off" maxlength="256" placeholder="Email to look up"
+           data-testid="lookup-input" />
+    <button type="submit" data-testid="lookup" [disabled]="lookup().kind === 'busy'" title="Audited: the server records that you looked up a key, never the email">Look up</button>
+  </form>
+  @if (reveal().kind === 'ready') {
+    <button type="button" data-testid="hide-accounts" (click)="hideAccounts()">Hide accounts</button>
+  } @else {
+    <button type="button" data-testid="show-accounts" [disabled]="reveal().kind === 'busy'" (click)="showAccounts()"
+            title="Audited: maps every key to its account">Show accounts</button>
+  }
+</section>
+
+@let l = lookup();
+@switch (l.kind) {
+  @case ('ready') {
+    <div class="panel" role="status" data-testid="lookup-result">
+      <span>Unknown-identifier key: <b>{{ l.result.identifierLabel }}</b> <code>{{ l.result.identifierKey }}</code></span>
+      @if (l.result.account; as a) {
+        <span>Account {{ a.email }}: <b>{{ a.label }}</b> <code>{{ a.key }}</code>
+          @if (a.previousKey) { · previous secret <b>{{ a.previousLabel }}</b> <code>{{ a.previousKey }}</code> }</span>
+      } @else {
+        <span class="muted">No account has this email.</span>
+      }
+      <button type="button" data-testid="clear-lookup" (click)="clearLookup(identifier)">Clear</button>
+    </div>
+  }
+  @case ('invalid') { <p class="notice bad" role="alert" data-testid="lookup-error">Type an email of at most 256 characters.</p> }
+  @case ('off') { <p class="notice bad" role="alert" data-testid="lookup-error">The analytics key is off on this server (ANALYTICS_KEY_SECRET), so there is nothing to look up.</p> }
+  @case ('error') { <p class="notice bad" role="alert" data-testid="lookup-error">Could not look that up. Try again.</p> }
+}
+
+@let rv = reveal();
+@switch (rv.kind) {
+  @case ('off') { <p class="notice bad" role="alert" data-testid="accounts-error">The analytics key is off on this server (ANALYTICS_KEY_SECRET), so there are no keys to map.</p> }
+  @case ('error') { <p class="notice bad" role="alert" data-testid="accounts-error">Could not load the accounts. Try again.</p> }
+  @case ('ready') {
+    @if (rv.map.collisions.length) {
+      <p class="notice bad" role="alert" data-testid="collisions">Two accounts share a key: {{ rv.map.collisions.join(', ') }}. Labels and counts for it mix both.</p>
+    }
+  }
+}
+@if (ackFailed()) { <p class="notice bad" role="alert" data-testid="ack-error">Could not acknowledge the alert. Try again.</p> }
+
+@switch (state().kind) {
+  @case ('loading') { <div class="skeleton" aria-busy="true" aria-label="Loading the access monitor"></div> }
+  @case ('forbidden') { <p class="error-tile" role="alert" data-testid="forbidden">Only an admin can see the access monitor.</p> }
+  @case ('error') { <div class="error-tile" role="alert" data-testid="error">Could not load the access monitor. <button type="button" data-testid="retry" (click)="refresh()">Retry</button></div> }
+}
+
+@if (report(); as r) {
+  <div class="body" data-testid="monitor">
+    @if (!r.enabled) {
+      <p class="notice bad" role="status" data-testid="disabled">Sign-in telemetry is off on this server (ANALYTICS_KEY_SECRET is not set): nothing new is recorded.</p>
+    }
+    <p class="caption" data-testid="caption">Since {{ whenText(r.from) }} · keys are pseudonymous: a label is for reading, the full key next to it is the identity.</p>
+
+    <section class="kpis" aria-label="Totals">
+      <div class="kpi"><span class="label">Open alerts</span><span class="value" [class.neg]="r.openAlerts > 0" data-testid="kpi-open">{{ r.openAlerts }}</span></div>
+      <div class="kpi"><span class="label">Keys</span><span class="value" data-testid="kpi-keys">{{ totals().keys }}</span></div>
+      <div class="kpi"><span class="label">Sign-ins</span><span class="value" data-testid="kpi-signins">{{ totals().signIns }}</span></div>
+      <div class="kpi"><span class="label">Failures</span><span class="value" data-testid="kpi-failures">{{ totals().failures }}</span></div>
+    </section>
+
+    <div class="tiles">
+      <article class="tile wide">
+        <header>
+          <h3>Alerts</h3>
+          <label class="check"><input type="checkbox" data-testid="open-only" [checked]="openOnly()" (change)="toggleOpenOnly()" /> Open only</label>
+        </header>
+        @if (alerts().length === 0) {
+          <p class="empty" data-testid="alerts-empty">{{ openOnly() ? 'No open alerts.' : 'No alerts.' }}</p>
+        } @else {
+          <div class="scroll">
+            <table data-testid="alerts">
+              <thead><tr><th scope="col">Alert</th><th scope="col">Key</th><th scope="col">What</th><th scope="col">First</th><th scope="col">Last</th>
+                <th scope="col" class="num">Hits</th><th scope="col"><span class="sr-only">Acknowledge</span></th></tr></thead>
+              <tbody>
+                @for (a of alerts(); track a.id) {
+                  <tr [attr.data-testid]="'alert-' + a.id" [class.acked]="a.acknowledgedAt !== null">
+                    <th scope="row">{{ kindLabels[a.kind] ?? a.kind }}</th>
+                    <td><b>{{ a.label }}</b> <code>{{ a.key }}</code>
+                      @if (a.scope === 'subject' && accountOf().get(a.key); as email) { <span class="account">{{ email }}</span> }</td>
+                    <td>{{ detailText(a) }}</td>
+                    <td>{{ whenText(a.at) }}</td>
+                    <td>{{ whenText(a.lastAt) }}</td>
+                    <td class="num">{{ a.hits }}</td>
+                    <td class="actions">
+                      @if (a.acknowledgedAt === null) {
+                        <button type="button" [attr.data-testid]="'ack-' + a.id" [disabled]="acking() !== null"
+                                [attr.aria-label]="'Acknowledge ' + (kindLabels[a.kind] ?? a.kind) + ' for ' + a.label" (click)="acknowledge(a)">Acknowledge</button>
+                      } @else {
+                        <span class="muted">Seen {{ whenText(a.acknowledgedAt) }}</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </article>
+
+      <article class="tile wide">
+        <header><h3>Per key</h3></header>
+        @if (r.keys.length === 0) {
+          <p class="empty" data-testid="keys-empty">No sign-in attempts in this window.</p>
+        } @else {
+          <div class="scroll">
+            <table data-testid="keys">
+              <thead><tr><th scope="col">Key</th><th scope="col">Account</th><th scope="col" class="num">Sign-ins</th><th scope="col" class="num">Failures</th>
+                <th scope="col" class="num">Addresses</th><th scope="col">Countries</th><th scope="col">Last seen</th></tr></thead>
+              <tbody>
+                @for (k of r.keys; track k.key) {
+                  <tr>
+                    <th scope="row"><b>{{ k.label }}</b> <code>{{ k.key }}</code></th>
+                    <td>{{ accountOf().get(k.key) ?? (k.known ? (rv.kind === 'ready' ? 'not in the map' : 'an account') : 'unknown identifier') }}</td>
+                    <td class="num">{{ k.signIns }}</td>
+                    <td class="num" [class.neg]="k.failures > 0">{{ k.failures }}</td>
+                    <td class="num">{{ k.addresses }}</td>
+                    <td>{{ k.countries.length ? k.countries.join(', ') : '—' }}</td>
+                    <td>{{ whenText(k.lastSeen) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </article>
+
+      <article class="tile wide">
+        <header><h3>Newest attempts</h3></header>
+        @if (r.events.length === 0) {
+          <p class="empty" data-testid="events-empty">No sign-in attempts in this window.</p>
+        } @else {
+          <div class="scroll">
+            <table data-testid="events">
+              <thead><tr><th scope="col">Time</th><th scope="col">Key</th><th scope="col">Address</th><th scope="col">Outcome</th><th scope="col">Country</th><th scope="col">Browser</th></tr></thead>
+              <tbody>
+                @for (e of r.events; track e.id) {
+                  <tr>
+                    <td>{{ whenText(e.at) }}</td>
+                    <td>@if (e.key) { <b>{{ e.label }}</b> <code>{{ e.key }}</code> } @else { <span class="muted">—</span> }</td>
+                    <td><code>{{ e.addressLabel }}</code></td>
+                    <td [class.neg]="e.outcome !== 'success'">{{ outcomeLabels[e.outcome] ?? e.outcome }}</td>
+                    <td>{{ e.country ?? '—' }}</td>
+                    <td>{{ e.uaFamily ?? '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </article>
+    </div>
+    <p class="attribution" data-testid="dbip"><a [href]="dbIpUrl" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a> (CC BY 4.0)</p>
+  </div>
+}

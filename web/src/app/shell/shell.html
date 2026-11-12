@@ -51,7 +51,11 @@
 <nav class="nav" aria-label="Pages">
   @for (n of nav(); track n.path) {
     <a [routerLink]="'/' + n.path" routerLinkActive="active" [attr.aria-keyshortcuts]="'Alt+' + n.key">
-      {{ n.label }} <kbd>Alt+{{ n.key }}</kbd>
+      {{ n.label }}
+      @if (n.path === 'admin/access-monitor' && openAlerts(); as open) {
+        <span class="badge" data-testid="alert-badge" [attr.aria-label]="open + ' open access alerts'">{{ open }}</span>
+      }
+      <kbd>Alt+{{ n.key }}</kbd>
     </a>
   }
 </nav>

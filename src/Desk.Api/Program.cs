@@ -55,6 +55,9 @@ builder.Services.AddSingleton<AnalyticsOptions>();
 builder.Services.AddSingleton<CountryLookup>();
 builder.Services.AddSingleton<SignInTelemetry>();
 builder.Services.AddRetentionSlot<SignInEventRetention>();
+// ADR-0034 §6 (#649): the breach heuristics, run by the audit writer on write; alerts share the slot above.
+builder.Services.AddSingleton<AccessAlertOptions>();
+builder.Services.AddSingleton<AccessAlertEvaluator>();
 builder.Services.AddSingleton<GaForwarder>();
 // The handler's own logging would write the request URI, and the URI carries the GA API secret.
 builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers();
@@ -99,6 +102,7 @@ var app = builder.Build();
 // an unset one logs its warning once, here. The other analytics settings warn here too.
 app.Services.GetRequiredService<AnalyticsKeys>();
 app.Services.GetRequiredService<AnalyticsOptions>();
+app.Services.GetRequiredService<AccessAlertOptions>();
 
 // Order matters: CORS answers preflights before anything else can refuse them; maintenance answers before anything
 // that can reach the database; rate limiting partitions by the authenticated user; the audit middleware sees only
@@ -146,6 +150,7 @@ api.MapInsightsEndpoints();
 api.MapDealEndpoints();
 api.MapMarksEndpoints();
 api.MapAdminEndpoints();
+api.MapAccessMonitorEndpoints();
 api.MapAccessRequestEndpoints(app.Services.GetRequiredService<AccessRequestOptions>());
 api.MapAccessRequestAdminEndpoints(app.Services.GetRequiredService<AccessRequestOptions>());
 api.MapFallback(() => Results.NotFound()).ExcludeFromDescription();
