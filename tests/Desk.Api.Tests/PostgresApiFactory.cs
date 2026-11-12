@@ -267,9 +267,30 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
         {
             var match = _pending.Find(t => t.Due == due);
             if (match is not null) { Claim(match); return Task.CompletedTask; }
-            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _waiters.Add((due, tcs));
-            return tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); // same bound as a stream read: a missing timer fails, not hangs
+            var waiter = (due, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            _waiters.Add(waiter);
+            return AwaitArmedAsync(waiter, ct);
+        }
+    }
+
+    private async Task AwaitArmedAsync((DateTimeOffset Due, TaskCompletionSource Armed) waiter, CancellationToken ct)
+    {
+        try
+        {
+            await waiter.Armed.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); // same bound as a stream read: a missing timer fails, not hangs
+        }
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException)
+        {
+            lock (_gate)
+            {
+                // Ended without a release: drop the wait, so a later timer at that instant stays pending instead of
+                // going to a wait nobody is on (R655-1). If a release won the race, the wait got its timer after all.
+                if (!waiter.Armed.Task.IsCompleted)
+                {
+                    _waiters.Remove(waiter);
+                    throw;
+                }
+            }
         }
     }
 

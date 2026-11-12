@@ -79,6 +79,22 @@ public sealed class ArmedClockTests
     }
 
     [Fact]
+    public async Task A_cancelled_wait_does_not_claim_a_later_timer()
+    {
+        var clock = new ArmedClock(Start);
+        using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+        {
+            var dead = clock.TimerDueAsync(Due, cancelled.Token);
+            await cancelled.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dead);
+        }
+
+        // R655-1: the timer goes to _pending, so the next wait for that instant gets it, not the abandoned one.
+        using var timer = clock.CreateTimer(Noop, null, OneSecond, Timeout.InfiniteTimeSpan);
+        Assert.True(await ReleasedAsync(clock.TimerDueAsync(Due, Ct)));
+    }
+
+    [Fact]
     public async Task An_idle_timer_is_not_armed_until_changed()
     {
         var clock = new ArmedClock(Start);
