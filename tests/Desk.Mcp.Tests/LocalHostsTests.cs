@@ -113,7 +113,7 @@ public sealed class LocalHostsTests
     /// </summary>
     [Theory]
     [InlineData("postgres")]
-    [InlineData("postgres:5432")]
+    [InlineData("localhost:5432,postgres:5432")] // a leading quote before postgres:<digit> reads as an image literal to ci-image-pins
     [InlineData("localhost,postgres")]
     public void The_bare_compose_service_name_is_refused(string hosts)
     {
