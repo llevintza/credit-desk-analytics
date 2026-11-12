@@ -130,12 +130,14 @@ test('consent flow: nothing goes to GA before Allow, batches after it, and the c
   await expect(page.getByTestId('api-state')).toHaveText('API Ready');
   await expect(banner).toHaveCount(0);
 
-  // Withdrawn from the privacy page: the client id goes and nothing more is sent.
+  // Withdrawn from the privacy page: the client id and the GA session go (#665), and nothing more is sent.
   await page.goto('/privacy');
+  expect(await page.evaluate(() => sessionStorage.getItem('desk.ga-session'))).not.toBeNull();
   await expect(page.getByTestId('privacy-consent')).toHaveText('Allowed');
   await page.getByTestId('privacy-decline').click();
   await expect(page.getByTestId('privacy-consent')).toHaveText('Declined');
   expect(await page.evaluate(() => localStorage.getItem('desk.ga-client'))).toBeNull();
+  expect(await page.evaluate(() => [localStorage, sessionStorage].flatMap((s) => Object.keys(s)).filter((k) => k.startsWith('desk.ga-')))).toEqual([]);
   const before = traffic.ga.length;
   await page.getByTestId('privacy-back').click();
   await expect(page).toHaveURL(/\/positions$/);
