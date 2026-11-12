@@ -166,6 +166,46 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    - OpenAPI exclusion or metadata per ADR-0019;
    - a free-tier review (held connections on 512 MiB; no polling clients).
 
+## Amendment 2026-11-12 (#558): how local-DB mode reuses the API
+
+Building §3 showed that the read path is more than `Desk.Data`: the scoping (`IPortfolioEntitlements`, the
+`/api/positions/query` request resolution, the fund all-or-nothing gate, the deal and insight scope) and the response
+JSON live in `Desk.Api`'s endpoint handlers, and every read needs `MetaCache`, which takes `MetaRepository`. Naming
+`MetaRepository` in `src/Desk.Mcp` would grow the `EntitlementArchitectureTests` allowlist, which §3 rules out.
+
+| Option | Drift from API mode | Allowlist | New dependency |
+|---|---|---|---|
+| (i) Re-implement the 10 routes in `Desk.Mcp` against the repositories | About 400 lines of endpoint logic copied; only the equality test catches drift | Grows (a `Desk.Mcp` file reads `MetaRepository`) | None |
+| (ii) **Run the API's own read handlers in-process** | None by construction: same handlers, same JSON; the equality test pins it | Unchanged | `Microsoft.AspNetCore.TestHost` (in-memory server), a `Desk.Mcp` → `Desk.Api` reference |
+
+**Decision: (ii)** (coordinator approval, 2026-11-12).
+
+- `src/Desk.Api/Program.cs` declares `DeskReadServices.AddDeskReadServices`: the read-side registrations (repositories,
+  `MetaCache`, the response caches, the JSON context), moved out of the top-level statements with no behaviour change.
+  The API and the MCP server both call it, so their lists can't drift. It sits in `Program.cs`, already allowlisted for
+  DI registration, so the allowlist does not grow.
+- `serve --db --as <email>` builds a `WebApplication` on the **in-memory test server**: no socket, no port. It maps only
+  the meta, positions, funds, insights and deals groups and registers **no hosted service** (no audit writer, purge timer
+  or budget check; a test asserts the web host's own is the only one). A middleware passes only GETs and
+  `POST /api/positions/query` (405 otherwise) and sets every request's user to the `--as` account.
+- The account's role and grants are read **once** at start through the API's `DeskClaimsFactory` (roles and
+  `app.portfolio_grant`). An unknown, disabled, expired or locked-out account is exit 1. `FixedEntitlements` wraps the
+  `ENTITLEMENTS_MODE` provider (`EntitlementsMode.Create`, as the API reads it) and always asks it about that account,
+  never the request's user: synchronous, no I/O after start.
+- The tools read through a small `IDeskReader` interface: `DeskApiClient` in API mode, the in-process host in local-DB
+  mode. Tool code, the 100/500-row and 64 KB caps, and the error texts are the same in both.
+- The host check (`LocalHosts`) runs first, with no DNS lookup and no connection. It covers every source (`Core`,
+  `Market`, `Surveillance`, `Pricing`, `Reference`, `App`, each falling back to `DATABASE_URL`) and every host of a
+  multi-host list. A missing host is refused too, because Npgsql would then fall back to `PGHOST`. Allowed hosts:
+  `localhost`, `127.0.0.1`, the IPv6 loopback (`::1`, `[::1]`, any spelling, no scope id) and the compose service
+  `postgres`. `localhost.evil.com`, other 127/8 addresses, `::ffff:127.0.0.1`, Unix socket paths and every Neon
+  hostname are refused with exit 2, naming the host only.
+- The server reads only the named settings from its environment (the connection strings, `DATABASE_URL`,
+  `DB_MAX_POOL_SIZE`, `ENTITLEMENTS_MODE`, `POSITIONS_CACHE_MB`), never a `.env` file.
+
+Consequence: `desk-mcp` now carries the ASP.NET Core shared framework and `Desk.Api.dll`. That is acceptable for a
+locally packed tool, and the API mode path doesn't use them.
+
 ## Consequences
 
 - **Easier:**
