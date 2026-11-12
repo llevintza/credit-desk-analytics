@@ -85,18 +85,18 @@ public static class InsightsEndpoints
         var entitled = entitlements.For(http.User, meta);
         int[] portfolios = [.. (requested.Length > 0 ? requested.Where(entitled.Contains) : entitled).Distinct().Order()];
 
-        var key = $"{source}:{grid ?? "*"}:{date:yyyy-MM-dd}:{meta.DataVersion}:{string.Join(',', portfolios)}";
+        var key = $"{source}:{grid ?? "*"}:{date:yyyy-MM-dd}{meta.CacheTag(date)}:{meta.DataVersion}:{string.Join(',', portfolios)}";
         var etag = $"W/\"ins:{PositionsEndpoints.Hash(key)}\"";
         if (CachedResponse.TryHit(http, cache, etag, "application/json", started) is { } hit)
             return hit;
 
         var dbStarted = Stopwatch.GetTimestamp();
-        var grids = await insights.ReadAsync(specs, date, portfolios, ct);
+        var grids = await insights.ReadAsync(specs, date, portfolios, ct, meta.HistoryFor(date));
         var dbMs = Stopwatch.GetElapsedTime(dbStarted).TotalMilliseconds;
 
         var serStarted = Stopwatch.GetTimestamp();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new InsightsResult(source, date, grids), DeskJsonContext.Default.InsightsResult);
-        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.BatchEndsAt, dbMs,
+        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.ExpiresFor(date), dbMs,
             Stopwatch.GetElapsedTime(serStarted).TotalMilliseconds, started, grids.Sum(g => g.Rows.Length));
     }
 
