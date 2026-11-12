@@ -52,11 +52,18 @@ export function cspRows(target, text, { frameAncestors, connect = [] }) {
   return rows;
 }
 
+/**
+ * The hosts the API-served copy may connect to besides its own origin: Umami's collection API, for the SPA's own
+ * sender (ADR-0034 §3, #647). The Pages copy's meta CSP gains the same host in its own [workflows] story (#657),
+ * which updates pagesRows with it.
+ */
+export const APP_CONNECT = ['https://gateway.umami.is'];
+
 /** Rows for one API response; headers is a Headers-like get(name). */
 export function apiRows(target, headers, { https }) {
   const get = (n) => headers.get(n) ?? undefined;
   const rows = [
-    ...cspRows(target, get('content-security-policy'), { frameAncestors: true }),
+    ...cspRows(target, get('content-security-policy'), { frameAncestors: true, connect: APP_CONNECT }),
     row(target, 'X-Content-Type-Options nosniff', get('x-content-type-options'), get('x-content-type-options') === 'nosniff'),
     row(target, 'X-Frame-Options DENY', get('x-frame-options'), get('x-frame-options') === 'DENY'),
     row(target, 'Referrer-Policy same-origin', get('referrer-policy'), get('referrer-policy') === 'same-origin'),
