@@ -315,5 +315,5 @@ DB-IP publishes on the 1st. The bump is a small governed `[workflows]` PR (one l
 ### Consequences
 
 - Countries are up to about two months old in the worst case (a missed bump), and missing until the bump lands if one is missed for longer. That is the fail-soft trade: a stale pin never blocks a deploy.
-- BuildKit caches the `RUN` step by its text and the pin file, so a build that came out without the file because of a network blip stays without it until the pin changes or Render builds without cache. The pin changes every month anyway.
+- BuildKit caches the `RUN` step by its text and the pin file, so a build that came out without the file because of a network blip stays without it until the pin changes or Render builds without cache. The pin changes every month anyway. Recovery without a bump: Render's "Clear build cache & deploy", run by Leo or Tech Coordinator (README §13.2). Failing the build on everything but a 404 would avoid the cached miss, but it would make a DB-IP outage block deploys, so it was not chosen (R679-2).
 - `deploy/geoip/download.test.mjs` covers the download script with a stubbed fetch (96.5% lines, 85% branches) and runs in the `gate-tests` job at ≥80% line and branch (R679-1).
