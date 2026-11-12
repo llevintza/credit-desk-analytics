@@ -107,6 +107,7 @@ The honeypot and fill-time refusals answer 202 on purpose: a bot learns nothing.
   - pending or rejected requests: deleted 30 days after they were created or decided;
   - approved requests: deleted 30 days after their account expires;
   - demo accounts: deleted 30 days after they expire, with their sessions, grants and presets.
+    - **The session sweep is wider than demo accounts, on purpose (#639).** Sessions carry no user id (ADR-0024), so the purge can't pick out a demo account's sessions. It deletes every session past its 24 h limit, whoever it belonged to; that set includes all of an expired demo account's sessions, because sign-in is refused after expiry. An expired session can't be refreshed, so nothing is lost. Whoever later owns session retention should know these rows are already swept, at most once a day, when a demo account is purged.
   - Their `app.audit` rows follow the existing 90-day audit retention (ADR-0022).
 - **Mechanism (#542):** the ADR-0022 pattern. The purge runs after an access-request insert or an admin action, at most once per 24 h per process, in batches that each commit, plus the idle timer that touches the database only when a purge is due. Never at start-up.
 - **Deletion on request:** Leo deletes the request with `DELETE /api/admin/access-requests/{id}` and, for an approved one, the account with `Desk.UserAdmin`.
