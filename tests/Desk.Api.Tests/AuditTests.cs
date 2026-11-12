@@ -1,8 +1,11 @@
+using Desk.Api.Analytics;
 using Desk.Api.Audit;
+using Desk.Api.Retention;
 using Desk.Data.App;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -14,6 +17,14 @@ public sealed class AuditTests
     private static IConfiguration Flush(int? seconds) => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?> { [AuditWriter.FlushConfigKey] = seconds?.ToString() })
         .Build();
+
+    /// <summary>The writer's sign-in retention; these tests write no sign-in events, so it never purges here.</summary>
+    internal static SignInEventRetention SignIns() =>
+        new(AnalyticsUnitTests.Config(), new FakeTimeProvider(PostgresApiFactory.Start), NullLogger<SignInEventRetention>.Instance);
+
+    /// <summary>The writer's alert evaluator; with no sign-in events and nothing pending it never runs.</summary>
+    internal static AccessAlertEvaluator Alerts() =>
+        new(AccessAlertEvaluatorTests.Options(), SignIns(), NullLogger<AccessAlertEvaluator>.Instance);
 
     internal static AuditRetention Retention(string? days = null, TimeProvider? time = null) => new(
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AuditRetention.DaysConfigKey] = days }).Build(),
@@ -83,7 +94,7 @@ public sealed class AuditTests
     {
         await using var sp = DeadDatabase();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
-        var writer = new AuditWriter(new AuditQueue(), sp, Flush(0), Retention(time: time), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(new AuditQueue(), sp, Flush(0), Retention(time: time), NullLogger<AuditWriter>.Instance, SignIns(), Alerts());
         await using var db = await sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
 
         await writer.PurgeAsync(db, TestContext.Current.CancellationToken); // connection refused: logged
@@ -101,7 +112,7 @@ public sealed class AuditTests
     public void Flush_interval_defaults_to_30_seconds(string? value, int expected)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AuditWriter.FlushConfigKey] = value }).Build();
-        var writer = new AuditWriter(new AuditQueue(), new ServiceCollection().BuildServiceProvider(), config, Retention(), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(new AuditQueue(), new ServiceCollection().BuildServiceProvider(), config, Retention(), NullLogger<AuditWriter>.Instance, SignIns(), Alerts());
         Assert.Equal(TimeSpan.FromSeconds(expected), writer.FlushInterval);
     }
 
@@ -113,7 +124,7 @@ public sealed class AuditTests
         await using var sp = services.BuildServiceProvider();
         var queue = new AuditQueue();
         for (var i = 0; i < AuditWriter.MaxBatch; i++) queue.Enqueue(Entry());
-        var writer = new AuditWriter(queue, sp, Flush(3600), Retention(), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(queue, sp, Flush(3600), Retention(), NullLogger<AuditWriter>.Instance, SignIns(), Alerts());
 
         await writer.StartAsync(TestContext.Current.CancellationToken);
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -139,7 +150,8 @@ public sealed class AuditTests
         var queue = new AuditQueue();
         queue.Enqueue(AuditKinds.LoginFailure, new string('u', 300), new string('e', 300), 401,
             System.Diagnostics.Stopwatch.GetTimestamp(), TimeProvider.System, rows: 3, cache: "HIT");
-        Assert.True(queue.Reader.TryRead(out var e));
+        Assert.True(queue.Reader.TryRead(out var item));
+        var e = item.Audit;
         Assert.Equal(256, e!.UserName!.Length);
         Assert.Equal(256, e.Endpoint.Length);
         Assert.Equal(3, e.Rows);
@@ -153,7 +165,7 @@ public sealed class AuditTests
         var services = new ServiceCollection();
         services.AddPooledDbContextFactory<AppDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none;Timeout=1"));
         await using var sp = services.BuildServiceProvider();
-        var writer = new AuditWriter(new AuditQueue(), sp, Flush(0), Retention(), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(new AuditQueue(), sp, Flush(0), Retention(), NullLogger<AuditWriter>.Instance, SignIns(), Alerts());
 
         var batch = new List<AuditEntry> { Entry(), Entry() };
         await writer.WriteAsync(batch, TestContext.Current.CancellationToken);
@@ -166,7 +178,7 @@ public sealed class AuditTests
         var services = new ServiceCollection();
         services.AddPooledDbContextFactory<AppDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none"));
         await using var sp = services.BuildServiceProvider();
-        var writer = new AuditWriter(new AuditQueue(), sp, Flush(0), Retention(), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(new AuditQueue(), sp, Flush(0), Retention(), NullLogger<AuditWriter>.Instance, SignIns(), Alerts());
 
         var batch = new List<AuditEntry> { Entry() };
         await writer.WriteAsync(batch, new CancellationToken(canceled: true));
@@ -181,12 +193,47 @@ public sealed class AuditTests
         services.AddPooledDbContextFactory<AppDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none;Timeout=1"));
         await using var sp = services.BuildServiceProvider();
         var queue = new AuditQueue();
-        var writer = new AuditWriter(queue, sp, Flush(0), Retention(), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(queue, sp, Flush(0), Retention(), NullLogger<AuditWriter>.Instance, SignIns(), Alerts());
 
         await writer.StartAsync(TestContext.Current.CancellationToken);
         queue.Enqueue(Entry());
         while (queue.Reader.Count > 0) await Task.Delay(10, TestContext.Current.CancellationToken);
         await writer.StopAsync(TestContext.Current.CancellationToken);
         Assert.True(writer.ExecuteTask!.IsCompletedSuccessfully);
+    }
+    [Theory]
+    [InlineData(false, true, nameof(SignInEventRetention))]
+    [InlineData(true, false, nameof(AccessAlertEvaluator))]
+    public void A_host_without_the_sign_in_retention_or_the_alert_evaluator_fails_to_start(bool signIns, bool alerts, string missing)
+    {
+        // R668-4 (#669): both used to be optional, so a host that forgot either built fine and never purged sign-in
+        // events or never ran the breach heuristics. Now resolving the writer fails, and the host fails at start-up.
+        using var sp = WriterHost(signIns, alerts).BuildServiceProvider();
+        var ex = Assert.Throws<InvalidOperationException>(() => sp.GetServices<Microsoft.Extensions.Hosting.IHostedService>().ToList());
+        Assert.Contains(missing, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_host_with_both_registrations_resolves_the_writer()
+    {
+        using var sp = WriterHost(signIns: true, alerts: true).BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
+        Assert.IsType<AuditWriter>(Assert.Single(sp.GetServices<Microsoft.Extensions.Hosting.IHostedService>()));
+    }
+
+    /// <summary>The writer's registrations as Program.cs makes them, with either dependency left out.</summary>
+    private static ServiceCollection WriterHost(bool signIns, bool alerts)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(Flush(0));
+        services.AddSingleton<TimeProvider>(new FakeTimeProvider(PostgresApiFactory.Start));
+        services.AddSingleton<AuditQueue>();
+        services.AddSingleton<AuditRetention>();
+        services.AddSingleton<AccessAlertOptions>();
+        if (signIns) services.AddRetentionSlot<SignInEventRetention>();
+        if (alerts) services.AddSingleton(sp => new AccessAlertEvaluator(sp.GetRequiredService<AccessAlertOptions>(),
+            sp.GetService<SignInEventRetention>() ?? SignIns(), sp.GetRequiredService<ILogger<AccessAlertEvaluator>>()));
+        services.AddHostedService<AuditWriter>();
+        return services;
     }
 }

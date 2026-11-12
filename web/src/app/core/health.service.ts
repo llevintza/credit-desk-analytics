@@ -1,6 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, map, of, retry, timer } from 'rxjs';
 import { DeskApi } from '../data-access/desk-api';
+import { AnalyticsConfig, analyticsConfig } from './analytics/analytics.model';
 
 export type ApiState =
   | { kind: 'waking'; attempt: number }
@@ -16,6 +17,8 @@ export class HealthService {
   private readonly api = inject(DeskApi);
   static readonly retryEveryMs = 2000;
   static readonly maxAttempts = 45;
+  /** ADR-0034's runtime analytics config from the last ready answer; undefined until /health has answered. */
+  readonly analytics = signal<AnalyticsConfig | undefined>(undefined);
 
   state(): Observable<ApiState> {
     return new Observable<ApiState>((subscriber) => {
@@ -29,7 +32,10 @@ export class HealthService {
             return timer(HealthService.retryEveryMs);
           },
         }),
-        map((h): ApiState => ({ kind: 'ready', version: h.version, maintenance: h.maintenance === true })),
+        map((h): ApiState => {
+          this.analytics.set(analyticsConfig(h.analytics));
+          return { kind: 'ready', version: h.version, maintenance: h.maintenance === true };
+        }),
         catchError(() => of<ApiState>({ kind: 'unreachable' })),
         // eslint-disable-next-line desk/no-unmanaged-subscribe -- inner subscribe of a `new Observable` factory: the teardown below unsubscribes when the consumer does (ADR-0010).
       ).subscribe(subscriber);

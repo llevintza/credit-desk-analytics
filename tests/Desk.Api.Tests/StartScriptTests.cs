@@ -59,6 +59,55 @@ public sealed class StartScriptTests
         Assert.DoesNotContain("should-not-win", result.Stdout, StringComparison.Ordinal);
     }
 
+    // #658: the image carries geoip/dbip-country-lite.mmdb next to start.sh only when built with GEOIP_COUNTRY_DB=dbip.
+    static string GeoIpDir => Path.Combine(AppContext.BaseDirectory, "geoip");
+    static string GeoIpFile => Path.Combine(GeoIpDir, "dbip-country-lite.mmdb");
+
+    [Fact]
+    public async Task Without_the_GeoIP_file_GEOIP_COUNTRY_DB_PATH_stays_unset()
+    {
+        Assert.False(File.Exists(GeoIpFile));
+        var result = await RunWithFakeDotnetAsync(new Dictionary<string, string?>
+        {
+            ["DATABASE_URL"] = "Host=localhost;Database=creditdesk;Username=desk",
+            ["GEOIP_COUNTRY_DB_PATH"] = null,
+        });
+        Assert.Equal(0, result.Code);
+        Assert.Contains("GEOIP=" + Environment.NewLine, result.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_baked_GeoIP_file_sets_GEOIP_COUNTRY_DB_PATH_unless_it_is_already_set()
+    {
+        Directory.CreateDirectory(GeoIpDir);
+        await File.WriteAllBytesAsync(GeoIpFile, [0], TestContext.Current.CancellationToken);
+        try
+        {
+            var baked = await RunWithFakeDotnetAsync(new Dictionary<string, string?>
+            {
+                ["DATABASE_URL"] = "Host=localhost;Database=creditdesk;Username=desk",
+                ["GEOIP_COUNTRY_DB_PATH"] = null,
+            });
+            Assert.Equal(0, baked.Code);
+            var line = baked.Stdout.Split(Environment.NewLine).Single(l => l.StartsWith("GEOIP=", StringComparison.Ordinal));
+            var path = line["GEOIP=".Length..];
+            Assert.True(Path.IsPathRooted(path), path);
+            Assert.Equal(Path.GetFullPath(GeoIpFile), Path.GetFullPath(path));
+
+            var explicitPath = await RunWithFakeDotnetAsync(new Dictionary<string, string?>
+            {
+                ["DATABASE_URL"] = "Host=localhost;Database=creditdesk;Username=desk",
+                ["GEOIP_COUNTRY_DB_PATH"] = "/elsewhere/country.mmdb",
+            });
+            Assert.Equal(0, explicitPath.Code);
+            Assert.Contains("GEOIP=/elsewhere/country.mmdb", explicitPath.Stdout, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(GeoIpDir, recursive: true);
+        }
+    }
+
     static async Task<(int Code, string Stdout, string Stderr)> RunWithFakeDotnetAsync(
         Dictionary<string, string?> extraEnv)
     {
@@ -71,6 +120,7 @@ public sealed class StartScriptTests
                 #!/bin/sh
                 echo "APP_VERSION=$APP_VERSION"
                 echo "PORTS=$ASPNETCORE_HTTP_PORTS"
+                echo "GEOIP=$GEOIP_COUNTRY_DB_PATH"
                 """);
             var chmod = Process.Start(new ProcessStartInfo("chmod", $"+x {dotnet}") { RedirectStandardOutput = true, RedirectStandardError = true });
             Assert.NotNull(chmod);

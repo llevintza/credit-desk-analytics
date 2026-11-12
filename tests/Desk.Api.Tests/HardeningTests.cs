@@ -28,6 +28,9 @@ public sealed class HardeningTests(PostgresApiFactory api)
         Assert.Equal(SecurityHeaders.AppCsp, res.Headers.GetValues("Content-Security-Policy").Single());
         Assert.DoesNotContain("unsafe-eval", SecurityHeaders.AppCsp);
         Assert.Contains("script-src 'self';", SecurityHeaders.AppCsp);
+        // ADR-0034 §3: exactly one host besides the origin, Umami's collection API; no Google host anywhere.
+        Assert.Contains("connect-src 'self' https://gateway.umami.is;", SecurityHeaders.AppCsp);
+        Assert.DoesNotContain("google", SecurityHeaders.AppCsp);
         Assert.Equal("nosniff", res.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("DENY", res.Headers.GetValues("X-Frame-Options").Single());
         Assert.Equal("same-origin", res.Headers.GetValues("Referrer-Policy").Single());
@@ -125,8 +128,9 @@ public sealed class HardeningTests(PostgresApiFactory api)
         var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).Order().ToArray();
         Assert.Equal(
         [
-            "/api/access-requests", "/api/admin/access-requests", "/api/admin/access-requests/summary", "/api/admin/access-requests/{id}", "/api/admin/access-requests/{id}/approve", "/api/admin/access-requests/{id}/reject",
-            "/api/admin/cache/clear", "/api/admin/usage", "/api/auth/login", "/api/auth/logout", "/api/auth/refresh", "/api/deals", "/api/deals/{dealId}", "/api/funds/{fundId}/performance", "/api/insights/{source}", "/api/marks/stream", "/api/marks/totals", "/api/me",
+            "/api/access-requests", "/api/admin/access-monitor", "/api/admin/access-monitor/accounts", "/api/admin/access-monitor/alerts/{id}/acknowledge", "/api/admin/access-monitor/lookup", "/api/admin/access-monitor/summary",
+            "/api/admin/access-requests", "/api/admin/access-requests/summary", "/api/admin/access-requests/{id}", "/api/admin/access-requests/{id}/approve", "/api/admin/access-requests/{id}/reject",
+            "/api/admin/cache/clear", "/api/admin/usage", "/api/analytics/ga", "/api/auth/login", "/api/auth/logout", "/api/auth/refresh", "/api/deals", "/api/deals/{dealId}", "/api/funds/{fundId}/performance", "/api/insights/{source}", "/api/marks/stream", "/api/marks/totals", "/api/me",
             "/api/meta/as-of", "/api/meta/columns", "/api/meta/portfolios",
             "/api/positions/export", "/api/positions/query", "/api/positions/{positionId}/history", "/api/presets/{page}", "/health", "/health/db",
         ], paths);

@@ -13,7 +13,7 @@ describe('app routes and config', () => {
     expect(routes[0].path).toBe('login');
     const shell = routes[1];
     expect(shell.canActivate?.length).toBe(1);
-    expect(shell.children?.map((c) => c.path)).toEqual(['', 'positions', 'funds', 'insights', 'deals', 'lab', 'usage', 'admin/access-requests']);
+    expect(shell.children?.map((c) => c.path)).toEqual(['', 'positions', 'funds', 'insights', 'deals', 'lab', 'usage', 'admin/access-monitor', 'admin/access-requests']);
     expect(shell.children?.find((c) => c.path === 'positions')?.loadComponent).toBeTypeOf('function');
     expect(shell.children?.find((c) => c.path === 'funds')?.loadComponent).toBeTypeOf('function');
     expect(shell.children?.find((c) => c.path === 'insights')?.loadComponent).toBeTypeOf('function');
@@ -25,6 +25,9 @@ describe('app routes and config', () => {
     const requests = shell.children?.find((c) => c.path === 'admin/access-requests');
     expect(requests?.canActivate).toEqual([adminGuard]);
     expect(requests?.loadComponent).toBeTypeOf('function');
+    // #649: the Access monitor is admin-only too.
+    const monitor = shell.children?.find((c) => c.path === 'admin/access-monitor');
+    expect(monitor?.canActivate).toEqual([adminGuard]);
   });
 
   it('registers zoneless change detection, router and http with the token interceptors', () => {
@@ -34,7 +37,7 @@ describe('app routes and config', () => {
   });
 
   it('lazy routes resolve their components', async () => {
-    for (const path of ['positions', 'funds', 'insights', 'deals', 'lab', 'usage', 'admin/access-requests']) {
+    for (const path of ['positions', 'funds', 'insights', 'deals', 'lab', 'usage', 'admin/access-monitor', 'admin/access-requests']) {
       const load = routes[1].children!.find((c) => c.path === path)!.loadComponent!;
       expect(await (load as () => Promise<unknown>)()).toBeTruthy();
     }

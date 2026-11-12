@@ -19,6 +19,26 @@ public sealed record MetaSnapshot(
 {
     /// <summary>False until the seeder has loaded the catalog and at least one as-of date.</summary>
     public bool HasData => Normalizer is not null && AsOfDates.Count > 0;
+
+    /// <summary>
+    /// The as-of dates with a wide snapshot, newest first (#661). Every other date in <see cref="AsOfDates"/> is an older
+    /// session of the daily window. Null (as in a hand-built snapshot) means every date is wide.
+    /// </summary>
+    public IReadOnlyList<DateOnly>? WideAsOfDates { get; init; }
+
+    /// <summary>Null for a wide date; for an older session of the window, what its reads stand on (#661).</summary>
+    public SessionBase? HistoryFor(DateOnly asOf) =>
+        WideAsOfDates is not { Count: > 0 } wide || wide.Contains(asOf) || !AsOfDates.Contains(asOf) ? null : SessionBase.For(asOf, wide[0]);
+
+    /// <summary>
+    /// When a cached response for <paramref name="asOf"/> expires. A wide date's data changes with the overnight batch,
+    /// so it ends there; an older session is immutable (#661), so it stays until the memory cap evicts it. Its keys and
+    /// ETags carry <see cref="CacheTag"/>, so a reseed or a new latest date never serves it again.
+    /// </summary>
+    public DateTimeOffset ExpiresFor(DateOnly asOf) => HistoryFor(asOf) is null ? BatchEndsAt : DateTimeOffset.MaxValue;
+
+    /// <summary>Empty for a wide date; the base wide date for an older session, for cache keys and ETags.</summary>
+    public string CacheTag(DateOnly asOf) => HistoryFor(asOf) is { } b ? $"@{b.WideAsOf:yyyy-MM-dd}" : "";
 }
 
 /// <summary>
@@ -55,7 +75,7 @@ public sealed partial class MetaCache(MetaRepository repo, TimeProvider time, IL
 
             var started = Stopwatch.GetTimestamp();
             var columns = await repo.CatalogAsync(ct);
-            var dates = await repo.AsOfDatesAsync(ct);
+            var calendar = await repo.AsOfCalendarAsync(ct);
             var version = await repo.DataVersionAsync(ct);
             var portfolios = await repo.PortfoliosAsync(ct);
 
@@ -67,7 +87,7 @@ public sealed partial class MetaCache(MetaRepository repo, TimeProvider time, IL
             if (unsafeNames.Count > 0)
                 _logger.LogError("Column catalog has {Count} names that aren't snake_case identifiers; the grid is unavailable until it's fixed", unsafeNames.Count);
             var normalizer = unsafeNames.Count == 0 && columns.Any(c => c.Name == GridQueryNormalizer.RowIdColumn) ? new GridQueryNormalizer(columns) : null;
-            var snapshot = new MetaSnapshot(columns, normalizer, dates, version, portfolios, now, batchEnd);
+            var snapshot = new MetaSnapshot(columns, normalizer, calendar.All, version, portfolios, now, batchEnd) { WideAsOfDates = calendar.Wide };
             _current = snapshot with { ExpiresAt = Min(now + (snapshot.HasData ? Revalidate : RetryEmpty), batchEnd) };
             return (_current, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }

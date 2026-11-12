@@ -10,6 +10,9 @@ namespace Desk.Data.Grid;
 
 public sealed record PortfolioInfo(int PortfolioId, string Name, int FundId, string FundName);
 
+/// <summary>The as-of dates (#661): <paramref name="All"/> are selectable; <paramref name="Wide"/> have a wide snapshot. Newest first.</summary>
+public sealed record AsOfCalendar(IReadOnlyList<DateOnly> All, IReadOnlyList<DateOnly> Wide);
+
 /// <summary>Reference data that changes only with a reseed: the column catalog, as-of dates, portfolios, data version.</summary>
 public sealed class MetaRepository(IDbContextFactory<AppDbContext> contexts, IDataSourceRegistry sources, ILogger<MetaRepository>? logger = null)
 {
@@ -21,12 +24,13 @@ public sealed class MetaRepository(IDbContextFactory<AppDbContext> contexts, IDa
         await using var db = await contexts.CreateDbContextAsync(ct);
         var rows = await db.ColumnCatalog.AsNoTracking()
             .OrderBy(c => c.Ordinal)
-            .Select(c => new { c.Name, c.Group, c.Kind, c.Aggregation, c.Header })
+            .Select(c => new { c.Name, c.Group, c.Kind, c.Aggregation, c.Header, c.History })
             .ToListAsync(ct);
         var unknown = rows.Count(r => !Known(r.Aggregation));
         if (unknown > 0)
             _logger.LogWarning("Column catalog has {Count} aggregations this build doesn't know; their totals are |MV|-weighted until it's updated", unknown);
-        return rows.Select(r => new ColumnDef(r.Name, r.Group, Enum.Parse<ColumnKind>(r.Kind), ParseAggregation(r.Aggregation), r.Header)).ToArray();
+        return rows.Select(r => new ColumnDef(r.Name, r.Group, Enum.Parse<ColumnKind>(r.Kind), ParseAggregation(r.Aggregation), r.Header,
+            ParseHistory(r.History))).ToArray();
     }
 
     /// <summary>
@@ -36,6 +40,17 @@ public sealed class MetaRepository(IDbContextFactory<AppDbContext> contexts, IDa
     /// </summary>
     internal static Aggregation ParseAggregation(string value) =>
         Known(value) ? Enum.Parse<Aggregation>(value) : Aggregation.WeightedByMarketValue;
+
+    /// <summary>
+    /// A catalog row's history class (#661). Anything this build doesn't know reads as <see cref="ColumnHistory.Latest"/>:
+    /// a column is shown as unavailable on an older session rather than risk a wrong number.
+    /// </summary>
+    internal static ColumnHistory ParseHistory(string? value) => value switch
+    {
+        nameof(ColumnHistory.Daily) => ColumnHistory.Daily,
+        nameof(ColumnHistory.Static) => ColumnHistory.Static,
+        _ => ColumnHistory.Latest,
+    };
 
     private static bool Known(string value) => Enum.GetNames<Aggregation>().Contains(value, StringComparer.Ordinal);
 
@@ -50,13 +65,36 @@ public sealed class MetaRepository(IDbContextFactory<AppDbContext> contexts, IDa
         return latest is null ? "empty" : $"{latest.Version}.{latest.Id}";
     }
 
-    /// <summary>The snapshot's as-of dates, newest first.</summary>
-    public async Task<IReadOnlyList<DateOnly>> AsOfDatesAsync(CancellationToken ct)
+    /// <summary>Every as-of date, newest first: the wide snapshot's dates and the daily window's sessions (#661).</summary>
+    public async Task<IReadOnlyList<DateOnly>> AsOfDatesAsync(CancellationToken ct) => (await AsOfCalendarAsync(ct)).All;
+
+    /// <summary>
+    /// The SQL behind <see cref="AsOfCalendarAsync"/>: the wide snapshot's dates, then one position's history dates (a
+    /// primary-key range read of about 46 rows, not a scan of the history table). Every position has a row on every
+    /// session of the window (the seeder writes them all, the daily roll appends whole sessions), so one position's
+    /// dates are the window's.
+    /// </summary>
+    public const string AsOfSql = """
+        SELECT DISTINCT as_of_date FROM core.position_snapshot ORDER BY as_of_date DESC;
+        SELECT h.as_of_date FROM core.position_history h
+        WHERE h.position_id = (SELECT min(position_id) FROM core.position_snapshot
+                               WHERE as_of_date = (SELECT max(as_of_date) FROM core.position_snapshot))
+        ORDER BY h.as_of_date DESC;
+        """;
+
+    /// <summary>
+    /// The wide snapshot's dates and every NYSE session of the trailing daily window ending at the latest one, each
+    /// newest first. A session that isn't wide reads <see cref="SessionHistory.Relation"/>.
+    /// </summary>
+    public async Task<AsOfCalendar> AsOfCalendarAsync(CancellationToken ct)
     {
         await using var conn = await sources.OpenAsync(ConnectionStrings.Core, ct);
-        var dates = await conn.QueryAsync<DateOnly>(new CommandDefinition(
-            "SELECT DISTINCT as_of_date FROM core.position_snapshot ORDER BY as_of_date DESC", cancellationToken: ct));
-        return dates.ToArray();
+        await using var multi = await conn.QueryMultipleAsync(new CommandDefinition(AsOfSql, cancellationToken: ct));
+        DateOnly[] wide = [.. await multi.ReadAsync<DateOnly>()];
+        var history = await multi.ReadAsync<DateOnly>();
+        if (wide.Length == 0) return new AsOfCalendar([], []);
+        DateOnly[] all = [.. wide.Union(SessionHistory.WindowSessions(history, wide[0])).OrderDescending()];
+        return new AsOfCalendar(all, wide);
     }
 
     public async Task<IReadOnlyList<PortfolioInfo>> PortfoliosAsync(CancellationToken ct)

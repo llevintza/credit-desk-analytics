@@ -32,7 +32,8 @@ public sealed class PipelineUnitTests
         http.Request.Method = "POST";
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => mw.InvokeAsync(http));
-        Assert.True(queue.Reader.TryRead(out var e));
+        Assert.True(queue.Reader.TryRead(out var item));
+        var e = item.Audit;
         Assert.Equal(500, e!.Status);
         Assert.Equal("POST /api/positions/query", e.Endpoint); // no route matched: falls back to the path
         Assert.Equal(AuditKinds.Request, e.Kind);
@@ -166,7 +167,7 @@ public sealed class PipelineUnitTests
     public async Task The_audit_writer_stops_when_the_queue_completes()
     {
         var queue = new AuditQueue();
-        var writer = new AuditWriter(queue, new ServiceCollection().BuildServiceProvider(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), AuditTests.Retention(), NullLogger<AuditWriter>.Instance);
+        var writer = new AuditWriter(queue, new ServiceCollection().BuildServiceProvider(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), AuditTests.Retention(), NullLogger<AuditWriter>.Instance, AuditTests.SignIns(), AuditTests.Alerts());
         await writer.StartAsync(Ct);
         queue.Complete();
         await writer.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5), Ct);

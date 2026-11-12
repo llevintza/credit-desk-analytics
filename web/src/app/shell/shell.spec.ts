@@ -9,6 +9,7 @@ import { ScopeService } from '../core/scope.service';
 import { sessionInterceptor } from '../core/session.interceptor';
 import { StatusService } from '../core/status.service';
 import { Shell, navItems } from './shell';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 const viewer = { email: 'v@example.com', roles: ['viewer'], expiresAt: '2026-11-30T00:00:00Z' };
 
@@ -64,6 +65,28 @@ describe('Shell', () => {
     TestBed.inject(AuthService).me.set(null); // signed out under the shell (session ended)
     await fixture.whenStable();
     expect(q('expiry')).toBeNull();
+  });
+
+  it('shows the open access alert count on the Access monitor link for admins only (#649)', async () => {
+    const { el, q, http, fixture } = await render({ ...viewer, roles: ['admin'], expiresAt: '' });
+    const link = el.querySelector('nav a[href="/admin/access-monitor"]');
+    expect(link?.textContent).toContain('Access monitor');
+    expect(link?.textContent).toContain('Alt+8');
+    http.expectOne('/api/admin/access-monitor/summary').flush({ open: 3 });
+    await fixture.whenStable();
+    expect(q('alert-badge')?.textContent?.trim()).toBe('3');
+    expect(q('alert-badge')?.getAttribute('aria-label')).toBe('3 open access alerts');
+    TestBed.resetTestingModule();
+
+    const quiet = await render({ ...viewer, roles: ['admin'], expiresAt: '' });
+    quiet.http.expectOne('/api/admin/access-monitor/summary').flush({ open: 0 });
+    await quiet.fixture.whenStable();
+    expect(quiet.q('alert-badge')).toBeNull(); // nothing open, no badge
+    TestBed.resetTestingModule();
+
+    const plain = await render();
+    plain.http.expectNone('/api/admin/access-monitor/summary');
+    expect(plain.el.querySelector('nav a[href="/admin/access-monitor"]')).toBeNull();
   });
 
   it('reports maintenance, waking and unreachable API states', async () => {
@@ -149,7 +172,13 @@ describe('Shell', () => {
   it('signs out to the login page, with no unconfirmed sign-out notice', async () => {
     const { el, http } = await render();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const analytics = TestBed.inject(AnalyticsService);
+    const track = vi.spyOn(analytics, 'track');
+    const flush = vi.spyOn(analytics, 'flush');
     ([...el.querySelectorAll('.user button')].find((b) => b.textContent?.includes('Sign out')) as HTMLButtonElement).click();
+    // Counted and flushed before the logout call, while the session can still send the GA batch.
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-logout');
+    expect(flush).toHaveBeenCalledTimes(1);
     http.expectOne('/api/auth/logout').flush(null);
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith(['/login']);
@@ -200,6 +229,8 @@ describe('Shell', () => {
     expect(navigate).toHaveBeenCalledWith(['/', 'usage']);
     key({ key: '7', code: 'Digit7', altKey: true });
     expect(navigate).toHaveBeenCalledWith(['/', 'admin', 'access-requests']);
+    key({ key: '8', code: 'Digit8', altKey: true });
+    expect(navigate).toHaveBeenCalledWith(['/', 'admin', 'access-monitor']);
     key({ key: 'E', ctrlKey: true, shiftKey: true });
     expect(actions.exportCsv).toHaveBeenCalled();
     key({ key: 'p', metaKey: true, shiftKey: true });

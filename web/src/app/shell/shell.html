@@ -4,8 +4,8 @@
   <label class="field">
     <span class="sr-only">As-of date</span>
     <select data-testid="as-of" aria-label="As-of date" (change)="setAsOf($event)">
-      @for (d of scope.dates(); track d; let first = $first) {
-        <option [value]="d" [selected]="d === scope.asOf()">{{ d }} · {{ first ? 'today' : 'prior day' }}</option>
+      @for (d of scope.dates(); track d; let i = $index) {
+        <option [value]="d" [selected]="d === scope.asOf()">{{ d }} · {{ i === 0 ? 'today' : i === 1 ? 'prior day' : 'daily history' }}</option>
       }
     </select>
   </label>
@@ -51,12 +51,17 @@
 <nav class="nav" aria-label="Pages">
   @for (n of nav(); track n.path) {
     <a [routerLink]="'/' + n.path" routerLinkActive="active" [attr.aria-keyshortcuts]="'Alt+' + n.key">
-      {{ n.label }} <kbd>Alt+{{ n.key }}</kbd>
+      {{ n.label }}
+      @if (n.path === 'admin/access-monitor' && openAlerts(); as open) {
+        <span class="badge" data-testid="alert-badge" [attr.aria-label]="open + ' open access alerts'">{{ open }}</span>
+      }
+      <kbd>Alt+{{ n.key }}</kbd>
     </a>
   }
 </nav>
 
 <main class="content">
+  <app-consent-banner />
   @if (apiLabel() === 'Maintenance') {
     <div class="banner" role="status" data-testid="maintenance">Down for maintenance: data is unavailable for now. Please try again later.</div>
   }

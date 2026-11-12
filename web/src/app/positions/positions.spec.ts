@@ -13,6 +13,7 @@ import { DeskApi } from '../data-access/desk-api';
 import { MarksOverlay } from './marks-overlay';
 import { PositionsQuery } from './positions-query';
 import { Positions, firstRowsMark } from './positions';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 /** Stands in for <ag-grid-angular> in jsdom: same inputs and outputs, no layout engine. */
 // eslint-disable-next-line @angular-eslint/component-selector -- must match the real grid's selector to stand in for it
@@ -365,6 +366,7 @@ describe('Positions page', () => {
     await ready();
     save(); // cancelled
     http.expectNone('/api/presets/positions');
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
     save();
     const req = http.expectOne((r) => r.method === 'PUT');
@@ -373,6 +375,7 @@ describe('Positions page', () => {
     await fixture.whenStable();
     expect(el.textContent).toContain('Desk view (mine)');
     expect(localStorage.getItem('desk.positions.preset')).toBe('Desk view');
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-preset-saved'); // no preset name: free text never leaves
 
     save();
     http.expectOne((r) => r.method === 'PUT').flush({ title: 'Invalid preset name' }, { status: 400, statusText: 'x' });
@@ -443,6 +446,7 @@ describe('Positions page', () => {
     const revoke = vi.fn();
     Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revoke });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
     const button = el.querySelector('[data-testid=export]') as HTMLButtonElement;
     button.click();
@@ -454,6 +458,7 @@ describe('Positions page', () => {
     expect(exportRequest).toHaveBeenCalledWith(['dv01', 'deal_name']); // on-screen order, not the preset's
     expect(click).toHaveBeenCalled();
     expect(revoke).toHaveBeenCalledWith('blob:x');
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-export-csv');
 
     button.click();
     http.expectOne('/api/positions/export').flush(new Blob(['busy']), { status: 429, statusText: 'x' });
@@ -475,7 +480,9 @@ describe('Positions page', () => {
   it('opens a position\'s history on double-click or Enter, never for the Total row, and closes it on Esc (#629)', async () => {
     const { fixture, el, http, grid, ready } = await render();
     const gridEl = el.querySelector('ag-grid-angular')!;
-    const press = (init: KeyboardEventInit) => gridEl.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true }));
+    // Enter comes from the focused cell (#640); Esc may come from anywhere in the grid.
+    const cell = gridEl.appendChild(Object.assign(document.createElement('div'), { className: 'ag-cell' }));
+    const press = (init: KeyboardEventInit) => cell.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true }));
     const options = fixture.componentInstance['gridOptions'];
     const panel = () => el.querySelector('app-position-history');
 
@@ -517,6 +524,45 @@ describe('Positions page', () => {
     (el.querySelector('[data-testid="history-close"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(panel()).toBeNull();
+  });
+
+  it('ignores an Enter that bubbles out of a column-filter popup, but still opens history from a cell (#640)', async () => {
+    const { fixture, el, http, grid, ready } = await render();
+    const gridEl = el.querySelector('ag-grid-angular')!;
+    const panel = () => el.querySelector('app-position-history');
+    const popup = gridEl.appendChild(Object.assign(document.createElement('div'), { className: 'ag-popup' }));
+    const filterInput = popup.appendChild(Object.assign(document.createElement('input'), { className: 'ag-input-field-input' }));
+    const cell = gridEl.appendChild(Object.assign(document.createElement('div'), { className: 'ag-cell' }));
+    const enter = (target: Element) => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    await ready();
+    grid.getDisplayedRowAtIndex.mockReturnValue({ data: { position_id: 7 } }); // the last focused cell is still a body row
+    enter(filterInput);
+    enter(gridEl); // nor from the grid element itself (a header, the grid's own controls)
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    http.expectNone('/api/positions/7/history?asOf=2026-10-06');
+
+    enter(cell);
+    await fixture.whenStable();
+    expect(panel()).not.toBeNull();
+    http.expectOne('/api/positions/7/history?asOf=2026-10-06');
+  });
+
+  it('names the current face, not the original face, among an older session\'s values (#667)', async () => {
+    const { fixture, el, http } = await render();
+    const note = () => el.querySelector('[data-testid="older-session-note"]')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(note()).toBeUndefined(); // the latest wide date has no note
+    const scope = TestBed.inject(ScopeService);
+    scope.wide.set(['2026-10-06', '2026-10-05']);
+    scope.asOf.set('2026-09-30');
+    await fixture.whenStable();
+    http.match(() => true);
+    expect(note()).toBe(
+      "2026-09-30 is an older session of the daily history: market value, current face, price, spread, DV01, CS01, durations, " +
+        "WAL, MTD P&L and their 1-day changes are that day's; identity and terms are today's; the other 4 columns are kept " +
+        'for the two latest dates only and show n/a.',
+    );
   });
 
   it('copies the focused cell on Ctrl+C (Community has no range copy)', async () => {

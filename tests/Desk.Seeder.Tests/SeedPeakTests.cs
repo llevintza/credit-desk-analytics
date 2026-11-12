@@ -70,6 +70,39 @@ public sealed class SeedPeakTests
     }
 
     [Fact]
+    public void Production_after_the_window_warns_about_the_next_reseed_just_under_the_cap()
+    {
+        // #640, measured on production after #666: DB_SIZE_MB=342 (floored) and SEED_PEAK_EST_MB=677 against a 700 MB cap.
+        var peak = SeedRunner.PeakEstimateMegabytes(342 * Mb + Mb / 2, 1.0m);
+        Assert.Equal(677, peak);
+        var warning = SeedRunner.HeadroomWarning(peak, 700, "the next reseed");
+        Assert.NotNull(warning);
+        Assert.StartsWith("::warning::", warning, StringComparison.Ordinal);
+        Assert.Contains("the next reseed peaks at about 677 MB, 23 MB under the 700 MB cap", warning, StringComparison.Ordinal);
+        Assert.Contains("--history-sessions", warning, StringComparison.Ordinal);
+        Assert.Contains("--cap-mb", warning, StringComparison.Ordinal);
+        // A-672-1: raising the cap has a ceiling on Neon Free, so the warning names it.
+        Assert.Contains("at most ~750 MB on Neon Free", warning, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(665, 700, true)]  // exactly 95%: the edge warns
+    [InlineData(664, 700, false)] // just under 95%
+    [InlineData(700, 700, true)]  // at the cap, still allowed
+    [InlineData(605, 700, false)] // well under: 86%
+    [InlineData(44, 700, false)]  // a small local book
+    [InlineData(0, 700, false)]
+    public void Headroom_warning_starts_at_95_percent_of_the_cap(long peak, long cap, bool warns) =>
+        Assert.Equal(warns, SeedRunner.HeadroomWarning(peak, cap, "this reseed") is not null);
+
+    [Fact]
+    public void Headroom_warning_over_the_cap_says_the_reseed_would_be_refused()
+    {
+        var warning = SeedRunner.HeadroomWarning(720, 700, "the next reseed");
+        Assert.Contains("over the 700 MB cap by 20 MB, so it would be refused", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Disk_full_maps_to_an_actionable_message()
     {
         var msg = SeedRunner.DescribeError(new PostgresException("could not extend file", "ERROR", "ERROR", "53100"));

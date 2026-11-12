@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { concat, filter, of, switchMap, take } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 import { AuthService } from '../core/auth.service';
 import { HealthService } from '../core/health.service';
 import { AccessRequestService } from './access-request.service';
@@ -17,13 +18,14 @@ import { RequestDemo } from './request-demo';
   selector: 'app-login',
   templateUrl: './login.html',
   styleUrl: './login.scss',
-  imports: [RequestDemo],
+  imports: [RequestDemo, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Login {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly analytics = inject(AnalyticsService);
 
   protected readonly api = toSignal(inject(HealthService).state(), { initialValue: { kind: 'waking', attempt: 0 } as const });
   protected readonly waking = computed(() => this.api().kind === 'waking');
@@ -66,7 +68,10 @@ export class Login {
     this.busy.set(true);
     this.error.set(null);
     this.auth.login(email, password).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => void this.router.navigate(['/positions']),
+      next: () => {
+        this.analytics.track('cda-login');
+        void this.router.navigate(['/positions']);
+      },
       error: (e: unknown) => {
         this.busy.set(false);
         const status = e instanceof HttpErrorResponse ? e.status : 0;

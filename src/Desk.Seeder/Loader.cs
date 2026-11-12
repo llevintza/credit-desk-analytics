@@ -31,7 +31,7 @@ public static class Loader
     /// and accounts (README §7.1).</summary>
     public static readonly string[] UntouchedTables =
     [
-        "app.__ef_migrations_history", "app.seed_metadata", "app.audit", "app.preset", "app.portfolio_grant", "app.access_request",
+        "app.__ef_migrations_history", "app.seed_metadata", "app.audit", "app.preset", "app.portfolio_grant", "app.access_request", "app.sign_in_event", "app.access_alert",
         "auth.users", "auth.roles", "auth.user_roles", "auth.user_claims", "auth.user_logins", "auth.user_tokens", "auth.role_claims",
         "auth.data_protection_keys", "auth.sessions",
     ];
@@ -122,6 +122,8 @@ public static class Loader
         var snapCols = ColumnCatalog.PositionSnapshot;
         var snapNames = string.Join(", ", snapCols.Select(c => c.Name));
         var snapTypes = snapCols.Select(DbType).ToArray();
+        // Order matters for speed, not correctness (#640): the snapshot load fills Tables.SnapshotNarrow for both wide
+        // dates as a side effect, and the daily history below reads it. Loading history first would build each snapshot twice.
         Load("core.position_snapshot", snapNames, snapTypes,
             () => t.PositionSnapshotRows(t.AsOf).Concat(t.PositionSnapshotRows(t.PriorBusinessDay)));
         Load("core.position_history", "as_of_date, position_id, market_value, face, price, spread_bp, dv01, cs01, wal, pnl_mtd",
@@ -138,8 +140,10 @@ public static class Loader
         Load("pricing.vendor_mark", "as_of_date, bond_id, vendor, price", [D, I, T, F], t.VendorMarkRows);
         Load("pricing.internal_mark", "as_of_date, bond_id, price, challenged", [D, I, F, B], t.InternalMarkRows);
 
-        Load("app.column_catalog", "name, ordinal, group_name, kind, aggregation, header", [T, I, T, T, T, T],
-            () => snapCols.Select((c, i) => new object?[] { c.Name, i, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header }));
+        // history (#661): what an older session of the daily window shows for the column (ADR-0033 Amendment 2).
+        Load("app.column_catalog", "name, ordinal, group_name, kind, aggregation, header, history", [T, I, T, T, T, T, T],
+            () => snapCols.Select((c, i) => new object?[] { c.Name, i, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header,
+                c.History.ToString() }));
         return stats;
     }
 }

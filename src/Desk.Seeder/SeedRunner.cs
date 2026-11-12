@@ -115,6 +115,7 @@ public static class SeedRunner
                 }
                 var peakEstMb = PeakEstimateMegabytes(dbBefore, options.Scale, options.HistorySessions);
                 output.WriteLine($"SEED_PEAK_EST_MB={peakEstMb} (current {dbBefore / 1024 / 1024} MB + new data ~{NewDataMegabytes(options.Scale, options.HistorySessions)} MB; old files stay until COMMIT; cap {options.CapMegabytes} MB)");
+                if (HeadroomWarning(peakEstMb, options.CapMegabytes, "this reseed") is { } nearCap) output.WriteLine(nearCap);
                 if (peakEstMb > options.CapMegabytes)
                 {
                     err.WriteLine($"ERROR: reseed peak estimate is {peakEstMb} MB (current database {dbBefore / 1024 / 1024} MB + new data ~{NewDataMegabytes(options.Scale, options.HistorySessions)} MB), " +
@@ -207,6 +208,10 @@ public static class SeedRunner
         var mb = bytes / 1024 / 1024;
         output.WriteLine($"DB_SIZE_MB={mb}");
         output.WriteLine($"ELAPSED_S={total.Elapsed.TotalSeconds:F1}");
+        // #640: the next version-bumping reseed starts from this size. Warn while there is still time to act, since a
+        // deploy that bumps SeedVersion over the cap fails closed (exit 2, data unchanged, Deploy red).
+        if (HeadroomWarning(PeakEstimateMegabytes(bytes, options.Scale, options.HistorySessions), options.CapMegabytes, "the next reseed") is { } nextNearCap)
+            output.WriteLine(nextNearCap);
         // After a successful seed the budget was already enforced inside the transaction (M1).
         // A skipped --if-changed run must not fail the deploy on a leftover over-budget database.
         if (mb > options.MaxMegabytes)
@@ -243,6 +248,25 @@ public static class SeedRunner
     {
         const long MiB = 1024 * 1024;
         return (currentBytes + (long)Math.Ceiling(NewDataMegabytesAtScale1(historySessions) * (double)scale * MiB) + MiB - 1) / MiB;
+    }
+
+    /// <summary>Share of <c>--cap-mb</c> above which a reseed peak estimate draws a warning (#640): about 5% headroom.</summary>
+    public const int HeadroomWarningPercent = 95;
+
+    /// <summary>
+    /// A GitHub Actions <c>::warning::</c> line when <paramref name="peakMb"/> is within about 5% of <paramref name="capMb"/>
+    /// (or over it), else null (#640). The warning does not change the exit code: the fail-closed refusal above the cap
+    /// stays the only guard. <paramref name="which"/> names the reseed the estimate is for.
+    /// </summary>
+    public static string? HeadroomWarning(long peakMb, long capMb, string which)
+    {
+        if (peakMb * 100 < capMb * HeadroomWarningPercent) return null;
+        var state = peakMb > capMb
+            ? $"over the {capMb} MB cap by {peakMb - capMb} MB, so it would be refused"
+            : $"{capMb - peakMb} MB under the {capMb} MB cap";
+        return $"::warning::Seed-cap headroom: {which} peaks at about {peakMb} MB, {state}. Before the next SeedVersion bump, " +
+               "read a production --size-report, then trim --history-sessions or raise --cap-mb (at most ~750 MB on Neon Free: the peak plus " +
+               "~270 MB of change history must stay under 1 GB; README §10, #640).";
     }
 
     static double NewDataMegabytesAtScale1(int historySessions) => MeasuredMegabytesAtScale1 + HistoryMegabytesAtScale1(historySessions);

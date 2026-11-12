@@ -42,6 +42,16 @@ export function totalNote(aggregation: Aggregation): string | null {
 
 const inTotal = (p: { node?: { rowPinned?: string | null } | null }): boolean => p.node?.rowPinned === 'bottom';
 
+/** Shown in a column kept for the two wide dates only, on an older session of the daily window (#661). */
+export const UNAVAILABLE = 'n/a';
+export const UNAVAILABLE_NOTE = 'Kept for the two latest dates only: not available for an older session.';
+
+/** Header note on a Static column on an older session (#667): ratings, flags and terms show today's value. */
+export const staticNote = (session: string | null): string => `Current value, not as of ${session ?? 'this session'}.`;
+
+/** True when the column has no value on an older session (#661): unknown or missing history counts as latest-only. */
+export const latestOnly = (c: CatalogColumn): boolean => c.history !== 'Daily' && c.history !== 'Static';
+
 function filterFor(c: CatalogColumn): string | false {
   if (c.kind === 'Text') return 'agTextColumnFilter';
   if (c.kind === 'Date') return 'agDateColumnFilter';
@@ -54,18 +64,33 @@ function filterFor(c: CatalogColumn): string | false {
  * catalog group. Every column exists but starts hidden; presets decide what's visible, and only visible columns
  * are requested from the API.
  */
-export function columnDefs(catalog: CatalogColumn[], negatives: () => NegativeStyle): ColGroupDef[] {
+export function columnDefs(
+  catalog: CatalogColumn[],
+  negatives: () => NegativeStyle,
+  olderSession: () => boolean = () => false,
+  session: () => string | null = () => null,
+): ColGroupDef[] {
   const groups = new Map<string, ColDef[]>();
   for (const c of catalog) {
     if (internal.has(c.name)) continue;
     const numeric = isNumeric(c.kind);
     const note = totalNote(c.aggregation);
     const weighted = c.aggregation === 'WeightedByMarketValue' || c.aggregation === 'WeightedByCurrentFace';
+    // #661: on an older session of the daily window this column has no value; it says so instead of a blank or a number.
+    const gone = latestOnly(c) ? (p: { value?: unknown }) => olderSession() && p.value == null : () => false;
+    const header = note ? `${c.header} (${c.name}). ${note}` : `${c.header} (${c.name})`;
     const def: ColDef = {
       colId: c.name,
       field: c.name,
       headerName: c.header,
-      headerTooltip: note ? `${c.header} (${c.name}). ${note}` : `${c.header} (${c.name})`,
+      // The header says so only when the catalog does (a catalog without history classes says nothing about dates).
+      // A Static column on an older session shows today's value (#667), so its header says so while that session is shown.
+      headerTooltip:
+        c.history === 'Latest'
+          ? `${header} ${UNAVAILABLE_NOTE}`
+          : c.history === 'Static'
+            ? () => (olderSession() ? `${header}. ${staticNote(session())}` : header)
+            : header,
       hide: true,
       sortable: true,
       filter: filterFor(c),
@@ -73,19 +98,23 @@ export function columnDefs(catalog: CatalogColumn[], negatives: () => NegativeSt
       lockPinned: pinnedLeft.includes(c.name),
       type: numeric ? 'rightAligned' : undefined,
       width: numeric ? 104 : c.kind === 'Text' ? 150 : 110,
-      valueFormatter: (p: ValueFormatterParams) => formatCell(c.kind, p.value, negatives()),
+      valueFormatter: (p: ValueFormatterParams) => (gone(p) ? UNAVAILABLE : formatCell(c.kind, p.value, negatives())),
       tooltip: (p: ITooltipParams) => {
+        if (gone(p)) return UNAVAILABLE_NOTE;
         const full = fullPrecision(c.kind, p.value);
         if (!note || !inTotal(p)) return full;
         return full ? `${full} (${note})` : note;
       },
       cellClass: numeric ? 'num' : c.kind === 'Flag' ? 'flag' : undefined,
-      cellClassRules: numeric
-        ? {
-            neg: (p: CellClassParams) => typeof p.value === 'number' && p.value < 0,
-            ...(weighted ? { wavg: (p: CellClassParams) => inTotal(p) } : {}),
-          }
-        : undefined,
+      cellClassRules: {
+        unavailable: (p: CellClassParams) => gone(p),
+        ...(numeric
+          ? {
+              neg: (p: CellClassParams) => typeof p.value === 'number' && p.value < 0,
+              ...(weighted ? { wavg: (p: CellClassParams) => inTotal(p) } : {}),
+            }
+          : {}),
+      },
       cellStyle: isScenario(c.name) ? (p: CellClassParams) => heat(p.value, p.data?.price) : undefined,
     };
     const list = groups.get(c.group) ?? [];

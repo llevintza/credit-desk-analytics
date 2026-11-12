@@ -42,6 +42,12 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     /// </summary>
     public static readonly string Password = PasswordGenerator.Generate();
 
+    /// <summary>
+    /// ADR-0034's <c>ANALYTICS_KEY_SECRET</c> for the run: 32 random bytes, generated per run like <see cref="Password"/>,
+    /// so the shared host records sign-in events and serves analytics keys.
+    /// </summary>
+    public static readonly string AnalyticsSecret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+
     private readonly PostgreSqlContainer _pg =
         new PostgreSqlBuilder(Desk.TestSupport.PostgresImage.Ref).Build();
 
@@ -121,6 +127,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseSetting("ConnectionStrings:App", ConnectionString);
         builder.UseSetting("SWAGGER_ENABLED", "true");
         builder.UseSetting("AUDIT_FLUSH_SECONDS", "0"); // write audit rows right away so tests can see them
+        builder.UseSetting(Desk.Api.Analytics.AnalyticsKeys.SecretKey, AnalyticsSecret);
         builder.UseSetting("RATE_LIMIT_PER_USER_PER_MIN", "100000");
         builder.UseSetting("RATE_LIMIT_PER_USER_BURST", "100000");
         builder.UseSetting("RATE_LIMIT_LOGIN_PER_IP_PER_MIN", "100000");
@@ -260,9 +267,30 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
         {
             var match = _pending.Find(t => t.Due == due);
             if (match is not null) { Claim(match); return Task.CompletedTask; }
-            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _waiters.Add((due, tcs));
-            return tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); // same bound as a stream read: a missing timer fails, not hangs
+            var waiter = (due, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            _waiters.Add(waiter);
+            return AwaitArmedAsync(waiter, ct);
+        }
+    }
+
+    private async Task AwaitArmedAsync((DateTimeOffset Due, TaskCompletionSource Armed) waiter, CancellationToken ct)
+    {
+        try
+        {
+            await waiter.Armed.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); // same bound as a stream read: a missing timer fails, not hangs
+        }
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException)
+        {
+            lock (_gate)
+            {
+                // Ended without a release: drop the wait, so a later timer at that instant stays pending instead of
+                // going to a wait nobody is on (R655-1). If a release won the race, the wait got its timer after all.
+                if (!waiter.Armed.Task.IsCompleted)
+                {
+                    _waiters.Remove(waiter);
+                    throw;
+                }
+            }
         }
     }
 
@@ -295,7 +323,8 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
             var oneShot = dueTime != Timeout.InfiniteTimeSpan && period == Timeout.InfiniteTimeSpan;
             lock (clock._gate)
             {
-                if (!oneShot || generation != _generation || _firedGeneration == generation) return changed;
+                // A disposed inner timer refuses the change (R655-2): then this one is not pending either.
+                if (!changed || !oneShot || generation != _generation || _firedGeneration == generation) return changed;
                 var waiter = clock._waiters.FindIndex(w => w.Due == due);
                 if (waiter >= 0)
                 {

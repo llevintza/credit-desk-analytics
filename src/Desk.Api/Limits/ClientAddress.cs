@@ -139,6 +139,13 @@ public sealed class ClientAddress(bool behindProxy, IPNetwork[]? trustedHops = n
     }
 
     /// <summary>
+    /// The client's address by the same rules as <see cref="For"/>, without its diagnostics (the limiter has already
+    /// reported this request): the sign-in telemetry's address key and country (ADR-0034 §1, §7).
+    /// </summary>
+    public IPAddress? AddressOf(HttpContext http) =>
+        Resolve(http.Connection.RemoteIpAddress, http.Request.Headers, behindProxy, TrustedHops);
+
+    /// <summary>
     /// The limiter key for a client address (#164). IPv6 is keyed on its /64, the normal end-user allocation: per
     /// /128, one holder would get 2^64 login windows. IPv4-mapped IPv6 (<c>::ffff:a.b.c.d</c>) is the IPv4 client.
     /// </summary>

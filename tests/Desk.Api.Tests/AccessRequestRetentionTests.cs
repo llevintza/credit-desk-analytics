@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Desk.Api.AccessRequests;
 using Desk.Api.Audit;
+using Desk.Api.Retention;
 using Desk.Data;
 using Desk.Data.App;
 using Desk.Data.Auth;
@@ -219,10 +220,9 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
         return services.BuildServiceProvider();
     }
 
-    private static AccessRequestPurgeTimer Timer(IServiceProvider services, AccessRequestRetention retention, TimeProvider time,
-        ILogger<AccessRequestPurgeTimer> logger, string? checkMinutes = null, AuditRetention? audit = null) => new(services,
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AccessRequestPurgeTimer.CheckConfigKey] = checkMinutes }).Build(),
-        audit ?? AuditTests.Retention(time: time), retention, time, logger);
+    private static RetentionPurgeTimer Timer(IServiceProvider services, AccessRequestRetention retention, TimeProvider time,
+        ILogger<RetentionPurgeTimer> logger, string? checkMinutes = null, AuditRetention? audit = null, RetentionNudge? nudge = null) =>
+        AuditPurgeTimerTests.Timer(services, [audit ?? AuditTests.Retention(time: time), retention], time, logger, checkMinutes, nudge);
 
     private const string AccessFailed = "Access-request retention purge failed";
 
@@ -236,7 +236,7 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
     public void The_timer_checks_on_the_audit_check_interval(string? value, int minutes)
     {
         using var timer = Timer(new ServiceCollection().BuildServiceProvider(), Retention(TimeProvider.System), TimeProvider.System,
-            new CapturingLogger<AccessRequestPurgeTimer>(), value);
+            new CapturingLogger<RetentionPurgeTimer>(), value);
         Assert.Equal(TimeSpan.FromMinutes(minutes), timer.CheckEvery);
     }
 
@@ -250,7 +250,7 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
         await PendingAsync(cs, Now - Window - TimeSpan.FromDays(2));
         var connections = new DbConnectionCounter();
         await using var sp = Services(cs, connections);
-        var logger = new CapturingLogger<AccessRequestPurgeTimer>();
+        var logger = new CapturingLogger<RetentionPurgeTimer>();
         using var timer = Timer(sp, Retention(time), time, logger);
 
         await timer.StartAsync(Ct);
@@ -288,7 +288,7 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
             Assert.NotNull(await retention.PurgeIfDueAsync(db, AccessRequestRetention.PurgeBudget, false, Ct)); // the write, at hour 0
         var connections = new DbConnectionCounter();
         await using var sp = Services(cs, connections);
-        var logger = new CapturingLogger<AccessRequestPurgeTimer>();
+        var logger = new CapturingLogger<RetentionPurgeTimer>();
         using var timer = Timer(sp, retention, time, logger, audit: audit);
 
         await timer.StartAsync(Ct);
@@ -318,21 +318,22 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
         await PendingAsync(cs, Now - Window - TimeSpan.FromDays(1));
         var connections = new DbConnectionCounter();
         await using var sp = Services(cs, connections);
-        var logger = new CapturingLogger<AccessRequestPurgeTimer>();
-        using var timer = Timer(sp, retention, time, logger);
+        var logger = new CapturingLogger<RetentionPurgeTimer>();
+        var nudge = new RetentionNudge();
+        using var timer = Timer(sp, retention, time, logger, nudge: nudge);
         await timer.StartAsync(Ct);
 
-        retention.Nudge();
+        nudge.Nudge();
         await AuditPurgeTimerTests.WaitForAsync(() => timer.Checks >= 1, logger);
         Assert.Contains(logger.Lines, l => l.Text.StartsWith("Purged 1 access requests"));
         Assert.Equal(0, await RequestCountAsync(cs));
 
         // Nudges pile up into at most one pending check, and none of them is due: no connection.
-        await AuditPurgeTimerTests.WaitForAsync(() => !retention.Nudges.TryPeek(out _), logger);
+        await AuditPurgeTimerTests.WaitForAsync(() => !nudge.Reader.TryPeek(out _), logger);
         var (checks, opened) = (timer.Checks, connections.Opened);
-        for (var i = 0; i < 5; i++) retention.Nudge();
+        for (var i = 0; i < 5; i++) nudge.Nudge();
         await AuditPurgeTimerTests.WaitForAsync(() => timer.Checks > checks, logger);
-        await AuditPurgeTimerTests.WaitForAsync(() => !retention.Nudges.TryPeek(out _), logger);
+        await AuditPurgeTimerTests.WaitForAsync(() => !nudge.Reader.TryPeek(out _), logger);
         Assert.InRange(timer.Checks - checks, 1, 2);
         Assert.Equal(opened, connections.Opened);
         await timer.StopAsync(Ct);
@@ -358,7 +359,7 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
         }
         Assert.False(retention.IsDue);
         Assert.False(audit.IsDue);
-        var logger = new CapturingLogger<AccessRequestPurgeTimer>();
+        var logger = new CapturingLogger<RetentionPurgeTimer>();
         using var timer = Timer(new ServiceCollection().BuildServiceProvider(), retention, time, logger, audit: audit);
 
         await timer.CheckAsync(Ct);
@@ -378,7 +379,7 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
         services.AddPooledDbContextFactory<AppDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none;Timeout=1"));
         await using var sp = services.BuildServiceProvider();
         var time = new FakeTimeProvider(Now);
-        var logger = new CapturingLogger<AccessRequestPurgeTimer>();
+        var logger = new CapturingLogger<RetentionPurgeTimer>();
         using var timer = Timer(sp, Retention(time), time, logger);
 
         await timer.StartAsync(Ct);
@@ -404,7 +405,12 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
     public void The_app_registers_the_retention_and_its_timer_with_the_defaults()
     {
         Assert.Equal(Window, api.Services.GetRequiredService<AccessRequestRetention>().Window);
-        Assert.Single(api.Services.GetServices<IHostedService>().OfType<AccessRequestPurgeTimer>());
+        var timer = Assert.Single(api.Services.GetServices<IHostedService>().OfType<RetentionPurgeTimer>());
+        // #654: every slot on the one neutral timer, in order, and the same singletons the on-write purges use (#648
+        // adds the sign-in event slot, R652-3).
+        Assert.Equal<object>([api.Services.GetRequiredService<AuditRetention>(), api.Services.GetRequiredService<AccessRequestRetention>(),
+                api.Services.GetRequiredService<Desk.Api.Analytics.SignInEventRetention>()],
+            [.. timer.Slots]);
     }
 
     /// <summary>A host on <paramref name="cs"/> with its own fake clock: the end-to-end purge can't touch other tests' rows.</summary>

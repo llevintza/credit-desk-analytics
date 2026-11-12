@@ -69,7 +69,7 @@ public static class RateLimiting
                     ? RateLimitPartition.GetNoLimiter("unscoped")
                     : http.User.HasNoAccountId()
                         ? RateLimitPartition.Get(NoAccountIdKey, _ => DenyAll.Instance)
-                    : IsExport(http) || !http.User.IsSignedIn()
+                    : IsExport(http) || IsGaRelay(http) || !http.User.IsSignedIn()
                         ? RateLimitPartition.GetNoLimiter("unscoped")
                     : IsMarkStream(http)
                         ? RateLimitPartition.GetConcurrencyLimiter(MarkStreamPartitionKey(http, clients), _ => new ConcurrencyLimiterOptions
@@ -93,8 +93,9 @@ public static class RateLimiting
             // One limiter instance for the partition and for handlers that take another permit (DatabasePermits). A mark
             // stream holds no database permit while it streams (it reads nothing then): it takes one from DatabasePermits
             // for its start-up read only, and its slot here is a cap on open streams instead.
+            // The GA relay (ADR-0034 §2) never touches the database, so it holds no database permit either.
             var database = PartitionedRateLimiter.Create<HttpContext, string>(http =>
-                !IsApi(http)
+                !IsApi(http) || IsGaRelay(http)
                     ? RateLimitPartition.GetNoLimiter("static")
                     : IsMarkStream(http)
                         ? RateLimitPartition.GetConcurrencyLimiter("marks", _ => new ConcurrencyLimiterOptions
@@ -182,6 +183,16 @@ public static class RateLimiting
     // UseRouting runs before the limiter, so the matched endpoint is known here.
     internal static bool IsExport(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<ExportEndpoint>() is not null;
 
+    /// <summary>
+    /// ADR-0034 §2: the GA relay only forwards (≤ 2 s, best effort). It pays a token of the caller's bucket like every
+    /// /api call, before it forwards anything, but holds neither the caller's one in-flight slot (a page-hide flush must
+    /// not stall the grid) nor a database permit.
+    /// </summary>
+    internal static bool IsGaRelay(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<Analytics.GaRelayEndpoint>() is not null;
+
+    /// <summary>The routed sign-in endpoint (ADR-0034 §4): its 429s are recorded as sampled sign-in events.</summary>
+    internal static bool IsSignIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<SignInEndpoint>() is not null;
+
     internal static bool IsMarkStream(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<MarkStreamEndpoint>() is not null;
 
     /// <summary>The caller's mark-stream partition; the prefix keeps it apart from every other partition, like <see cref="InsightsPartitionKey"/>.</summary>
@@ -228,6 +239,9 @@ public static class RateLimiting
         // says nothing about the resolver and must not use up its one-shot line (#165).
         if (!http.User.IsSignedIn())
             http.RequestServices.GetRequiredService<ClientAddressDiagnostics>().Rejected(http);
+        // ADR-0034 §4: a refused sign-in is recorded, sampled at one event per address per minute (the body isn't read).
+        if (IsSignIn(http))
+            http.RequestServices.GetRequiredService<Analytics.SignInTelemetry>().RateLimited(http);
         http.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
         await Results.Problem(
                 statusCode: StatusCodes.Status429TooManyRequests,
