@@ -406,8 +406,10 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
     {
         Assert.Equal(Window, api.Services.GetRequiredService<AccessRequestRetention>().Window);
         var timer = Assert.Single(api.Services.GetServices<IHostedService>().OfType<RetentionPurgeTimer>());
-        // #654: both slots on the one neutral timer, in order, and the same singletons the on-write purges use.
-        Assert.Equal<object>([api.Services.GetRequiredService<AuditRetention>(), api.Services.GetRequiredService<AccessRequestRetention>()],
+        // #654: every slot on the one neutral timer, in order, and the same singletons the on-write purges use (#648
+        // adds the sign-in event slot, R652-3).
+        Assert.Equal<object>([api.Services.GetRequiredService<AuditRetention>(), api.Services.GetRequiredService<AccessRequestRetention>(),
+                api.Services.GetRequiredService<Desk.Api.Analytics.SignInEventRetention>()],
             [.. timer.Slots]);
     }
 
