@@ -94,7 +94,8 @@ public static partial class GaRelay
                 var ok = value.ValueKind switch
                 {
                     JsonValueKind.String => value.GetString()!.Length <= MaxStringValueLength,
-                    JsonValueKind.Number => value.TryGetDouble(out var d) && double.IsFinite(d), // 1e400 reads as infinity: refused
+                    // A JSON number always reads as a double (1e400 reads as infinity), so only finiteness decides: refused.
+                    JsonValueKind.Number => double.IsFinite(value.GetDouble()),
                     _ => false,
                 };
                 if (!ok)
