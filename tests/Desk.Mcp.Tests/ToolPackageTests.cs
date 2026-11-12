@@ -31,7 +31,16 @@ public sealed class ToolPackageTests
             using var pack = Process.Start(info)!;
             var stdout = pack.StandardOutput.ReadToEndAsync(Ct);
             var stderr = pack.StandardError.ReadToEndAsync(Ct);
-            await pack.WaitForExitAsync(Ct);
+            try
+            {
+                // A stuck pack fails this test instead of hanging the suite until the job timeout.
+                await pack.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromMinutes(2), Ct);
+            }
+            catch (TimeoutException)
+            {
+                pack.Kill(entireProcessTree: true);
+                Assert.Fail("dotnet pack did not finish within 2 minutes.");
+            }
             Assert.True(pack.ExitCode == 0, $"dotnet pack failed:\n{await stdout}\n{await stderr}");
 
             var nupkg = Assert.Single(output.GetFiles("Desk.Mcp.*.nupkg"));
