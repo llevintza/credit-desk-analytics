@@ -277,3 +277,43 @@ The consent banner text: "May we send anonymous usage counts to Google Analytics
   - **New `[workflows]` story:** the Pages meta CSP `connect-src` addition in `pages.yml`, and the GeoIP file in `deploy/Dockerfile`. Not edited here.
   - **Finding for Leo (blog repo, out of scope):** the blog's hosted Umami script on the shared origin (Decision 3a).
 - **Revisit** if Leo wants full GA (A4), if the app gets its own origin (a custom domain, ADR-0024 option 1, which would make A4 cheap), or if sign-ins pass ~1,000 a day (raise the cap or shorten retention against §5.4).
+
+## Amendment 1: delivering the DB-IP file in the image (#658)
+
+- **Date:** 2026-11-12. **Scope:** §7 delivery, attribution and the monthly refresh. Decided with Leo via the coordinator on #658 (option A plus fail-soft availability).
+
+### What we measured
+
+- **DB-IP keeps two months.** On 2026-11-12, `dbip-country-lite-2026-11.mmdb.gz` and `-2026-10` downloaded; `-2026-09` and `-2026-08` returned **HTTP 404**. A pinned DB-IP URL therefore stops resolving on the 1st of the second month after its release.
+- **Size.** 2026-11: 4,205,904 bytes gzipped (SHA-256 `75fe4300…cf9758`), 8,515,063 bytes as MMDB (the "8.1 MB" in Options B2 is the MMDB). Built locally with the classic builder: image 99,059,503 → 103,298,843 bytes as stored (+4.24 MB); +8.5 MB unpacked on disk. Without the build arg the image gains only an empty `geoip/` directory.
+- **Classic builder.** The legacy builder (local compose without buildx) ignores `ADD --checksum` (a wrong checksum built) and runs stages the target doesn't use, so neither `ADD --checksum` nor a skipped stage is enough on its own.
+- **The file works with the reader.** The real 2026-11 file through `CountryLookup`: 8.8.8.8 → US, 1.1.1.1 → AU, 81.2.69.160 → GB, an IPv6 address → DE, 10.0.0.1 → null.
+
+### Decision
+
+- **Pin:** `deploy/geoip/dbip-country-lite.sha256`, one line in `sha256sum` format: the SHA-256 of the `.gz` and the file name, which carries the month. The URL is `https://download.db-ip.com/free/<that file name>`. Nothing else holds the month.
+- **Build:** a `geoip` stage in `deploy/Dockerfile` (the web stage's pinned `node:22-alpine`). The build arg `GEOIP_COUNTRY_DB` defaults to `skip`: no network, and an empty `/app/geoip/`. With `dbip`, `deploy/geoip/download.mjs` downloads the pinned file, `sha256sum -c` checks it (on both builders), and it is unpacked to `/app/geoip/dbip-country-lite.mmdb` (mode 0644) with a `NOTICE` beside it.
+  - **Availability is fail-soft.** A 404, another non-2xx, a network error, a timeout (120 s) or an empty body builds the image **without** the file, with `WARNING: GeoIP: the pinned DB-IP release YYYY-MM is not available …` in the build log. The app then records null countries, as without the file (§7).
+  - **Integrity is fail-closed.** A checksum mismatch, or a pin line that doesn't name a `dbip-country-lite-YYYY-MM.mmdb.gz` file, fails the build.
+- **Who turns it on:** `render.yaml` sets `GEOIP_COUNTRY_DB=dbip`, and Render passes a Docker service's env vars to the build as build args. CI, compose and local builds keep the default, so they never contact DB-IP. To build one locally, run `docker build -f deploy/Dockerfile --build-arg GEOIP_COUNTRY_DB=dbip .`.
+- **Runtime:** `deploy/start.sh` sets `GEOIP_COUNTRY_DB_PATH` to the baked file only when the file exists and the variable is unset. The app never fetches the file; nothing at start or at request time touches the network for it.
+- **Not in git:** `.gitignore` ignores `*.mmdb` and `*.mmdb.gz`. Each month changes one line of the pin file, not 8 MB of history.
+- **Rejected:** `ADD --checksum` alone (ignored by the classic builder, and a 404 fails the build, which turns every deploy red once the pin goes stale); a GitHub release mirror (never goes stale, but adds a monthly manual upload that agents can't do); a scheduled CI check for staleness (CI never calls live sources, ADR-0030).
+
+### Attribution (CC BY 4.0)
+
+DB-IP's licence requires "IP Geolocation by DB-IP", linked to DB-IP.com, where results are displayed or used:
+
+- **`/privacy`** shows "Country data: IP Geolocation by DB-IP (CC BY 4.0)" with the link (§8; shipped by #647).
+- **The Access monitor** shows the link wherever a country appears (§6; #649 owns it).
+- **The image** carries `/app/geoip/NOTICE` beside the file: the source, the release month, the licence and its URL.
+
+### Monthly refresh (#650)
+
+DB-IP publishes on the 1st. The bump is a small governed `[workflows]` PR (one line in `deploy/geoip/dbip-country-lite.sha256`), raised by an agent when Leo's #650 monthly step asks for it. The new `.gz`'s SHA-256 is taken from a local build with `--build-arg GEOIP_COUNTRY_DB=dbip`, never from a value DB-IP serves alongside it. **Deadline:** the end of the month after the pinned release. After that, builds still pass but ship without countries, and the build log says which month to bump. Runbook: README §13.2.
+
+### Consequences
+
+- Countries are up to about two months old in the worst case (a missed bump), and missing until the bump lands if one is missed for longer. That is the fail-soft trade: a stale pin never blocks a deploy.
+- BuildKit caches the `RUN` step by its text and the pin file, so a build that came out without the file because of a network blip stays without it until the pin changes or Render builds without cache. The pin changes every month anyway.
+- `deploy/geoip/download.test.mjs` covers the download script with a stubbed fetch (96.5% lines, 85% branches). Wiring it into the `gate-tests` job is a `ci.yml` change, left to a follow-up because `ci.yml` is in flight elsewhere (#653, #660).
