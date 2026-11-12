@@ -38,7 +38,7 @@ internal sealed class DeskMcpApp(TextWriter stderr, ICredentialPrompt prompt, Fu
           desk-mcp serve  --db --as <email>         run it over a local database as that local account (no API)
         http:// is allowed only for localhost; any host but a local stack also needs --live (ADR-0031 D17).
         --db reads ConnectionStrings__* (or DATABASE_URL) from the environment and refuses any database host but
-        localhost, 127.0.0.1, [::1] and the compose service postgres.
+        localhost, 127.0.0.1 and [::1] (compose publishes its database on localhost:5432).
         """;
 
     public static string Version { get; } =

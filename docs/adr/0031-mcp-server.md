@@ -106,7 +106,7 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    - **PATs (ii)** are not built. They are reconsidered with #559, under their own ADR.
 3. **Local-DB mode (#558).**
    - `desk-mcp serve --db --as <local account email>` reads `ConnectionStrings__App` from the environment.
-   - **Before any connection**, it refuses any host but `localhost`, `127.0.0.1`, `[::1]` and the compose service names, with exit 2 and a message naming the host only. Neon is never a valid target.
+   - **Before any connection**, it refuses any host but `localhost`, `127.0.0.1` and `[::1]`, with exit 2 and a message naming the host only. Neon is never a valid target.
    - It reads the account's role and grants once at start, and `ENTITLEMENTS_MODE` as the API does. From them it builds a fixed `IPortfolioEntitlements`, which stays synchronous with no I/O afterwards (ADR-0021).
    - The tools call the same `Desk.Data` repositories and `GridSqlBuilder` as the API: `AsNoTracking`, a `CancellationToken` throughout, and a 10 s command timeout. There is no new SQL outside them, and no read of `MetaSnapshot.UnscopedPortfolios` or `MetaRepository.PortfoliosAsync` (`EntitlementArchitectureTests`' allowlist does not grow).
    - An equality test pins its results to API mode for the same query.
@@ -197,8 +197,10 @@ JSON live in `Desk.Api`'s endpoint handlers, and every read needs `MetaCache`, w
 - The host check (`LocalHosts`) runs first, with no DNS lookup and no connection. It covers every source (`Core`,
   `Market`, `Surveillance`, `Pricing`, `Reference`, `App`, each falling back to `DATABASE_URL`) and every host of a
   multi-host list. A missing host is refused too, because Npgsql would then fall back to `PGHOST`. Allowed hosts:
-  `localhost`, `127.0.0.1`, the IPv6 loopback (`::1`, `[::1]`, any spelling, no scope id) and the compose service
-  `postgres`. `localhost.evil.com`, other 127/8 addresses, `::ffff:127.0.0.1`, Unix socket paths and every Neon
+  `localhost`, `127.0.0.1` and the IPv6 loopback (`::1`, `[::1]`, any spelling, no scope id). The compose service
+  name `postgres` is refused too (#637): it resolves through DNS, and with a resolver search domain it could reach a
+  remote server the string check can't see; the compose stack publishes its database on `localhost:5432` anyway.
+  `localhost.evil.com`, other 127/8 addresses, `::ffff:127.0.0.1`, Unix socket paths and every Neon
   hostname are refused with exit 2, naming the host only.
 - The server reads only the named settings from its environment (the connection strings, `DATABASE_URL`,
   `DB_MAX_POOL_SIZE`, `ENTITLEMENTS_MODE`, `POSITIONS_CACHE_MB`), never a `.env` file.
