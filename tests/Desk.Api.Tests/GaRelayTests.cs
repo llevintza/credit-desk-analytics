@@ -157,6 +157,27 @@ public sealed class GaRelayTests(PostgresApiFactory api)
         Assert.Equal(2, google.Requests.Count);
     }
 
+    [Fact]
+    public void Only_the_routed_relay_and_login_carry_their_limiter_markers()
+    {
+        var unrouted = new DefaultHttpContext();
+        unrouted.Request.Path = "/api/analytics/ga";
+        Assert.False(RateLimiting.IsGaRelay(unrouted)); // no endpoint matched: the path alone exempts nothing
+        Assert.False(RateLimiting.IsSignIn(unrouted));
+
+        var endpoints = api.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().ToList();
+        string Marked<T>() where T : class =>
+            Assert.Single(endpoints, e => e.Metadata.GetMetadata<T>() is not null).RoutePattern.RawText!;
+        Assert.Equal("/api/analytics/ga", Marked<GaRelayEndpoint>());
+        Assert.Equal("/api/auth/login", Marked<Desk.Api.Auth.SignInEndpoint>());
+
+        var relay = new DefaultHttpContext();
+        relay.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(GaRelayEndpoint.Instance), "ga"));
+        Assert.True(RateLimiting.IsGaRelay(relay));
+        Assert.False(RateLimiting.IsSignIn(relay));
+    }
+
     // ---- GaForwarder on its own: the timeout and the logs ----
 
     private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory

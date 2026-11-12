@@ -190,6 +190,9 @@ public static class RateLimiting
     /// </summary>
     internal static bool IsGaRelay(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<Analytics.GaRelayEndpoint>() is not null;
 
+    /// <summary>The routed sign-in endpoint (ADR-0034 §4): its 429s are recorded as sampled sign-in events.</summary>
+    internal static bool IsSignIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<SignInEndpoint>() is not null;
+
     internal static bool IsMarkStream(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<MarkStreamEndpoint>() is not null;
 
     /// <summary>The caller's mark-stream partition; the prefix keeps it apart from every other partition, like <see cref="InsightsPartitionKey"/>.</summary>
@@ -237,7 +240,7 @@ public static class RateLimiting
         if (!http.User.IsSignedIn())
             http.RequestServices.GetRequiredService<ClientAddressDiagnostics>().Rejected(http);
         // ADR-0034 §4: a refused sign-in is recorded, sampled at one event per address per minute (the body isn't read).
-        if (http.GetEndpoint()?.Metadata.GetMetadata<SignInEndpoint>() is not null)
+        if (IsSignIn(http))
             http.RequestServices.GetRequiredService<Analytics.SignInTelemetry>().RateLimited(http);
         http.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
         await Results.Problem(

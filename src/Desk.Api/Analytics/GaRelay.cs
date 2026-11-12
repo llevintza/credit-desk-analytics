@@ -74,7 +74,7 @@ public static partial class GaRelay
                 var ok = value.ValueKind switch
                 {
                     JsonValueKind.String => value.GetString()!.Length <= MaxStringValueLength,
-                    JsonValueKind.Number => value.TryGetDouble(out var d) && double.IsFinite(d),
+                    JsonValueKind.Number => value.TryGetDouble(out var d) && double.IsFinite(d), // 1e400 reads as infinity: refused
                     _ => false,
                 };
                 if (!ok)
