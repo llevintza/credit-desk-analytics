@@ -27,7 +27,7 @@ thead th { color: var(--muted); font-weight: 500; vertical-align: bottom; }
 tbody th { font-weight: 500; }
 tbody tr:nth-child(even) { background: var(--zebra); }
 tr.acked { color: var(--muted); }
-code { font-family: ui-monospace, monospace; color: var(--muted); }
+code { font-family: ui-monospace, monospace; color: var(--muted); margin-left: 4px; }
 .account { margin-left: 6px; }
 .num, thead th.num { text-align: right; }
 .neg { color: var(--down); }
