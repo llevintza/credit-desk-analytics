@@ -243,6 +243,8 @@ That's about **193 columns.** Pad with additional, clearly named analytics to re
 | surveillance / pricing / market | ~60 MB total | ~60 MB |
 | deal, bond, reference, app | small | < 10 MB |
 | app.audit (90 days, `AUDIT_RETENTION_DAYS`) | 90 × audit rows/day × ~193 B (heap + PK + `IX_audit_at`) | ~17 MB per 1,000 rows/day; break-even with the 350 MB budget at ~4,500 rows/day (ADR-0022) |
+| app.sign_in_event (ADR-0034 §5, #648; 90 days, `SIGNIN_EVENT_MAX_ROWS` 20,000) | ≤ 22,000 rows (cap + the 2,000-write early purge) × ~221 B | ≤ ~4.9 MB at its peak (`perf/signin-event-cap.sh`) |
+| app.access_alert (ADR-0034 §6, #649; `ACCESS_ALERT_MAX_ROWS` 2,000) | ≤ 2,000 × ~327 B | ≤ ~0.65 MB (#649) |
 | **Total (seed, excluding app.audit)** | | **≈ 250 MB; with app.audit it MUST stay < 350 MB** |
 
 The seeder **MUST** print the final size (`pg_database_size`) and **fail** above 400 MB **before commit**, then roll back so the previous data and `app.seed_metadata` stay untouched. A later `--if-changed` skip must not fail the deploy just because a previous over-budget row is still in the database.
@@ -932,6 +934,18 @@ services:
 
   There are no email keys: the password is handed off by Leo (ADR-0029 §8 defers email).
 
+- **Analytics and sign-in telemetry keys** (ADR-0034, #648). Names only; Leo sets the values in the Render dashboard (`sync: false`, #650), never in git, CI or the `production` environment. With none set, everything here is inert.
+
+  | Key | Default | Range | Meaning |
+  |---|---|---|---|
+  | `ANALYTICS_KEY_SECRET` | unset (off) | base64 of at least 32 random bytes; shorter or not base64 stops start-up | the HMAC secret of the pseudonymous keys (`analyticsKey` on `/api/me`, GA `user_id`, sign-in events); unset turns the key and the sign-in telemetry off with one warning |
+  | `ANALYTICS_KEY_SECRET_PREVIOUS` | unset | as above | the secret before a rotation, so #649's admin view resolves old keys; remove after 90 days |
+  | `ANALYTICS_UMAMI_WEBSITE_ID` | unset | a UUID; anything else counts as unset, with a warning | served on `/health` as `analytics.umamiWebsiteId`. Set it on Render only after the Pages CSP allows `https://gateway.umami.is` (#657, R664-1) |
+  | `ANALYTICS_GA_MEASUREMENT_ID`, `ANALYTICS_GA_API_SECRET` | unset | `G-…` and the stream's Measurement Protocol secret; both or GA stays off | `POST /api/analytics/ga` forwards to the app's own GA4 stream; `/health` says only `gaEnabled` |
+  | `GEOIP_COUNTRY_DB_PATH` | unset | a DB-IP country MMDB file | sign-in countries; unset or unreadable records `null` (the image gets the file with #658) |
+  | `SIGNIN_EVENT_RETENTION_DAYS` | 90 | 1–365 | days `app.sign_in_event` rows are kept |
+  | `SIGNIN_EVENT_MAX_ROWS` | 20,000 | 1,000–40,000 | the newest rows kept; past the default needs the ADR-0034 §C size re-check first |
+
 - **Blueprint sync wins over the dashboard.** A sync writes every `value:` key back, `MAINTENANCE_MODE` and the rate limits included, so a dashboard-only change lasts until the next sync. Change those in `render.yaml`. `sync: false` keys (`DATABASE_URL`, `DEMO_ACCOUNTS_JSON`) are set in the dashboard and never overwritten, and a var set in the dashboard that the file omits is kept.
 - **Client address behind the proxy** (`ClientAddress`, ADR-0005, #116, #165). `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` turns on the host's `X-Forwarded-Proto` handling (the app strips `X-Forwarded-For` from it, so the remote address stays the socket peer) and puts the resolver into behind-proxy mode. That key feeds the per-IP login window and the anonymous token bucket.
   - Headers are believed only when the socket peer is a private address (Render's network) or is in `CLIENT_ADDRESS_TRUSTED_HOPS`.
@@ -1222,3 +1236,4 @@ Per-area CI ([ADR-0023](docs/adr/0023-per-area-ci-jobs.md)): a heavy job skipped
 | CI/test reliability follow-ups (`[workflows]`, #641) | this PR | In review (Helms signs off): the `e2e` job's Playwright install retry runs `sudo dpkg --configure -a \|\| true` before attempt 2, so a timeout mid-unpack can't fail it at once (R623-2); `ArmedClock.TimerDueAsync` releases only for one pending one-shot timer at that instant, each claimed by one wait, never a fired, disposed, moved or periodic one (R635-1), with `ArmedClockTests` that fail on the old match |
 | governance-paths label route (`[workflows]`, #574) | this PR | In review (Helms signs off): a governance-path PR without a `[workflows]` title (Dependabot) passes `governance-paths (base)` when Leo applies the `workflows-approved` label, checked through the API (latest `labeled` event by the repository owner; fail closed). No auto-pass, trigger list unchanged; Leo re-runs the job after labelling. Unblocks #563 and #564 |
 | Analytics and access monitoring ADR (#646, epic #645) | this PR | In review: [ADR-0034](docs/adr/0034-analytics-and-access-monitoring.md). Pseudonymous 64-bit HMAC key; Umami by an own sender and GA4 by the server-side Measurement Protocol after consent, so no third-party script on the Pages origin and ADR-0024's rule stands (only `connect-src` + `https://gateway.umami.is`); Umami shares the blog's website (tag `cda`) and GA4 has its own property (Leo, 2026-11-12); server-side sign-in telemetry in `app.sign_in_event` (221 KB per 1,000 events, measured; 20,000-row cap, 5.5 MB with alerts, fits the post-#630 margin), DB-IP Lite country, heuristics on write. Built by #647–#650 and a `[workflows]` story |
+| Sign-in telemetry and analytics relay (#648, epic #645, ADR-0034) | this PR | In review: pseudonymous 64-bit HMAC keys (`ANALYTICS_KEY_SECRET`, off when unset, start-up fails when too short); `analyticsKey` on `GET /api/me`; `/health` `analytics` (`umamiWebsiteId`, `gaEnabled`); `app.sign_in_event` (expand-only) for every login outcome, through the audit writer, keys only (an unknown identifier as the key of its normalised form), UA family, DB-IP country when `GEOIP_COUNTRY_DB_PATH` is set (null until #658); `app.audit` failed logins no longer store the raw identifier; retention 90 days / 20,000 rows as one more `RetentionPurgeTimer` slot; `POST /api/analytics/ga` Measurement Protocol relay (2 s, best effort, one bucket token per call, no DB permit); R662-1 claim fix. Login rate limits unchanged |
