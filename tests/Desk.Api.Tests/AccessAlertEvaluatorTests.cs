@@ -26,6 +26,19 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
     internal static SignInEventRetention Retention(params (string Key, string? Value)[] settings) =>
         new(AnalyticsUnitTests.Config(settings), new FakeTimeProvider(PostgresApiFactory.Start), NullLogger<SignInEventRetention>.Instance);
 
+    /// <summary>
+    /// A sign-in retention for a writer under test, its clock at <paramref name="at"/> and its first, always-due purge
+    /// already spent, so a later purge only drops rows older than <paramref name="at"/> minus the window: never the
+    /// events the test writes at <paramref name="at"/>.
+    /// </summary>
+    internal static async Task<SignInEventRetention> SpentRetentionAsync(PostgresApiFactory api, DateTimeOffset at)
+    {
+        var retention = new SignInEventRetention(AnalyticsUnitTests.Config(), new FakeTimeProvider(at), NullLogger<SignInEventRetention>.Instance);
+        await using var db = api.NewContext();
+        Assert.NotNull(await retention.PurgeAfterWriteAsync(db, TestContext.Current.CancellationToken));
+        return retention;
+    }
+
     private static AccessAlertEvaluator Evaluator(AccessAlertOptions? options = null, SignInEventRetention? retention = null) =>
         new(options ?? Options(), retention ?? Retention(), NullLogger<AccessAlertEvaluator>.Instance);
 
@@ -95,7 +108,7 @@ public sealed class AccessAlertEvaluatorTests(PostgresApiFactory api)
         // KeysPerBatch 1: the second subject waits; a later batch of request-audit rows only still evaluates it.
         var e = Evaluator(Options((AccessAlertOptions.KeysPerBatchKey, "1"), (AccessAlertOptions.AccountFailuresKey, "2"), (AccessAlertOptions.AddressFailuresKey, "1000"), (AccessAlertOptions.AddressAccountsKey, "100")));
         var writer = new AuditWriter(new AuditQueue(), api.Services, AnalyticsUnitTests.Config(), api.Services.GetRequiredService<AuditRetention>(),
-            NullLogger<AuditWriter>.Instance, signInRetention: null, alerts: e);
+            NullLogger<AuditWriter>.Instance, await SpentRetentionAsync(api, T0), e);
         var (first, second, address) = (NewKey(), NewKey(), NewKey());
         await writer.WriteAsync([], [Ev(T0, first, address), Ev(T0.AddMinutes(1), first, address), Ev(T0, second, address), Ev(T0.AddMinutes(1), second, address)], Ct);
         Assert.Equal(2, e.PendingKeys); // the address and the second subject

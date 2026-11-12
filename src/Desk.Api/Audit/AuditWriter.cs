@@ -15,9 +15,12 @@ namespace Desk.Api.Audit;
 /// once every 24 h), and the <see cref="SignInEventRetention"/> purge when sign-in events were written and it is due.
 /// Then the <see cref="AccessAlertEvaluator"/> runs the breach heuristics on the saved events (ADR-0034 §6, #649): on
 /// write, bounded per batch, and a failure there never drops the batch, which is already saved.
+/// R668-4 (#669): both are required, like <see cref="AuditRetention"/>. A host that forgets
+/// <c>AddRetentionSlot&lt;SignInEventRetention&gt;()</c> or the evaluator fails to start instead of silently never purging
+/// sign-in events or never running the breach heuristics.
 /// </summary>
 public sealed class AuditWriter(AuditQueue queue, IServiceProvider services, IConfiguration config, AuditRetention retention, ILogger<AuditWriter> logger,
-    SignInEventRetention? signInRetention = null, AccessAlertEvaluator? alerts = null) : BackgroundService
+    SignInEventRetention signInRetention, AccessAlertEvaluator alerts) : BackgroundService
 {
     public const int MaxBatch = 500;
     public const string FlushConfigKey = "AUDIT_FLUSH_SECONDS";
@@ -70,12 +73,12 @@ public sealed class AuditWriter(AuditQueue queue, IServiceProvider services, ICo
             db.SignInEvents.AddRange(signIns);
             await db.SaveChangesAsync(ct);
             await PurgeAsync(db, ct);
-            if (signIns.Count > 0 && signInRetention is not null)
+            if (signIns.Count > 0)
             {
                 signInRetention.Written(signIns.Count);
                 await PurgeSignInsAsync(signInRetention, db, ct);
             }
-            if (alerts is not null && (signIns.Count > 0 || alerts.PendingKeys > 0))
+            if (signIns.Count > 0 || alerts.PendingKeys > 0)
                 await EvaluateAlertsAsync(alerts, db, signIns, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

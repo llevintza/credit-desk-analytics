@@ -117,7 +117,7 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
         services.AddDbContextFactory<AppDbContext>(o => o.UseNpgsql(api.ConnectionString));
         await using var sp = services.BuildServiceProvider();
         var writer = new AuditWriter(new AuditQueue(), sp, AnalyticsUnitTests.Config(), new AuditRetention(AnalyticsUnitTests.Config(), time, NullLogger<AuditRetention>.Instance),
-            NullLogger<AuditWriter>.Instance, signIns);
+            NullLogger<AuditWriter>.Instance, signIns, AuditTests.Alerts());
 
         await writer.WriteAsync([], [.. Enumerable.Range(0, 3).Select(_ => Event(PostgresApiFactory.Start, subject))], Ct);
         Assert.Equal(3, await CountAsync(subject));
@@ -164,7 +164,7 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
         await using var sp = services.BuildServiceProvider();
         var logger = new ListLogger<AuditWriter>();
         var writer = new AuditWriter(new AuditQueue(), sp, AnalyticsUnitTests.Config(), new AuditRetention(AnalyticsUnitTests.Config(), time, NullLogger<AuditRetention>.Instance),
-            logger, Retention(time));
+            logger, Retention(time), AuditTests.Alerts());
 
         await writer.WriteAsync([], [Event(PostgresApiFactory.Start, subject)], Ct);
         Assert.Equal(1, await CountAsync(subject));
