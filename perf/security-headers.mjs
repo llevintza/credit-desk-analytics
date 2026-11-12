@@ -53,9 +53,8 @@ export function cspRows(target, text, { frameAncestors, connect = [] }) {
 }
 
 /**
- * The hosts the API-served copy may connect to besides its own origin: Umami's collection API, for the SPA's own
- * sender (ADR-0034 §3, #647). The Pages copy's meta CSP gains the same host in its own [workflows] story (#657),
- * which updates pagesRows with it.
+ * The hosts the app may connect to besides its own origin: Umami's collection API, for the SPA's own sender
+ * (ADR-0034 §3). Both copies name it: the API-served CSP (#647) and the Pages meta CSP after the API origin (#657).
  */
 export const APP_CONNECT = ['https://gateway.umami.is'];
 
@@ -98,7 +97,7 @@ export function pagesRows(target, html, { apiOrigin, bundle, headers }) {
   const csp = metaContent(html, 'http-equiv', 'content-security-policy');
   const rows = [
     row(target, 'meta CSP present', csp, !!csp),
-    ...cspRows(target, csp, { frameAncestors: false, connect: apiOrigin ? [apiOrigin] : [] }),
+    ...cspRows(target, csp, { frameAncestors: false, connect: [...(apiOrigin ? [apiOrigin] : []), ...APP_CONNECT] }),
     row(target, 'meta referrer same-origin', metaContent(html, 'name', 'referrer'), metaContent(html, 'name', 'referrer') === 'same-origin'),
     row(target, 'frame guard in the main bundle', bundle === undefined ? undefined : bundle.includes(FRAME_GUARD_TEXT) ? 'present' : 'absent',
       !!bundle?.includes(FRAME_GUARD_TEXT)),
