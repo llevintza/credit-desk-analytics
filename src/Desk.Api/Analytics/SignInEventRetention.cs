@@ -16,8 +16,10 @@ namespace Desk.Api.Analytics;
 /// <item><b>When idle:</b> one more slot on the shared <see cref="RetentionPurgeTimer"/> (#654): a clock-only
 /// <see cref="IsDue"/>, force-claimed in the same wake as the other slots, never a timer or a daily wake of its own.</item>
 /// </list>
-/// Any setting that isn't a whole number in its range keeps the default, with a warning. #649 adds
-/// <c>app.access_alert</c>'s cap to this slot.
+/// <item><c>app.access_alert</c> (#649) shares the slot: alerts whose <c>last_at</c> is older than the same window go,
+/// then, above <c>ACCESS_ALERT_MAX_ROWS</c> (2,000, 100–5,000), the oldest acknowledged alerts and then the oldest open
+/// ones. <see cref="AccessAlertEvaluator"/> also trims to the cap as soon as it adds an alert.</item>
+/// Any setting that isn't a whole number in its range keeps the default, with a warning.
 /// </summary>
 public sealed class SignInEventRetention : IRetentionSlot
 {
@@ -26,6 +28,8 @@ public sealed class SignInEventRetention : IRetentionSlot
     public const int DefaultDays = 90, MinDays = 1, MaxDays = 365;
     public const int DefaultMaxRows = 20_000, MinMaxRows = 1_000, MaxMaxRows = 40_000;
     public const int EarlyPurgeAfterWrites = 2_000;
+    public const string AlertMaxRowsConfigKey = "ACCESS_ALERT_MAX_ROWS";
+    public const int DefaultAlertMaxRows = 2_000, MinAlertMaxRows = 100, MaxAlertMaxRows = 5_000;
     public static readonly TimeSpan PurgeInterval = TimeSpan.FromHours(24);
     /// <summary>Rows per DELETE: the whole table at its cap fits in two, each far under the 10 s command timeout.</summary>
     public const int DefaultBatchSize = 10_000;
@@ -38,7 +42,11 @@ public sealed class SignInEventRetention : IRetentionSlot
         _claim = new RetentionClaim(time, PurgeInterval);
         Window = TimeSpan.FromDays(Setting(config, logger, DaysConfigKey, DefaultDays, MinDays, MaxDays));
         MaxRows = Setting(config, logger, MaxRowsConfigKey, DefaultMaxRows, MinMaxRows, MaxMaxRows);
+        AlertMaxRows = Setting(config, logger, AlertMaxRowsConfigKey, DefaultAlertMaxRows, MinAlertMaxRows, MaxAlertMaxRows);
     }
+
+    /// <summary>The newest this many access alerts are kept (ADR-0034 §6).</summary>
+    public int AlertMaxRows { get; }
 
     /// <summary>Rows with <c>at</c> older than now minus this window are purged.</summary>
     public TimeSpan Window { get; }
@@ -72,7 +80,10 @@ public sealed class SignInEventRetention : IRetentionSlot
             var written = Interlocked.Exchange(ref _writtenSinceClaim, 0);
             try
             {
-                return await ByAgeAsync(db, lease.Now - Window, ct) + await ByCapAsync(db, ct);
+                var cutoff = lease.Now - Window;
+                return await ByAgeAsync(db, cutoff, ct) + await ByCapAsync(db, ct)
+                    + await db.AccessAlerts.Where(a => a.LastAt < cutoff).ExecuteDeleteAsync(ct)
+                    + await AccessAlertEvaluator.TrimAsync(db, AlertMaxRows, ct);
             }
             catch when (releaseOnFailure)
             {
@@ -120,7 +131,7 @@ public sealed class SignInEventRetention : IRetentionSlot
     async Task<bool> IRetentionSlot.PurgeOnTimerAsync(AppDbContext db, bool releaseOnFailure, ILogger logger, CancellationToken ct)
     {
         if (await PurgeAsync(db, force: true, releaseOnFailure, ct) is not { } deleted) return false;
-        logger.LogInformation("Purged {Count} sign-in events (older than {Days} days or over {Max} rows; timer).", deleted, Window.TotalDays, MaxRows);
+        logger.LogInformation("Purged {Count} sign-in events and access alerts (older than {Days} days or over {Max} and {AlertMax} rows; timer).", deleted, Window.TotalDays, MaxRows, AlertMaxRows);
         return true;
     }
 

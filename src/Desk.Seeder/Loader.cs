@@ -31,7 +31,7 @@ public static class Loader
     /// and accounts (README §7.1).</summary>
     public static readonly string[] UntouchedTables =
     [
-        "app.__ef_migrations_history", "app.seed_metadata", "app.audit", "app.preset", "app.portfolio_grant", "app.access_request", "app.sign_in_event",
+        "app.__ef_migrations_history", "app.seed_metadata", "app.audit", "app.preset", "app.portfolio_grant", "app.access_request", "app.sign_in_event", "app.access_alert",
         "auth.users", "auth.roles", "auth.user_roles", "auth.user_claims", "auth.user_logins", "auth.user_tokens", "auth.role_claims",
         "auth.data_protection_keys", "auth.sessions",
     ];

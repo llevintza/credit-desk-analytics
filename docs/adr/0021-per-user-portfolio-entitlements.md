@@ -230,6 +230,12 @@ README §6 P4 and this ADR's rule list "deals" among portfolio-owned data. Phase
 - **R4:** `EntitlementClassificationTests.Exempt` lists the path with this reason. If the relay ever adds portfolio-owned values to what it forwards, this exemption lapses.
 - **`GET /api/me`** keeps its exemption: its new `analyticsKey` is the caller's own pseudonymous key (ADR-0034 §1).
 
+## Amendment (2026-11-12, #649): the Access monitor
+
+- **`/api/admin/access-monitor`** and its four sub-paths (`/summary`, `/alerts/{id}/acknowledge`, `/accounts`, `/lookup`; `src/Desk.Api/Admin/AccessMonitorEndpoints.cs`, ADR-0034 §6) are **exempt**, like `/api/admin/usage`. They are admin only and return sign-in counts per pseudonymous key, access alerts, recent attempts (keys, outcome, country, browser/OS family), the key → account mapping (emails and keys) and an identifier's key. They read only `app.sign_in_event`, `app.access_alert` and `auth.users`, never a portfolio-owned table.
+- **R1 allowlist:** no entry. No handler takes `IPortfolioEntitlements` or reads the unscoped portfolio list.
+- **R4:** `EntitlementClassificationTests.Exempt` lists each path with this reason. If any of them ever returns portfolio ids or portfolio-owned rows, its exemption lapses.
+
 ## Implementation (2026-10-16, #122)
 
 What #122 built, and where it differs in detail from the text above. Nothing here changes a ruling.
