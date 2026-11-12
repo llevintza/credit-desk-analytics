@@ -3,10 +3,10 @@ import { adminTest as test, expect } from './session';
 import { watchConsole } from './helpers';
 
 /**
- * #649 (ADR-0034 §6): the admin "Access monitor" page against the local stack, as the run's throwaway admin. The e2e
- * compose override passes ANALYTICS_KEY_SECRET through from the caller's environment: unset (CI), the telemetry is off
- * and the page says so; set to a locally generated value, the admin's own sign-ins show under its key, and the audited
- * account map and lookup resolve it. Local stack only.
+ * #649 (ADR-0034 §6): the admin "Access monitor" page against the local stack, as the run's throwaway admin. CI's
+ * stack has no ANALYTICS_KEY_SECRET: the telemetry is off and the page says so. A local run can add one more compose
+ * override file (outside the repo) with a generated secret: then the admin's own sign-ins show under its key, and the
+ * audited account map and lookup resolve it. Local stack only; no secret value is ever committed.
  */
 const admin = process.env.DESK_ADMIN_EMAIL ?? '';
 const dir = '../docs/screenshots';

@@ -3,8 +3,6 @@
 # on (AGENTS.md: off only in unit tests) — just sized for an automated user. DEV_FAULT_INJECTION lets the P3
 # e2e hold one insights source back with X-Debug-Delay-Ms (README §6 P3 acceptance); production never sets it.
 # AUDIT_FLUSH_SECONDS 1 (default 30, ADR-0022) lets the admin Usage spec see its own requests within a refresh (#278).
-# ANALYTICS_KEY_SECRET comes from the caller's environment, never a value here: unset (CI) keeps the sign-in telemetry
-# off; a locally generated one lets the Access monitor spec see its own sign-ins (#649).
 services:
   app:
     environment:
@@ -14,4 +12,3 @@ services:
       DEV_FAULT_INJECTION: "true"
       AUDIT_FLUSH_SECONDS: "1"
       ACCESS_REQUESTS_ENABLED: "true"
-      ANALYTICS_KEY_SECRET: "${ANALYTICS_KEY_SECRET:-}"
