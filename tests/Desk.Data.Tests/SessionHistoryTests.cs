@@ -72,11 +72,15 @@ public sealed class SessionHistoryTests
     [InlineData("FROM core.position_snapshot p JOIN core.deal d USING (deal_id)", " AS p JOIN core.deal")]
     [InlineData("FROM core.position_snapshot s JOIN core.portfolio p ON", " AS s JOIN core.portfolio")]
     [InlineData("FROM core.position_snapshot\n            WHERE as_of_date = @asOf", " AS position_snapshot\n            WHERE")]
+    [InlineData("FROM core.position_snapshot AS p JOIN core.deal d USING (deal_id)", ") AS p JOIN core.deal")]
+    [InlineData("FROM core.position_snapshot as s\n WHERE s.as_of_date = @asOf", ") AS s\n WHERE")]
     public void Rewrite_points_a_fixed_query_at_the_relation_and_keeps_its_alias(string sql, string expected)
     {
         var rewritten = SessionHistory.Rewrite(sql, "asOf");
         Assert.DoesNotContain("core.position_snapshot p", rewritten);
         Assert.Contains(expected, rewritten);
+        // R666-1: an explicit AS before the alias is not read as a missing alias (") AS position_snapshot AS p").
+        Assert.DoesNotContain(") AS position_snapshot AS", rewritten, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("h.as_of_date = @asOf", rewritten);
         Assert.StartsWith(sql[..sql.IndexOf("core.", StringComparison.Ordinal)], rewritten);
     }
