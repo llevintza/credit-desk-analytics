@@ -26,5 +26,8 @@ export const routes: Routes = [
       },
     ],
   },
+  // ADR-0034 §8: public, so the login page and the consent banner can both link to it. After the shell:
+  // no shell child matches 'privacy', so the router moves on to this route without running the shell's guard.
+  { path: 'privacy', loadComponent: () => import('./privacy/privacy').then((m) => m.Privacy), title: 'Privacy · Credit Desk Analytics' },
   { path: '**', redirectTo: '' },
 ];

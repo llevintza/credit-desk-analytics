@@ -28,6 +28,9 @@ public sealed class HardeningTests(PostgresApiFactory api)
         Assert.Equal(SecurityHeaders.AppCsp, res.Headers.GetValues("Content-Security-Policy").Single());
         Assert.DoesNotContain("unsafe-eval", SecurityHeaders.AppCsp);
         Assert.Contains("script-src 'self';", SecurityHeaders.AppCsp);
+        // ADR-0034 §3: exactly one host besides the origin, Umami's collection API; no Google host anywhere.
+        Assert.Contains("connect-src 'self' https://gateway.umami.is;", SecurityHeaders.AppCsp);
+        Assert.DoesNotContain("google", SecurityHeaders.AppCsp);
         Assert.Equal("nosniff", res.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("DENY", res.Headers.GetValues("X-Frame-Options").Single());
         Assert.Equal("same-origin", res.Headers.GetValues("Referrer-Policy").Single());

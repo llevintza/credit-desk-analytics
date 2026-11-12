@@ -2,6 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AnalyticsService } from '../core/analytics/analytics.service';
+import { ConsentBanner } from '../core/analytics/consent-banner';
 import { AuthService } from '../core/auth.service';
 import { HealthService } from '../core/health.service';
 import { KeyboardService } from '../core/keyboard.service';
@@ -25,7 +27,7 @@ export const navItems: NavItem[] = [
 /** The application shell (README §9.2): top bar, left nav, status bar and the global shortcuts (§9.3). */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ConsentBanner],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +39,7 @@ export class Shell {
   protected readonly status = inject(StatusService);
   protected readonly theme = inject(ThemeService);
   private readonly keyboard = inject(KeyboardService);
+  private readonly analytics = inject(AnalyticsService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -72,6 +75,9 @@ export class Shell {
    * Teardown unsubscribes the logout request on purpose: Shell only goes away on navigation to /login.
    */
   protected logout(): void {
+    // Counted and sent while the session can still authenticate the GA batch (ADR-0034 §2).
+    this.analytics.track('cda-logout');
+    this.analytics.flush();
     this.auth.logout().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => void this.router.navigate(['/login']),
       error: (e: unknown) => {

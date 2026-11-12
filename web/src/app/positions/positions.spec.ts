@@ -13,6 +13,7 @@ import { DeskApi } from '../data-access/desk-api';
 import { MarksOverlay } from './marks-overlay';
 import { PositionsQuery } from './positions-query';
 import { Positions, firstRowsMark } from './positions';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 /** Stands in for <ag-grid-angular> in jsdom: same inputs and outputs, no layout engine. */
 // eslint-disable-next-line @angular-eslint/component-selector -- must match the real grid's selector to stand in for it
@@ -365,6 +366,7 @@ describe('Positions page', () => {
     await ready();
     save(); // cancelled
     http.expectNone('/api/presets/positions');
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
     save();
     const req = http.expectOne((r) => r.method === 'PUT');
@@ -373,6 +375,7 @@ describe('Positions page', () => {
     await fixture.whenStable();
     expect(el.textContent).toContain('Desk view (mine)');
     expect(localStorage.getItem('desk.positions.preset')).toBe('Desk view');
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-preset-saved'); // no preset name: free text never leaves
 
     save();
     http.expectOne((r) => r.method === 'PUT').flush({ title: 'Invalid preset name' }, { status: 400, statusText: 'x' });
@@ -443,6 +446,7 @@ describe('Positions page', () => {
     const revoke = vi.fn();
     Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revoke });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
     const button = el.querySelector('[data-testid=export]') as HTMLButtonElement;
     button.click();
@@ -454,6 +458,7 @@ describe('Positions page', () => {
     expect(exportRequest).toHaveBeenCalledWith(['dv01', 'deal_name']); // on-screen order, not the preset's
     expect(click).toHaveBeenCalled();
     expect(revoke).toHaveBeenCalledWith('blob:x');
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-export-csv');
 
     button.click();
     http.expectOne('/api/positions/export').flush(new Blob(['busy']), { status: 429, statusText: 'x' });
