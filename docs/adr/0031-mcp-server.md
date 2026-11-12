@@ -21,7 +21,7 @@ The server has to fit rules the repo already has:
 
 The transport and backend:
 
-1. **(A) stdio server over the API.** A new console project `src/Desk.Mcp` built on the official C# MCP SDK (the `ModelContextProtocol` NuGet package, pinned at 2.3.0 in #554; re-pin deliberately, see "Revisit when"), with stdio transport: no listener and no port. Each tool is a typed call to one existing `/api` endpoint, signed in as a real account.
+1. **(A) stdio server over the API.** A new console project `src/Desk.Mcp` built on the official C# MCP SDK (the `ModelContextProtocol` NuGet package, pinned at 2.3.0 in #554 and re-pinned at 2.4.0 in #622: a minor release with no breaking API, bringing stdio cancellation and protocol-negotiation fixes; re-pin deliberately, see "Revisit when"), with stdio transport: no listener and no port. Each tool is a typed call to one existing `/api` endpoint, signed in as a real account.
 2. **(B) stdio server over a local database.** The same server reads through the `Desk.Data` repositories and `GridSqlBuilder` directly, with an `IPortfolioEntitlements` built for a named local account. The host is restricted to local ones.
 3. **(C) Remote streamable-HTTP endpoint at `/mcp` inside Desk.Api**, so hosted assistants can connect without a local install.
 4. **(D) stdio server straight to the production database (Neon)**, through `Desk.Data` with the app role's connection string.
@@ -117,13 +117,13 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    | `get_as_of_dates` (#554) | `GET /api/meta/as-of` | none | The loaded as-of dates, newest first. Not portfolio-owned. |
    | `list_columns` (#554) | `GET /api/meta/columns` | none | Name, group, type and aggregation per catalog column. |
    | `list_portfolios` (#554) | `GET /api/meta/portfolios` | none | The **entitled** portfolios only (ADR-0021). |
-   | `query_positions` (#555) | `POST /api/positions/query` | `as_of?`, `portfolios?` (intersected with the entitled set by the API), `columns?` (default: the Risk preset), `filters?` (the API's filter model), `sort?`, `limit?` (default 100, max 500) | `columns` header + row arrays, then the totals row over **all** filtered rows. The description says the totals mix net sums and gross \|MV\|- or face-weighted averages (README §8, #191, #459). |
-   | `get_positions_summary` (#555) | `POST /api/positions/query` (summary only) | as `query_positions`, without `limit` | The totals row only. |
-   | `get_fund_performance` (#556) | `GET /api/funds/{id}/performance` | `fund_id`, `from?`, `to?` (months) or `range?` | Monthly rows; all-or-nothing per the ADR-0021 fund amendment (refused when not every portfolio of the fund is entitled). |
-   | `list_insight_sources` (#556) | none (no request) | none | The five sources (`core`, `market`, `surveillance`, `pricing`, `reference`) and the aggregation grain of their grids. |
-   | `get_insight` (#556) | `GET /api/insights/{source}` | `source`, `grid?`, `as_of?`, `portfolios?`, `limit?` | Each grid as header + row arrays, capped per grid; scoped in SQL by the API. |
-   | `list_deals` (#556) | `GET /api/deals` | `as_of?`, `portfolios?`, `limit?` | Deals with the representative bond and the caller's holdings. The endpoint returns every deal from cache, and the server applies the row cap. |
-   | `get_deal` (#556) | `GET /api/deals/{id}` | `deal_id`, `as_of?`, `portfolios?` | Tranches, 12 months of surveillance, and the caller's scoped positions. 404 → a clean "no such deal". |
+   | `query_positions` (#555) | `POST /api/positions/query` | `as_of?`, `portfolios?` (intersected with the entitled set by the API), `columns?` (default: the Risk preset), `filters?` (the API's filter model), `sort?` (at most 5 keys, #626), `limit?` (default 100, max 500) | `columns` header + row arrays, then `totals` over **all** filtered rows and `totals_aggregation` naming each total's aggregation (#626). The description says the totals mix net sums and gross \|MV\|- or face-weighted averages (README §8, #191, #459). |
+   | `get_positions_summary` (#555) | `POST /api/positions/query` (summary only) | `as_of?`, `portfolios?`, `columns?`, `filters?` (as `query_positions`, without `sort` and `limit`) | `rows_matched`, `totals` and `totals_aggregation` only; no rows are read. |
+   | `get_fund_performance` (#556) | `GET /api/funds/{id}/performance` | `fund_id`, `range?` (`QTD`, `YTD`, `1Y`, `ITD` or `CUSTOM`; default `YTD`), `from?`, `to?` (months, `CUSTOM` only) | One row per month-end for the whole fund; all-or-nothing per the ADR-0021 fund amendment (refused as "No such fund" when not every portfolio of the fund is entitled). |
+   | `list_insight_sources` (#556) | none (no request) | none | The five sources (`core`, `market`, `surveillance`, `pricing`, `reference`) and the aggregation grain of their grids, compiled in: an unknown source or grid says to update `desk-mcp` (#637). |
+   | `get_insight` (#556) | `GET /api/insights/{source}` | `source`, `grid?`, `as_of?`, `portfolios?`, `limit?` (rows **per grid**) | Each grid as header + row arrays, capped per grid; scoped in SQL by the API. |
+   | `list_deals` (#556) | `GET /api/deals` | `as_of?`, `portfolios?`, `sector?`, `status?`, `held_only?` (#633), `limit?` | Deals with the representative bond and the caller's holdings. The endpoint returns every deal from cache; the server applies the `sector`/`status`/`held_only` filters (`rows_matched` counts after them) and the row cap. |
+   | `get_deal` (#556) | `GET /api/deals/{id}` | `deal_id`, `as_of?`, `portfolios?`, `limit?` (rows **per table**, #633) | Terms, then tranches, 12 months of surveillance and the caller's scoped positions, each a table capped at `limit`. 404 → a clean "no such deal". |
 
    **Not exposed:**
    - presets (they write);
@@ -143,6 +143,8 @@ The controls show a gap. On a server that isn't GitHub-shaped, `decideMcp` passe
    - **Bytes:** 65,536 bytes of UTF-8 per tool result.
    - **Row shape:** one `columns` header plus row arrays, not an object per row. Per the table above, that fits about 2.8 times the rows in the same bytes.
    - **Truncation flag:** when either cap cuts, the result says so: `truncated: true`, `truncated_by: "rows" | "bytes"`, `rows_returned`, and `rows_matched` when the endpoint reports it.
+   - **Multi-table results (#633):** `get_insight` and `get_deal` cap each table at its own `limit` first and then share the one 64 KB cap, cutting every table to the same largest row count that fits. Each table carries its own `truncated`, `truncated_by`, `rows_returned` and `rows_matched`, and the result carries a top-level `truncated` that is true when any table was cut.
+   - **This table is pinned (#637):** `ToolsTests` checks every registered tool's name and input names (and which are optional, marked `?`) against the table above.
 6. **Limits.**
    - A client-side token bucket of **30 requests/min**, half the per-account 60/min. The partitions are keyed on the account id (#361), so the SPA under the same account shares the bucket.
    - A **concurrency of 1**, matching the per-account limiter; that also keeps insights reads well inside their 5-in-flight partition.
