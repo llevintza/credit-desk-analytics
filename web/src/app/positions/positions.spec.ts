@@ -472,6 +472,53 @@ describe('Positions page', () => {
     expect(name).toBe('positions-2026-10-05.csv');
   });
 
+  it('opens a position\'s history on double-click or Enter, never for the Total row, and closes it on Esc (#629)', async () => {
+    const { fixture, el, http, grid, ready } = await render();
+    const gridEl = el.querySelector('ag-grid-angular')!;
+    const press = (init: KeyboardEventInit) => gridEl.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true }));
+    const options = fixture.componentInstance['gridOptions'];
+    const panel = () => el.querySelector('app-position-history');
+
+    press({ key: 'Enter' }); // before the grid is ready: nothing to open
+    options.onRowDoubleClicked!({ node: { rowPinned: 'bottom' }, data: { position_id: -1 } } as never);
+    options.onRowDoubleClicked!({ node: {}, data: { position_id: 'x' } } as never);
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+
+    options.onRowDoubleClicked!({ node: {}, data: { position_id: 41 } } as never);
+    await fixture.whenStable();
+    expect(panel()).not.toBeNull();
+    http.expectOne('/api/positions/41/history?asOf=2026-10-06');
+
+    press({ key: 'Escape' });
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    press({ key: 'Escape' }); // nothing open: no-op
+
+    await ready();
+    grid.getDisplayedRowAtIndex.mockReturnValue({ data: { position_id: 7 } });
+    press({ key: 'Enter', ctrlKey: true }); // a modified Enter is not the shortcut
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    press({ key: 'Enter' });
+    await fixture.whenStable();
+    expect(panel()).not.toBeNull();
+    http.expectOne('/api/positions/7/history?asOf=2026-10-06');
+
+    // Enter on the pinned Total row, or with no focused cell, leaves the open panel alone.
+    grid.getFocusedCell.mockReturnValue({ rowIndex: 0, rowPinned: 'bottom', column: { getColId: () => 'dv01' } });
+    press({ key: 'Enter' });
+    grid.getFocusedCell.mockReturnValue(null);
+    press({ key: 'Enter' });
+    await fixture.whenStable();
+    expect(panel()).not.toBeNull();
+    http.verify();
+
+    (el.querySelector('[data-testid="history-close"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+  });
+
   it('copies the focused cell on Ctrl+C (Community has no range copy)', async () => {
     const { el, grid, stub, ready } = await render();
     const writeText = vi.fn(() => Promise.resolve());

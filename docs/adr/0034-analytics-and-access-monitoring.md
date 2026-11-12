@@ -180,7 +180,7 @@ An attack can't grow either table past these numbers. The login endpoint takes 5
 
 - **API-served copy** (`SecurityHeaders.AppCsp`, #647): `connect-src 'self'` becomes `connect-src 'self' https://gateway.umami.is`. Nothing else changes: `script-src 'self'`, `img-src 'self' data:`.
 - **Pages copy** (the meta CSP that `pages.yml` writes): `connect-src 'self' <API origin>` becomes `connect-src 'self' <API origin> https://gateway.umami.is`. That edit is governed: it goes in its own `[workflows]` story, reviewed by Leo and Helms (Consequences). `pages-script-check.mjs` doesn't change: no script source, script element or `script-src` changes.
-- **How it fits ADR-0024:** the rule "no Pages site on the account loads untrusted third-party scripts" **stands unchanged**. This ADR amends ADR-0024 only in its "No HTTP security headers on Pages" consequence: the meta CSP's `connect-src` names one more exact host. A `connect-src` host can receive what our own code sends; it can't run code on the origin. `perf/security-headers.mjs` expectations follow the new string (#643 is in flight on that file; whichever lands second updates it).
+- **How it fits ADR-0024:** the rule "no Pages site on the account loads untrusted third-party scripts" **stands unchanged**. This ADR amends ADR-0024 only in its "No HTTP security headers on Pages" consequence: the meta CSP's `connect-src` names one more exact host. A `connect-src` host can receive what our own code sends; it can't run code on the origin. `perf/security-headers.mjs` (as changed by #643) updates its expected `connect-src` in #647.
 - No wildcard, no `'unsafe-inline'`, no `script-src` host. A later move to A4 would be a new ADR revision with Leo and Helms.
 
 ### 3a. Finding for Leo: the blog's Umami script already runs on this app's origin
@@ -213,7 +213,7 @@ So the blog's Umami script widens the ADR-0024 exposure today, independent of th
   - The ranges' upper ends are what the budget can take with nothing else growing: 40,000 rows ≈ 8.8 MB, which is already over the 7 MB margin, so raising past the default needs the §C re-check first.
 - **The purge** uses the ADR-0022 mechanism, with no timer or slot of its own:
   - **After a write:** when a sign-in event batch is written and a purge is due. It is due at most once per 24 h per process, or early once **2,000** events have been written since the last purge.
-  - **When idle:** `app.sign_in_event` and `app.access_alert` join the **shared idle timer of #652** as one more slot. When any slot is due, that timer runs every slot and force-claims the rest in the same wake: an `IsDue` clock check, never a second daily wake.
+  - **When idle:** `app.sign_in_event` and `app.access_alert` join the **shared idle timer of #652** (`AccessRequestPurgeTimer`, ADR-0022 amendment 2026-11-11) as one more slot. When any slot is due, that timer runs every slot and force-claims the rest in the same wake: an `IsDue` clock check, never a second daily wake.
   - **Order:** old rows by `at`, then, above the cap, the oldest rows by `id`, in batches that each commit.
   - **Peaks:** the event table peaks at 22,000 rows ≈ 4.87 MB, and the alert table at 2,000 rows ≈ 0.65 MB (§C).
 - README §5.4 gains both rows when #648 lands. #648's acceptance criteria include a `size-report` (or a local seeded stack) showing the database stays under 350 MB with both tables filled to their caps.

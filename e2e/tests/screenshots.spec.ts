@@ -57,6 +57,19 @@ for (const theme of ['dark', 'light'] as const) {
     await page.screenshot({ path: `${dir}/positions-live-${theme}.png` });
   });
 
+  test(`screenshots: position daily history, ${theme}`, async ({ page }) => {
+    // #629: a row's history panel under the grid, on the daily NYSE-session window.
+    await page.goto('/positions');
+    await setTheme(page, theme);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await gridReady(page);
+    await page.locator('[row-index="0"] [col-id=deal_name]').first().dblclick();
+    await expect(page.getByTestId('history-caption')).toContainText('NYSE sessions');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${dir}/positions-history-${theme}.png` });
+  });
+
   test(`screenshots: login, ${theme}`, async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1600, height: 900 } }); // no session
     await page.goto('/login');

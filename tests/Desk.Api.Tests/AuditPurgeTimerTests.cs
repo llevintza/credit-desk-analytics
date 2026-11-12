@@ -1,3 +1,4 @@
+using Desk.Api.AccessRequests;
 using Desk.Api.Audit;
 using Desk.Data.App;
 using Microsoft.EntityFrameworkCore;
@@ -9,17 +10,18 @@ using Microsoft.Extensions.Time.Testing;
 namespace Desk.Api.Tests;
 
 /// <summary>
-/// #193: the retention purge also runs on a timer, so idle periods drain old rows. These tests need no database;
-/// the backlog and idle-period tests are in <see cref="AuditRetentionTests"/> (Testcontainers).
+/// #193: the audit retention purge also runs on a timer, so idle periods drain old rows. Since #639 that timer is the
+/// one idle purge timer, <see cref="AccessRequestPurgeTimer"/>, shared with the access-request purge. These tests need
+/// no database; the backlog and idle-period tests are in <see cref="AuditRetentionTests"/> (Testcontainers).
 /// </summary>
 public sealed class AuditPurgeTimerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    internal static AuditPurgeTimer Timer(IServiceProvider services, AuditRetention retention, TimeProvider time,
-        ILogger<AuditPurgeTimer> logger, string? checkMinutes = null) => new(services,
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AuditPurgeTimer.CheckConfigKey] = checkMinutes }).Build(),
-        retention, time, logger);
+    internal static AccessRequestPurgeTimer Timer(IServiceProvider services, AuditRetention retention, TimeProvider time,
+        ILogger<AccessRequestPurgeTimer> logger, string? checkMinutes = null) => new(services,
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AccessRequestPurgeTimer.CheckConfigKey] = checkMinutes }).Build(),
+        retention, AccessRequestRetentionTests.Retention(time), time, logger);
 
     /// <summary>A pooled factory pointed at a closed port: every query fails fast.</summary>
     private static ServiceProvider DeadDatabase()
@@ -45,7 +47,7 @@ public sealed class AuditPurgeTimerTests
         using var timer = Timer(new ServiceCollection().BuildServiceProvider(), AuditTests.Retention(), TimeProvider.System, logger, value);
 
         Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), timer.CheckEvery);
-        Assert.Equal(warned, logger.Lines.Any(l => l.Level == LogLevel.Warning && l.Text.Contains(AuditPurgeTimer.CheckConfigKey)));
+        Assert.Equal(warned, logger.Lines.Any(l => l.Level == LogLevel.Warning && l.Text.Contains(AccessRequestPurgeTimer.CheckConfigKey)));
     }
 
     [Fact]
@@ -60,7 +62,7 @@ public sealed class AuditPurgeTimerTests
         Assert.Empty(logger.Lines); // nothing at start: a cold start never touches the database
 
         // The first tick is due and the database is down; the next two ticks retry it (MaxQuickRetries = 2).
-        for (var attempt = 1; attempt <= 1 + AuditPurgeTimer.MaxQuickRetries; attempt++)
+        for (var attempt = 1; attempt <= 1 + AccessRequestPurgeTimer.MaxQuickRetries; attempt++)
         {
             await TickAsync(timer, time);
             Assert.Equal(attempt, logger.Failures);
@@ -79,7 +81,7 @@ public sealed class AuditPurgeTimerTests
     }
 
     /// <summary>Advances one check interval and waits until the timer has run that check.</summary>
-    internal static async Task TickAsync(AuditPurgeTimer timer, FakeTimeProvider time)
+    internal static async Task TickAsync(AccessRequestPurgeTimer timer, FakeTimeProvider time)
     {
         var checks = timer.Checks;
         time.Advance(timer.CheckEvery);
@@ -122,15 +124,21 @@ public sealed class AuditPurgeTimerTests
         Assert.True(condition(), $"timed out: {state}");
     }
 
-    internal sealed class CapturingLogger : ILogger<AuditPurgeTimer>
+    internal sealed class CapturingLogger : ILogger<AccessRequestPurgeTimer>
     {
         public override string ToString() { lock (Lines) return string.Join(" | ", Lines); }
 
         public List<(LogLevel Level, string Text)> Lines { get; } = [];
 
+        /// <summary>Audit purge failures, and checks that failed before either purge started.</summary>
         public int Failures
         {
-            get { lock (Lines) return Lines.Count(l => l.Text.Contains("purge failed")); }
+            get { lock (Lines) return Lines.Count(l => l.Text.StartsWith("Audit retention purge failed") || l.Text.StartsWith("Retention purge failed")); }
+        }
+
+        public List<(LogLevel Level, string Text)> Audit
+        {
+            get { lock (Lines) return [.. Lines.Where(l => l.Text.Contains("audit entries"))]; }
         }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

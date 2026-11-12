@@ -48,7 +48,6 @@ builder.Services.AddSingleton<DemoAccountOptions>();
 builder.Services.AddSingleton<AccessRequestRetention>();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
-builder.Services.AddHostedService<AuditPurgeTimer>();
 builder.Services.AddHostedService<AccessRequestPurgeTimer>();
 // The read side the MCP server's local-DB mode shares (ADR-0031 §3, #558): see DeskReadServices below.
 builder.Services.AddDeskReadServices(builder.Configuration);
@@ -123,6 +122,7 @@ app.MapHealthEndpoints();
 api.MapAuthEndpoints();
 api.MapMetaEndpoints();
 api.MapPositionsEndpoints();
+api.MapPositionHistoryEndpoints();
 api.MapFundEndpoints();
 api.MapInsightsEndpoints();
 api.MapDealEndpoints();
@@ -154,6 +154,7 @@ public static class DeskReadServices
         services.AddSingleton<GridRepository>();
         services.AddSingleton<FundRepository>();
         services.AddSingleton<DealRepository>();
+        services.AddSingleton<Desk.Data.History.PositionHistoryRepository>();
         services.AddSingleton(InsightsOptions.From(config));
         services.AddSingleton<InsightsRepository>();
         services.AddSingleton<MetaRepository>();

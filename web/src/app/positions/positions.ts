@@ -15,6 +15,7 @@ import { columnDefs, totalLabel } from './column-defs';
 import { deskGridTheme, registerGridModules } from './grid-setup';
 import { Mark, MarkTotals, markedColumnIds } from './marks';
 import { MarksOverlay, OverlayStatus } from './marks-overlay';
+import { PositionHistoryPanel } from './position-history';
 import { PositionsQuery } from './positions-query';
 import { initialPreset, nextPreset, page, presetColumnState } from './presets';
 
@@ -35,11 +36,12 @@ export const firstRowsMark = 'positions:first-rows';
 
 /**
  * P1 Start-of-day Positions (README §6): AG Grid Community, Infinite Row Model, only the displayed columns are
- * requested, a pinned summary row over every filtered row, presets, quick filter and CSV export.
+ * requested, a pinned summary row over every filtered row, presets, quick filter and CSV export. Double-click a row
+ * (or press Enter on it) for its daily history under the grid (#629); Esc closes it.
  */
 @Component({
   selector: 'app-positions',
-  imports: [AgGridAngular],
+  imports: [AgGridAngular, PositionHistoryPanel],
   templateUrl: './positions.html',
   styleUrl: './positions.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,6 +74,8 @@ export class Positions {
   private readonly rowsByBond = new Map<number, Set<string>>();
   private flashedTotals: MarkTotals | null = null;
   protected readonly liveLabel = computed(() => liveLabels[this.overlay.status()](this.overlay.bonds()));
+  /** The position whose history panel is open (#629), or null. */
+  protected readonly historyId = signal<number | null>(null);
 
   protected readonly gridOptions: GridOptions = {
     theme: deskGridTheme,
@@ -85,7 +89,16 @@ export class Positions {
     suppressColumnVirtualisation: false, // README §6: never disable column virtualization
     animateRows: false,
     rowClassRules: { 'summary-row': (p) => p.node.rowPinned === 'bottom' },
+    // #629: a row's history opens under the grid. Grid options, not a new column: the requested column set, presets
+    // and the CSV stay exactly as they are.
+    onRowDoubleClicked: (e) => this.openHistory(e.node.rowPinned ? undefined : e.data),
   };
+
+  /** Opens the history of the position in <paramref name="row"/>; the pinned Total row (id -1) has none. */
+  protected openHistory(row: { position_id?: unknown } | undefined): void {
+    const id = row?.position_id;
+    if (typeof id === 'number' && id > 0) this.historyId.set(id);
+  }
 
   constructor() {
     this.query.onViewChanged = () => {
@@ -304,6 +317,15 @@ export class Positions {
 
   /** Ctrl+C copies the focused cell (Community has no range selection: README §9.3 documents the limit). */
   protected onKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.historyId() !== null) {
+      this.historyId.set(null);
+      return;
+    }
+    if (event.key === 'Enter' && this.grid && !event.ctrlKey && !event.metaKey) {
+      const focused = this.grid.getFocusedCell();
+      if (focused && !focused.rowPinned) this.openHistory(this.grid.getDisplayedRowAtIndex(focused.rowIndex)?.data);
+      return;
+    }
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c' || !this.grid) return;
     const cell = this.grid.getFocusedCell();
     if (!cell) return;

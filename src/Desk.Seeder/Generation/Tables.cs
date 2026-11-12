@@ -5,11 +5,28 @@ namespace Desk.Seeder.Generation;
 
 public sealed record Position(long PositionId, Portfolio Portfolio, Bond Bond, Deal Deal, decimal Face, BondAnalytics Analytics, int AccruedDays, int Seq, double BookPrice);
 
+/// <summary>The narrow <c>core.position_history</c> values of one position on one date.</summary>
+public readonly record struct NarrowValues(decimal MarketValue, decimal Face, double Price, double SpreadBp, decimal Dv01, decimal Cs01,
+    double Wal, decimal PnlMtd);
+
 /// <summary>Row generators for every seeded table. Each table draws from its own RNG stream (see <see cref="Rng.For"/>).</summary>
-public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
+/// <param name="historySessions">How many NYSE sessions of daily narrow history end at the as-of date (#629).</param>
+public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u, int historySessions = Tables.DefaultHistorySessions)
 {
+    /// <summary>The default daily-history window: 22 NYSE sessions, the largest that keeps a scale-1.0 database under the
+    /// 350 MB budget and the next reseed's peak under the 700 MB cap (#629, ADR-0033 amendment).</summary>
+    public const int DefaultHistorySessions = 22;
+
+    /// <summary>The largest window <c>--history-sessions</c> accepts: about a year of sessions.</summary>
+    public const int MaxHistorySessions = 260;
+
     public DateOnly AsOf { get; } = asOf;
     public DateOnly PriorBusinessDay { get; } = PreviousBusinessDay(asOf);
+
+    /// <summary>The daily-history window: the <c>historySessions</c> NYSE sessions ending at the as-of date, newest first.</summary>
+    public IReadOnlyList<DateOnly> HistorySessionDates { get; } = historySessions is < 0 or > MaxHistorySessions
+        ? throw new ArgumentOutOfRangeException(nameof(historySessions), historySessions, $"must be in [0, {MaxHistorySessions}]")
+        : BusinessDaysBack(asOf, historySessions).ToList();
     private int Scaled(int n, int min = 1) => Math.Max(min, (int)Math.Round(n * scale));
 
     /// <summary>The last NYSE trading day strictly before <paramref name="d"/> (holidays skipped, ADR-0033).</summary>
@@ -87,6 +104,8 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
         var rng = Rng.For(seed, prior ? "snapshot-prior" : "snapshot");
         var cols = ColumnCatalog.PositionSnapshot;
         var index = cols.Select((c, i) => (c.Name, i)).ToDictionary(x => x.Name, x => x.i);
+        int mvIdxN = index["market_value"], faceIdxN = index["current_face"], priceIdxN = index["price"], spreadIdxN = index["spread_bp"],
+            dv01IdxN = index["dv01"], cs01IdxN = index["cs01"], walIdxN = index["wal"], pnlIdxN = index["pnl_total_mtd"];
 
         // Portfolio MV totals for pct_of_portfolio_mv (two passes over the same deterministic data).
         var rows = new List<object?[]>(Positions.Count);
@@ -178,6 +197,8 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
             Set("last_trade_date", NyseCalendar.OnOrBefore(date.AddDays(-rng.Int(0, 400)))); Set("analyst", $"analyst{(pos.Deal.DealId % 8) + 1:00}");
             rows.Add(r);
         }
+        _snapshotNarrow[date] = rows.Select(r => new NarrowValues((decimal)r[mvIdxN]!, (decimal)r[faceIdxN]!, (double)r[priceIdxN]!,
+            (double)r[spreadIdxN]!, (decimal)r[dv01IdxN]!, (decimal)r[cs01IdxN]!, (double)r[walIdxN]!, (decimal)r[pnlIdxN]!)).ToArray();
 
         var pctIdx = index["pct_of_portfolio_mv"];
         var mvIdx = index["market_value"];
@@ -190,8 +211,84 @@ public sealed class Tables(int seed, double scale, DateOnly asOf, Universe u)
         return rows;
     }
 
-    /// <summary>Narrow month-end history (about 24 month-ends × positions): the "old data traders use".</summary>
+    private readonly Dictionary<DateOnly, NarrowValues[]> _snapshotNarrow = [];
+
+    /// <summary>The snapshot's narrow values per position (in <see cref="Positions"/> order) on the as-of or prior date.
+    /// Filled as a side effect of <see cref="PositionSnapshotRows"/>, so the seeder (which loads the snapshot first) builds
+    /// each snapshot once.</summary>
+    public IReadOnlyList<NarrowValues> SnapshotNarrow(DateOnly date)
+    {
+        if (!_snapshotNarrow.TryGetValue(date, out var values))
+        {
+            _ = PositionSnapshotRows(date);
+            values = _snapshotNarrow[date];
+        }
+        return values;
+    }
+
+    /// <summary>
+    /// All narrow history: the month-end series plus the daily window (#629). The window replaces the month-end series
+    /// over its whole span: a month-end on a session keeps the daily row, and a calendar month-end on a weekend or holiday
+    /// inside the span (2026-10-31, a Saturday) gets no row, so the window is one unbroken run of sessions.
+    /// </summary>
     public IEnumerable<object?[]> PositionHistoryRows()
+    {
+        if (HistorySessionDates.Count == 0) return MonthEndHistoryRows();
+        var windowStart = HistorySessionDates[^1];
+        return MonthEndHistoryRows().Where(r => (DateOnly)r[0]! < windowStart).Concat(DailyHistoryRows());
+    }
+
+    /// <summary>
+    /// Narrow daily history for every NYSE session in <see cref="HistorySessionDates"/> (#629). The as-of and prior-day rows
+    /// carry the wide snapshot's values for those dates; older sessions walk backwards from the prior day: a spread move,
+    /// the price move it implies through spread duration plus a little noise, and month-to-date P&amp;L that unwinds each
+    /// session's P&amp;L within a month and restarts in the month before. Face stays at the current face over the window.
+    /// </summary>
+    public IEnumerable<object?[]> DailyHistoryRows()
+    {
+        var sessions = HistorySessionDates;
+        if (sessions.Count == 0) yield break;
+        var rng = Rng.For(seed, "history-daily");
+        var asOfValues = SnapshotNarrow(AsOf);
+        var priorValues = sessions.Count > 1 ? SnapshotNarrow(PriorBusinessDay) : null;
+        for (var p = 0; p < Positions.Count; p++)
+        {
+            var pos = Positions[p];
+            var a = pos.Analytics;
+            var equity = pos.Bond.CouponType == "RESIDUAL";
+            var spreadVol = equity ? 12.0 : 1.2 * (1 + pos.Bond.RatingRank * 0.3);
+            NarrowValues v = asOfValues[p];
+            yield return Row(sessions[0], pos.PositionId, v);
+            if (priorValues is null) continue;
+            v = priorValues[p];
+            yield return Row(sessions[1], pos.PositionId, v);
+            for (var i = 2; i < sessions.Count; i++)
+            {
+                var newer = sessions[i - 1];
+                var day = sessions[i];
+                var spreadMove = rng.Normal(0, spreadVol);
+                var priceMove = -a.SpreadDuration * spreadMove / 100 + rng.Normal(0, 0.04);
+                var price = Math.Clamp(v.Price - priceMove, 20, 110);
+                var spread = Math.Max(10, v.SpreadBp - spreadMove);
+                var mv = Math.Round(v.Face * (decimal)price / 100m, 2);
+                var carry = Math.Round(v.MarketValue * (decimal)a.CouponCurrent / 252m, 2);
+                var pnl = day.Month == newer.Month
+                    ? v.PnlMtd - (v.MarketValue - mv) - carry
+                    : Math.Round(mv * (decimal)rng.Normal(0.003, 0.012), 2);
+                var mvD = (double)mv;
+                v = new NarrowValues(mv, v.Face, Math.Round(price, 4), Math.Round(spread, 1),
+                    Math.Round((decimal)(mvD * a.ModDuration / 10_000), 2), Math.Round((decimal)(mvD * a.SpreadDuration / 10_000), 2),
+                    Math.Round(a.Wal + (AsOf.DayNumber - day.DayNumber) / 365.25, 2), pnl);
+                yield return Row(day, pos.PositionId, v);
+            }
+        }
+
+        static object?[] Row(DateOnly d, long positionId, NarrowValues v) =>
+            [d, positionId, v.MarketValue, v.Face, v.Price, v.SpreadBp, v.Dv01, v.Cs01, v.Wal, v.PnlMtd];
+    }
+
+    /// <summary>Narrow month-end history (about 24 month-ends × positions): the "old data traders use".</summary>
+    public IEnumerable<object?[]> MonthEndHistoryRows()
     {
         var rng = Rng.For(seed, "history");
         var lastMonthEnd = MonthEnd(AsOf.Year, AsOf.Month) <= AsOf ? MonthEnd(AsOf.Year, AsOf.Month) : MonthEnd(AsOf.AddMonths(-1).Year, AsOf.AddMonths(-1).Month);

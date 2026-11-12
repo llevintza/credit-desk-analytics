@@ -6,8 +6,9 @@ namespace Desk.Api.Audit;
 /// <summary>
 /// Retention for <c>app.audit</c> (ADR-0022, #114): rows older than <c>AUDIT_RETENTION_DAYS</c> (default 90) are
 /// deleted at most once per <see cref="PurgeInterval"/>. <see cref="AuditWriter"/> runs the purge right after an
-/// insert, while the database is already awake; <see cref="AuditPurgeTimer"/> checks on a timer too, so rows age
-/// out while nobody writes (#193). Whichever comes first purges; the other finds the purge not due.
+/// insert, while the database is already awake; the idle purge timer (<see cref="AccessRequests.AccessRequestPurgeTimer"/>,
+/// shared with the access-request purge since #639) checks on a timer too, so rows age out while nobody writes (#193).
+/// Whichever comes first purges; the other finds the purge not due.
 /// Safe to call concurrently: the due check and the claim of the slot are one compare-and-swap, so two callers
 /// can't both purge in the same interval.
 /// </summary>
@@ -61,14 +62,21 @@ public sealed class AuditRetention
         PurgeIfDueAsync(db, PurgeBudget, releaseOnFailure: false, ct);
 
     /// <summary>
-    /// The purge with the caller's time <paramref name="budget"/>. <see cref="AuditPurgeTimer"/> passes
+    /// The purge with the caller's time <paramref name="budget"/>. The idle timer passes
     /// <see cref="TimeSpan.MaxValue"/> (it holds up no write, so it drains the whole backlog, still one batch per
     /// statement and commit) and <paramref name="releaseOnFailure"/>, so a failed purge is retried at its next check,
     /// not a day later.
     /// </summary>
-    internal async Task<int?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, CancellationToken ct)
+    internal Task<int?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, CancellationToken ct) =>
+        PurgeIfDueAsync(db, budget, releaseOnFailure, force: false, ct);
+
+    /// <summary>
+    /// As above; with <paramref name="force"/> the slot is claimed even when it isn't due, so the idle timer can run
+    /// this purge in the same wake as the access-request purge and keep the two slots in phase (#639).
+    /// </summary>
+    internal async Task<int?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, bool force, CancellationToken ct)
     {
-        if (!TryClaim(out var now, out var previous)) return null;
+        if (!TryClaim(force, out var now, out var previous)) return null;
         var cutoff = now - Window;
         var total = 0;
         DateTimeOffset? edge;
@@ -98,11 +106,14 @@ public sealed class AuditRetention
     private void Release(DateTimeOffset claimed, long previous) =>
         Interlocked.CompareExchange(ref _lastAttemptTicks, previous, claimed.UtcTicks);
 
-    private bool TryClaim(out DateTimeOffset now, out long previous)
+    /// <summary>Whether a purge is due now: a clock read, no database (#639: the idle timer checks before it opens a context).</summary>
+    internal bool IsDue => _time.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastAttemptTicks) >= PurgeInterval.Ticks;
+
+    private bool TryClaim(bool force, out DateTimeOffset now, out long previous)
     {
         now = _time.GetUtcNow();
         previous = Interlocked.Read(ref _lastAttemptTicks);
-        return now.UtcTicks - previous >= PurgeInterval.Ticks
+        return (force || now.UtcTicks - previous >= PurgeInterval.Ticks)
             && Interlocked.CompareExchange(ref _lastAttemptTicks, now.UtcTicks, previous) == previous;
     }
 }
