@@ -1,8 +1,10 @@
 /** DTOs of the Desk API (README §8). The only place the wire shapes are written down on the client. */
 
-export interface Health { status: string; version: string; maintenance?: boolean; }
+/** `analytics` is ADR-0034's runtime config (#648); absent until that ships, and on stacks with nothing configured. */
+export interface Health { status: string; version: string; maintenance?: boolean; analytics?: unknown; }
 
-export interface Me { email: string; roles: string[]; expiresAt: string; }
+/** `analyticsKey`: the pseudonymous key (ADR-0034 §1, #648), 16 hex characters; absent or null when it's off. */
+export interface Me { email: string; roles: string[]; expiresAt: string; analyticsKey?: string | null; }
 
 export interface AsOf { latest: string; dates: string[]; }
 
