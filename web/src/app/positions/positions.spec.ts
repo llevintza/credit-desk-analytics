@@ -549,6 +549,22 @@ describe('Positions page', () => {
     http.expectOne('/api/positions/7/history?asOf=2026-10-06');
   });
 
+  it('names the current face, not the original face, among an older session\'s values (#667)', async () => {
+    const { fixture, el, http } = await render();
+    const note = () => el.querySelector('[data-testid="older-session-note"]')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(note()).toBeUndefined(); // the latest wide date has no note
+    const scope = TestBed.inject(ScopeService);
+    scope.wide.set(['2026-10-06', '2026-10-05']);
+    scope.asOf.set('2026-09-30');
+    await fixture.whenStable();
+    http.match(() => true);
+    expect(note()).toBe(
+      "2026-09-30 is an older session of the daily history: market value, current face, price, spread, DV01, CS01, durations, " +
+        "WAL, MTD P&L and their 1-day changes are that day's; identity and terms are today's; the other 4 columns are kept " +
+        'for the two latest dates only and show n/a.',
+    );
+  });
+
   it('copies the focused cell on Ctrl+C (Community has no range copy)', async () => {
     const { el, grid, stub, ready } = await render();
     const writeText = vi.fn(() => Promise.resolve());
