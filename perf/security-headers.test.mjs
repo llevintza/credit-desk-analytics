@@ -116,16 +116,25 @@ test('parseArgs: --api is required, both take http(s) URLs, the API is reduced t
   assert.throws(() => parseArgs(['--nope', 'x']), /unknown argument --nope/);
 });
 
-test('isLocalHost: only loopback and the compose service names', () => {
-  for (const h of ['localhost', '127.0.0.1', '[::1]', 'app', 'postgres', 'LOCALHOST']) assert.equal(isLocalHost(h), true, h);
-  for (const h of ['example.test', 'localhost.example.test', '127.0.0.2', '10.0.0.1', 'app.onrender.com', 'llevintza.github.io', ''])
+test('isLocalHost: the loopback names only; bare compose names need DNS, so they are not local (#643)', () => {
+  for (const h of ['localhost', '127.0.0.1', '[::1]', 'LOCALHOST']) assert.equal(isLocalHost(h), true, h);
+  for (const h of ['app', 'postgres', 'APP', 'example.test', 'localhost.example.test', 'localhost.evil.com', '127.0.0.2', '10.0.0.1',
+    '::1', 'app.onrender.com', 'llevintza.github.io', ''])
     assert.equal(isLocalHost(h), false, h);
-  assert.deepEqual([...LOCAL_HOSTS], ['localhost', '127.0.0.1', '[::1]', 'app', 'postgres']);
+  assert.deepEqual([...LOCAL_HOSTS], ['localhost', '127.0.0.1', '[::1]']);
 });
 
 test('parseArgs: a non-local --api or --pages is refused unless --live is given', () => {
-  for (const url of ['http://localhost:8080', 'http://127.0.0.1:8066', 'http://[::1]:8080', 'http://app:8080'])
+  for (const url of ['http://localhost:8080', 'http://127.0.0.1:8066', 'http://[::1]:8080', 'http://[0:0:0:0:0:0:0:1]:8080'])
     assert.equal(parseArgs(['--api', url]).api, new URL(url).origin);
+  assert.equal(parseArgs(['--api', 'http://[0:0:0:0:0:0:0:1]:8080']).api, 'http://[::1]:8080');
+  // #643: a bare compose name or a lookalike of localhost is refused with the same message as any remote host.
+  for (const url of ['http://app:8080', 'http://postgres:5432', 'http://localhost.evil.com:8080'])
+    assert.throws(() => parseArgs(['--api', url]),
+      (e) => e.message.startsWith(`refusing --api ${new URL(url).origin}: local stacks only (localhost, 127.0.0.1 or [::1]); `), url);
+  assert.throws(() => parseArgs(['--api', 'http://localhost:8080', '--pages', 'http://app:4300/app/']),
+    /refusing --pages http:\/\/app:4300: local stacks only/);
+  assert.equal(parseArgs(['--live', '--api', 'http://app:8080']).api, 'http://app:8080');
   assert.deepEqual(parseArgs(['--api', 'http://localhost:8080', '--pages', 'http://127.0.0.1:4366/app/']),
     { api: 'http://localhost:8080', pages: 'http://127.0.0.1:4366/app/' });
   assert.throws(() => parseArgs(['--api', 'https://desk.example.test']),

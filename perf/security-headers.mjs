@@ -108,8 +108,12 @@ export function table(rows) {
     ...rows.map((r) => `| ${cell(r.target)} | ${cell(r.check)} | \`${cell(r.got)}\` | ${mark(r.ok)} |`)].join('\n');
 }
 
-/** The hosts a local stack answers on: loopback, and the docker-compose.yml service names. */
-export const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'app', 'postgres']);
+/**
+ * The hosts a local stack answers on: the loopback names only. A bare name such as a compose service (`app`,
+ * `postgres`) goes through DNS, and a resolver search domain can send it off the machine, so it needs `--live`
+ * like any other host (the #642 rule, #643). Compose publishes the app on localhost:8080.
+ */
+export const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Whether a URL hostname (as `new URL` gives it, so IPv6 in brackets) is a local stack. */
 export const isLocalHost = (hostname) => LOCAL_HOSTS.has(hostname.toLowerCase());
@@ -132,7 +136,7 @@ export function parseArgs(argv) {
   for (const k of ['api', 'pages']) {
     const url = out[k] && new URL(out[k]);
     if (url && !out.live && !isLocalHost(url.hostname))
-      throw new Error(`refusing --${k} ${url.origin}: local stacks only (localhost, 127.0.0.1, [::1] or a compose service); ` +
+      throw new Error(`refusing --${k} ${url.origin}: local stacks only (localhost, 127.0.0.1 or [::1]); ` +
         'the live-site check is a human run with --live (README §7.3)');
   }
   return out;
