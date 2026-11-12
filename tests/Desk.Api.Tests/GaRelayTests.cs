@@ -277,6 +277,72 @@ public sealed class GaRelayTests(PostgresApiFactory api)
         }
     }
 
+    private static GaForwarder Forwarder()
+    {
+        var config = AnalyticsUnitTests.Config();
+        return new GaForwarder(new Clients(new FakeGoogle()), new AnalyticsOptions(config, NullLogger<AnalyticsOptions>.Instance),
+            AnalyticsUnitTests.Keys(), new CountryLookup(config, NullLogger<CountryLookup>.Instance), new ClientAddress(false),
+            TimeProvider.System, new ListLogger<GaForwarder>());
+    }
+
+    [Fact]
+    public void The_spa_param_set_is_forwarded_unchanged()
+    {
+        // R668-2 (#669): every name #647 sends passes, with its value as sent.
+        const string json = """
+            {"client_id":"1","events":[{"name":"page_view","params":{
+              "page_location":"https://desk.example/deals/:id","page_title":"Deals","page_referrer":"https://news.example",
+              "utm_source":"newsletter","utm_medium":"email","utm_campaign":"launch",
+              "session_id":1731400000,"engagement_time_msec":120}}]}
+            """;
+        var batch = JsonSerializer.Deserialize<GaBatchRequest>(json)!;
+        Assert.Null(GaRelay.Validate(batch));
+        using var sent = JsonDocument.Parse(json);
+        using var doc = JsonDocument.Parse(Forwarder().Body(new DefaultHttpContext(), batch));
+
+        var expected = sent.RootElement.GetProperty("events")[0].GetProperty("params").EnumerateObject().Select(p => (p.Name, p.Value.GetRawText()));
+        var actual = doc.RootElement.GetProperty("events")[0].GetProperty("params").EnumerateObject().Select(p => (p.Name, p.Value.GetRawText()));
+        Assert.Equal(expected, actual);
+        Assert.Equal(GaRelay.AllowedParams.Order(StringComparer.Ordinal), actual.Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("search_term", "\"deal 42\"")] // not a name the SPA sends
+    [InlineData("user_email", "\"someone@example.com\"")]
+    [InlineData("page_title", "\"someone@example.com\"")] // an allowed name with an email-like value
+    [InlineData("page_location", "\"https://desk.example/deals?id=42\"")] // a URL with a query
+    [InlineData("page_referrer", "\"/deals?owner=someone\"")]
+    public void An_unknown_param_or_an_email_or_query_like_value_is_dropped_never_forwarded(string name, string value)
+    {
+        var batch = JsonSerializer.Deserialize<GaBatchRequest>(
+            $$$"""{"client_id":"1","events":[{"name":"page_view","params":{"{{{name}}}":{{{value}}},"session_id":7}}]}""")!;
+        Assert.Null(GaRelay.Validate(batch)); // well formed: dropped quietly, not a 400
+        var body = Encoding.UTF8.GetString(Forwarder().Body(new DefaultHttpContext(), batch));
+
+        using var doc = JsonDocument.Parse(body);
+        var forwarded = doc.RootElement.GetProperty("events")[0].GetProperty("params");
+        Assert.Equal(["session_id"], forwarded.EnumerateObject().Select(p => p.Name));
+        Assert.DoesNotContain(name, body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_relay_drops_unknown_params_end_to_end_and_still_answers_204()
+    {
+        var google = new FakeGoogle();
+        await using var host = Host(google);
+        var (client, user) = await SignedInAsync(host);
+        var res = await PostAsync(client,
+            $$$"""{"client_id":"1","events":[{"name":"page_view","params":{"page_title":"Deals","note":"free text","contact":"{{{user.Email}}}","session_id":7}}]}""");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        var (_, body) = Assert.Single(google.Requests);
+        using var doc = JsonDocument.Parse(body);
+        var forwarded = doc.RootElement.GetProperty("events")[0].GetProperty("params");
+        Assert.Equal(["page_title", "session_id"], forwarded.EnumerateObject().Select(p => p.Name));
+        Assert.DoesNotContain("free text", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(user.Email!, body, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task The_relay_client_writes_no_log_line_that_could_carry_the_secret()
     {
@@ -301,14 +367,32 @@ public sealed class GaRelayTests(PostgresApiFactory api)
         Assert.Equal(HttpStatusCode.NoContent, (await PostAsync(client)).StatusCode);
         Assert.Single(google.Requests);
         // The sink sees the host's request logging at this level, so a client logger would have shown up too.
-        Assert.Contains(sink.Lines, l => l.Contains("/api/analytics/ga", StringComparison.Ordinal));
-        Assert.DoesNotContain(sink.Lines, l => l.Contains(Secret, StringComparison.Ordinal));
-        Assert.DoesNotContain(sink.Lines, l => l.Contains("mp/collect", StringComparison.Ordinal));
+        await host.DisposeAsync(); // stop the host: every line it will ever write, shutdown included, is in the sink
+        var lines = sink.Lines;
+        Assert.Contains(lines, l => l.Contains("/api/analytics/ga", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains(Secret, StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("mp/collect", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Collects every log line. The host keeps logging from other threads after the response (request-completion lines),
+    /// so writes and reads share one lock and <see cref="Lines"/> is a snapshot, never the live list (#680).
+    /// </summary>
     private sealed class SinkProvider : Microsoft.Extensions.Logging.ILoggerProvider
     {
-        public List<string> Lines { get; } = [];
+        private readonly Lock _gate = new();
+        private readonly List<string> _lines = [];
+
+        public IReadOnlyList<string> Lines
+        {
+            get { lock (_gate) return [.. _lines]; }
+        }
+
+        private void Add(string line)
+        {
+            lock (_gate) _lines.Add(line);
+        }
+
         public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Sink(this, categoryName);
         public void Dispose() { }
 
@@ -318,7 +402,7 @@ public sealed class GaRelayTests(PostgresApiFactory api)
             public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
             public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
-                lock (owner.Lines) owner.Lines.Add($"{category}: {formatter(state, exception)} {exception}");
+                owner.Add($"{category}: {formatter(state, exception)} {exception}");
             }
         }
     }

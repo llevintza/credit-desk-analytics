@@ -81,7 +81,12 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
 
         var r = new SignInEventRetention(AnalyticsUnitTests.Config((SignInEventRetention.MaxRowsConfigKey, "1000")),
             new FakeTimeProvider(PostgresApiFactory.Start), NullLogger<SignInEventRetention>.Instance) { BatchSize = 4 };
-        Assert.Equal(total - SignInEventRetention.MinMaxRows, await r.PurgeAfterWriteAsync(db, Ct));
+        // The purge's count includes the access alerts that share the slot: those other tests left behind past the window
+        // (AccessAlertEvaluatorTests writes at two years back) go too, so a run order that puts them first adds them.
+        var cutoff = PostgresApiFactory.Start - r.Window;
+        var staleAlerts = await db.AccessAlerts.CountAsync(a => a.LastAt < cutoff, Ct);
+        Assert.True(await db.AccessAlerts.CountAsync(Ct) - staleAlerts <= r.AlertMaxRows); // so the alert trim deletes nothing more
+        Assert.Equal(total - SignInEventRetention.MinMaxRows + staleAlerts, await r.PurgeAfterWriteAsync(db, Ct));
 
         Assert.Equal(SignInEventRetention.MinMaxRows, await db.SignInEvents.CountAsync(Ct));
         Assert.Equal(SignInEventRetention.MinMaxRows, await db.SignInEvents.CountAsync(e => newest.Contains(e.Id), Ct));
@@ -117,7 +122,7 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
         services.AddDbContextFactory<AppDbContext>(o => o.UseNpgsql(api.ConnectionString));
         await using var sp = services.BuildServiceProvider();
         var writer = new AuditWriter(new AuditQueue(), sp, AnalyticsUnitTests.Config(), new AuditRetention(AnalyticsUnitTests.Config(), time, NullLogger<AuditRetention>.Instance),
-            NullLogger<AuditWriter>.Instance, signIns);
+            NullLogger<AuditWriter>.Instance, signIns, AuditTests.Alerts());
 
         await writer.WriteAsync([], [.. Enumerable.Range(0, 3).Select(_ => Event(PostgresApiFactory.Start, subject))], Ct);
         Assert.Equal(3, await CountAsync(subject));
@@ -164,7 +169,7 @@ public sealed class SignInEventRetentionTests(PostgresApiFactory api)
         await using var sp = services.BuildServiceProvider();
         var logger = new ListLogger<AuditWriter>();
         var writer = new AuditWriter(new AuditQueue(), sp, AnalyticsUnitTests.Config(), new AuditRetention(AnalyticsUnitTests.Config(), time, NullLogger<AuditRetention>.Instance),
-            logger, Retention(time));
+            logger, Retention(time), AuditTests.Alerts());
 
         await writer.WriteAsync([], [Event(PostgresApiFactory.Start, subject)], Ct);
         Assert.Equal(1, await CountAsync(subject));

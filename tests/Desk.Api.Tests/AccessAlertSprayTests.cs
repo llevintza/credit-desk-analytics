@@ -26,9 +26,10 @@ public sealed class AccessAlertSprayTests(PostgresApiFactory api)
     {
         var options = AccessAlertEvaluatorTests.Options();
         var evaluator = new AccessAlertEvaluator(options, AccessAlertEvaluatorTests.Retention(), NullLogger<AccessAlertEvaluator>.Instance);
-        var writer = new AuditWriter(new AuditQueue(), api.Services, AnalyticsUnitTests.Config(), api.Services.GetRequiredService<AuditRetention>(),
-            NullLogger<AuditWriter>.Instance, signInRetention: null, alerts: evaluator);
         var at = PostgresApiFactory.Start.AddYears(-1);
+        // The writer purges as in production: 6,000 writes trigger the early purge, which keeps rows from `at`.
+        var writer = new AuditWriter(new AuditQueue(), api.Services, AnalyticsUnitTests.Config(), api.Services.GetRequiredService<AuditRetention>(),
+            NullLogger<AuditWriter>.Instance, await AccessAlertEvaluatorTests.SpentRetentionAsync(api, at), evaluator);
 
         var timings = new List<double>();
         for (var b = 0; b < Batches; b++)

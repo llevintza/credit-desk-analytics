@@ -293,6 +293,39 @@ public sealed class AnalyticsUnitTests
     }
 
     [Fact]
+    public void A_flood_of_fresh_addresses_above_the_cap_neither_grows_the_map_nor_prunes_more_than_once_per_window()
+    {
+        // R668-1 / A-668-2 (#669): an IPv6 /48 alone is 65k /64 keys. Before the cap, every 429 past the bound ran an
+        // O(n) prune that freed nothing.
+        var (telemetry, queue, time) = Telemetry();
+        for (var i = 0; i < SignInTelemetry.MaxSampledAddresses; i++)
+            telemetry.RateLimited(From($"2001:db8:0:{i:x}::1"));
+        Assert.Equal(SignInTelemetry.MaxSampledAddresses, telemetry.SampledAddresses);
+        Assert.Equal(0, telemetry.Prunes);
+
+        const int flood = 5_000;
+        for (var i = 0; i < flood; i++)
+            telemetry.RateLimited(From($"2001:db8:1:{i:x}::1"));
+        Assert.Equal(SignInTelemetry.MaxSampledAddresses, telemetry.SampledAddresses); // capped
+        Assert.Equal(1, telemetry.Prunes); // one prune for the whole window, not one per 429
+        Assert.Equal(flood, telemetry.SkippedRateLimited);
+        Assert.Equal(SignInTelemetry.MaxSampledAddresses, Drain(queue).Count); // the skipped ones were not sampled
+
+        // Later in the same window, a new address is skipped without a second prune.
+        time.Advance(TimeSpan.FromSeconds(30));
+        telemetry.RateLimited(From("2001:db8:2::1"));
+        Assert.Equal(1, telemetry.Prunes); // still the same window: no second prune
+        Assert.Equal(flood + 1, telemetry.SkippedRateLimited);
+
+        // The next window: one prune frees the stale entries and sampling resumes.
+        time.Advance(TimeSpan.FromSeconds(30));
+        telemetry.RateLimited(From("2001:db8:3::1"));
+        Assert.Equal(2, telemetry.Prunes);
+        Assert.Equal(1, telemetry.SampledAddresses);
+        Assert.Single(Drain(queue));
+    }
+
+    [Fact]
     public void Nothing_is_recorded_while_the_keys_are_off()
     {
         var (telemetry, queue, _) = Telemetry(new AnalyticsKeys(Config(), NullLogger<AnalyticsKeys>.Instance));
