@@ -86,17 +86,27 @@ public sealed class SessionHistoryTests
     }
 
     [Fact]
-    public void Every_insight_and_deal_query_is_rewritten_completely()
+    public void Every_insight_and_deal_query_gets_exactly_one_relation_and_no_snapshot_left_over()
     {
-        foreach (var spec in Insights.InsightCatalog.All)
+        // R666-4: Rewrite pins every reference to the session, so a second one (a prior-day self-join) would silently read
+        // the same session twice. Each fixed query names the snapshot once; a query that needs two must not use Rewrite.
+        var relation = SessionHistory.Relation("asOf");
+        var queries = Insights.InsightCatalog.All.Select(s => s.Sql).Concat([Deals.DealRepository.ListSql, Deals.DealRepository.CoreSql]).ToList();
+        Assert.NotEmpty(queries);
+        foreach (var sql in queries)
         {
-            var rewritten = SessionHistory.Rewrite(spec.Sql, "asOf");
-            var outside = rewritten.Replace(SessionHistory.Relation("asOf"), "");
-            Assert.DoesNotContain("FROM core.position_snapshot", outside);
-            Assert.DoesNotContain("core.position_snapshot p ", outside);
+            var rewritten = SessionHistory.Rewrite(sql, "asOf");
+            Assert.Equal(1, rewritten.Split(relation).Length - 1);
+            Assert.DoesNotContain("core.position_snapshot", rewritten.Replace(relation, ""), StringComparison.OrdinalIgnoreCase);
         }
-        foreach (var sql in new[] { Deals.DealRepository.ListSql, Deals.DealRepository.CoreSql })
-            Assert.DoesNotContain("core.position_snapshot", SessionHistory.Rewrite(sql, "asOf").Replace(SessionHistory.Relation("asOf"), ""));
+    }
+
+    [Fact]
+    public void A_second_snapshot_reference_is_rewritten_too_which_is_why_queries_name_it_once()
+    {
+        var sql = "FROM core.position_snapshot a JOIN core.position_snapshot b ON b.position_id = a.position_id";
+        var rewritten = SessionHistory.Rewrite(sql, "asOf");
+        Assert.Equal(2, rewritten.Split(SessionHistory.Relation("asOf")).Length - 1);
     }
 
     [Fact]

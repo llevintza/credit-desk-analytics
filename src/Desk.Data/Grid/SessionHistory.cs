@@ -104,7 +104,8 @@ public static partial class SessionHistory
     /// <summary>
     /// Points a fixed query over <c>core.position_snapshot</c> (an insight or a deal read) at <see cref="Relation"/>.
     /// An alias that follows the table name, with or without <c>AS</c>, is kept; without one the relation is named
-    /// <c>position_snapshot</c>.
+    /// <c>position_snapshot</c>. One reference per query: every reference is pinned to the same session, so a self-join
+    /// (say, against the prior day) would read that session twice. <c>SessionHistoryTests</c> holds every caller to one.
     /// </summary>
     public static string Rewrite(string sql, string asOfParameter)
     {
