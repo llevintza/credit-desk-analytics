@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { HealthService } from '../core/health.service';
 import { Login } from './login';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 async function render() {
   TestBed.configureTestingModule({ imports: [Login], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
@@ -81,6 +82,7 @@ describe('Login', () => {
     const { fixture, el, http, q } = await render();
     http.expectOne('/health').flush({ status: 'ok', version: 'v' });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
     await submit(fixture, el, ' ', '');
     expect(q('login-error')?.textContent).toContain('Enter your email and password');
@@ -92,6 +94,7 @@ describe('Login', () => {
     req.flush({ tokenType: 'Bearer', accessToken: 'a', expiresIn: 300, refreshToken: 'r' });
     http.expectOne('/api/me').flush({ email: 'a@example.com', roles: ['viewer'], expiresAt: 'x' });
     expect(navigate).toHaveBeenCalledWith(['/positions']);
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-login'); // ADR-0034: the Umami count of sign-ins
     sessionStorage.clear();
   });
 

@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { throwError } from 'rxjs';
 import { AccessRequestService } from './access-request.service';
 import { CONFIRMATION, PRIVACY_NOTICE, RequestDemo, retryWhen } from './request-demo';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 let pending: HttpTestingController | undefined;
 
@@ -130,6 +131,7 @@ describe('RequestDemo', () => {
 
   it('submits once, disables while in flight, then shows the one neutral confirmation (202)', async () => {
     const { fixture, http, q, type, submit } = await render();
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
     await type('request-email', 'a@example.com');
     await type('request-name', ' Ann ');
     await type('request-purpose', ' Looking around ');
@@ -148,6 +150,7 @@ describe('RequestDemo', () => {
     expect(q('request-confirmation')?.textContent?.trim()).toBe(CONFIRMATION);
     expect(q('request-result')?.textContent).not.toContain('already');
     expect(q('request-submit')).toBeNull();
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-request-demo'); // no email, name or purpose
     await submit(); // and after it, nothing either
     http.expectNone(AccessRequestService.url);
   });

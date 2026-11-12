@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AgGridAngular } from 'ag-grid-angular';
 import type { ColGroupDef, GridApi, GridOptions, GridReadyEvent, IRowNode } from 'ag-grid-community';
 import { forkJoin } from 'rxjs';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 import { KeyboardService } from '../core/keyboard.service';
 import { ScopeService } from '../core/scope.service';
 import { StatusService } from '../core/status.service';
@@ -53,6 +54,7 @@ export class Positions {
   protected readonly scope = inject(ScopeService);
   private readonly theme = inject(ThemeService);
   private readonly keyboard = inject(KeyboardService);
+  private readonly analytics = inject(AnalyticsService);
   protected readonly query = inject(PositionsQuery);
   protected readonly overlay = inject(MarksOverlay);
   private readonly quick = viewChild<ElementRef<HTMLInputElement>>('quick');
@@ -269,6 +271,7 @@ export class Positions {
         this.presets.update((list) => [...list.filter((p) => p.name !== name), own]);
         this.preset.set(name);
         Positions.remember(name);
+        this.analytics.track('cda-preset-saved');
       },
       error: (e: unknown) => {
         this.saving.set(false);
@@ -307,6 +310,7 @@ export class Positions {
         a.download = `positions-${this.query.view.asOf ?? 'latest'}.csv`;
         a.click();
         URL.revokeObjectURL(url);
+        this.analytics.track('cda-export-csv');
       },
       error: () => {
         this.exporting.set(false);
