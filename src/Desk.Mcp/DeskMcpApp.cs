@@ -36,7 +36,7 @@ internal sealed class DeskMcpApp(TextWriter stderr, ICredentialPrompt prompt, Fu
           desk-mcp logout --api <origin> [--live]   end the saved sign-in and delete its token file
           desk-mcp serve  --api <origin> [--live]   run the MCP server on stdin/stdout
           desk-mcp serve  --db --as <email>         run it over a local database as that local account (no API)
-        http:// is allowed only for localhost; any host but a local stack also needs --live (ADR-0031 D17).
+        http:// is allowed only for localhost; any host but localhost, 127.0.0.1 and [::1] also needs --live (ADR-0031 D17).
         --db reads ConnectionStrings__* (or DATABASE_URL) from the environment and refuses any database host but
         localhost, 127.0.0.1 and [::1] (compose publishes its database on localhost:5432).
         """;

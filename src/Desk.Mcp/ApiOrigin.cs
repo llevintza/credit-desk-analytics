@@ -1,15 +1,14 @@
 namespace Desk.Mcp;
 
 /// <summary>
-/// The API origin a command talks to (ADR-0031 §2). <c>http://</c> only for the loopback hosts; any host other than
-/// those and the compose service names also needs <c>--live</c> (D17: only Leo points the server at production).
+/// The API origin a command talks to (ADR-0031 §2). <c>http://</c> only for the loopback hosts; any other host also
+/// needs <c>--live</c> (D17: only Leo points the server at production). No bare name such as the compose service
+/// <c>app</c> is exempt (#637, R642-3): it resolves through DNS, so a resolver search domain could send the password to
+/// a remote host, and the compose stack serves plain http that only the loopback names reach anyway.
 /// </summary>
 internal sealed record ApiOrigin(Uri Uri)
 {
     private static readonly HashSet<string> Loopback = new(StringComparer.OrdinalIgnoreCase) { "localhost", "127.0.0.1", "[::1]", "::1" };
-
-    /// <summary>The compose service names of a local stack (docker-compose.yml).</summary>
-    private static readonly HashSet<string> ComposeServices = new(StringComparer.OrdinalIgnoreCase) { "app" };
 
     /// <summary>scheme://host[:port], no trailing slash: the key the token file is stored under.</summary>
     public string Value => Uri.GetLeftPart(UriPartial.Authority);
@@ -39,9 +38,9 @@ internal sealed record ApiOrigin(Uri Uri)
             error = $"Refusing {origin}: http:// is allowed only for localhost, 127.0.0.1 and [::1]. Use https://.";
             return null;
         }
-        if (!live && !IsLoopback(uri) && !ComposeServices.Contains(uri.Host))
+        if (!live && !IsLoopback(uri))
         {
-            error = $"Refusing {origin}: a host other than a local stack also needs --live (ADR-0031 D17).";
+            error = $"Refusing {origin}: a host other than localhost, 127.0.0.1 or [::1] also needs --live (ADR-0031 D17).";
             return null;
         }
         return origin;
