@@ -54,12 +54,15 @@ export const namesApproval = (s) => s.split(",").some((x) => x.trim().toLowerCas
 const LABEL_BLOCK = `the ${APPROVAL_LABEL} label is Leo's alone; agents never add or remove it (G14, #638)`;
 
 // The label flags of `gh pr|issue edit` (add/remove) and `gh pr|issue create` (`--label`, `-l`,
-// also attached or in a short-flag bundle such as `-dl`). A dynamic value could name the label.
+// also attached or in a short-flag bundle such as `-dl`). A dynamic value could name the label,
+// and `create --recover` blocks outright.
 function labelFlags(verb, rest) {
   const long = verb === "edit" ? ["--add-label", "--remove-label"] : verb === "create" ? ["--label"] : [];
   if (!long.length) return undefined;
   for (let i = 0; i < rest.length; i++) {
     const t = rest[i].text;
+    // R688-2: `create --recover <file>` applies the labels saved in a file the guard can't read.
+    if (verb === "create" && /^--recover(?:=|$)/.test(t)) return block(`gh ${verb} --recover (its labels come from a file the guard can't see); ${LABEL_BLOCK}`);
     const eq = long.find((f) => t.startsWith(`${f}=`));
     let value;
     if (long.includes(t)) value = rest[i + 1];

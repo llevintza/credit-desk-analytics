@@ -104,6 +104,8 @@ test("#638: agents never add or remove the workflows-approved label, by any rout
     // gh pr|issue create with the label.
     "gh pr create --label workflows-approved --body-file b.md", "gh pr create -l workflows-approved", "gh pr create -lworkflows-approved",
     "gh pr create -dl workflows-approved", "gh pr create --label=bug,workflows-approved", "gh issue create -l workflows-approved -t t -b x", 'gh pr create -l "$L"',
+    // R688-2: --recover restores a saved create, labels included, from a file.
+    "gh pr create --recover x.json", "gh issue create --recover x.json", "gh pr create --recover=x.json", "gh issue create -t t --recover=x.json",
     // gh api: POST naming it, the per-label path, set-replacing PUT/DELETE/PATCH, dynamic or file label fields.
     "gh api repos/o/r/issues/5/labels -f 'labels[]=workflows-approved'", "gh api repos/o/r/issues/5/labels -X POST -f labels=Workflows-Approved",
     "gh api repos/{owner}/{repo}/issues/5/labels -F 'labels[]=workflows-approved'", "gh api repos/o/r/issues/5/labels/workflows-approved -X DELETE",
