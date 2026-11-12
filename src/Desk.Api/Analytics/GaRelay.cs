@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,6 +19,9 @@ namespace Desk.Api.Analytics;
 /// database (<see cref="GaRelayEndpoint"/>).</item>
 /// <item>Best effort: a 2 s timeout linked to the request's token, never retried; the answer is 204 whatever Google says.</item>
 /// <item>No <c>ip_override</c>, no Google Signals or ads features. With GA off it is a validated no-op.</item>
+/// <item>R668-2 (#669): only the param names in <see cref="AllowedParams"/> are forwarded, and no string value with an
+/// <c>@</c> or a <c>?</c> (an email, or a URL with a query). Anything else is dropped from the forwarded body, never
+/// relayed: the SPA sends route patterns, never ids or free text (ADR-0021 amendment).</item>
 /// </list>
 /// </summary>
 public static partial class GaRelay
@@ -31,6 +35,22 @@ public static partial class GaRelay
     public const string HttpClientName = "ga-relay";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
     internal static readonly Uri Collect = new("https://www.google-analytics.com/mp/collect");
+
+    /// <summary>
+    /// The param names #647's SPA sends (<c>GaBatcher</c>, <c>landingAttribution</c>, the page view). <c>track()</c>
+    /// sends no event data today; a new field must be added here before GA will see it.
+    /// </summary>
+    internal static readonly FrozenSet<string> AllowedParams = FrozenSet.ToFrozenSet(
+    [
+        "page_location", "page_title", "page_referrer",
+        "utm_source", "utm_medium", "utm_campaign",
+        "session_id", "engagement_time_msec",
+    ], StringComparer.Ordinal);
+
+    /// <summary>Whether a validated param may be forwarded: an allowlisted name, and no email- or query-like string.</summary>
+    internal static bool Forwardable(string name, JsonElement value) =>
+        AllowedParams.Contains(name)
+        && (value.ValueKind != JsonValueKind.String || value.GetString()!.AsSpan().IndexOfAny('@', '?') < 0);
 
     public static RouteGroupBuilder MapGaRelayEndpoints(this RouteGroupBuilder api)
     {
@@ -137,7 +157,10 @@ public sealed class GaForwarder(IHttpClientFactory clients, AnalyticsOptions opt
         }
     }
 
-    /// <summary>The Measurement Protocol body: the client's events plus user_id, user_location and device. No ip_override.</summary>
+    /// <summary>
+    /// The Measurement Protocol body: the client's events, with only <see cref="GaRelay.Forwardable"/> params, plus
+    /// user_id, user_location and device. No ip_override.
+    /// </summary>
     internal byte[] Body(HttpContext http, GaBatchRequest batch)
     {
         using var buffer = new MemoryStream();
@@ -166,6 +189,7 @@ public sealed class GaForwarder(IHttpClientFactory clients, AnalyticsOptions opt
                 w.WriteStartObject("params");
                 foreach (var (name, value) in e.Params ?? [])
                 {
+                    if (!GaRelay.Forwardable(name, value)) continue; // dropped, never forwarded
                     w.WritePropertyName(name);
                     value.WriteTo(w);
                 }
