@@ -15,6 +15,13 @@ public sealed record GridSql(string Sql, IReadOnlyList<KeyValuePair<string, obje
 public static class GridSqlBuilder
 {
     public const string Table = "core.position_snapshot";
+
+    /// <summary>
+    /// What the query reads: the wide snapshot, or for an older session of the daily window the relation that stands
+    /// in for it (#661, <see cref="SessionHistory"/>), named like the table so every clause below reads the same.
+    /// </summary>
+    internal static string Source(GridQuery q) =>
+        q.History is null ? Table : SessionHistory.Relation("as_of") + " AS position_snapshot";
     public const string WeightColumn = "market_value";
 
     /// <summary>
@@ -62,7 +69,7 @@ public static class GridSqlBuilder
 
         var sql = new StringBuilder();
         sql.Append("SELECT ").AppendJoin(", ", q.Columns.Select(c => Quote(c.Name)))
-           .Append(" FROM ").Append(Table).Append(" WHERE ").Append(where)
+           .Append(" FROM ").Append(Source(q)).Append(" WHERE ").Append(where)
            .Append(" ORDER BY ").AppendJoin(", ", q.Sort.Select(s => $"{Quote(s.Column.Name)} {(s.Descending ? "DESC" : "ASC")}"))
            .Append(" OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY;");
         if (!includeSummary)
@@ -91,14 +98,18 @@ public static class GridSqlBuilder
         new("portfolios", q.PortfolioIds),
         new("offset", q.Offset),
         new("limit", q.Limit),
+        .. HistoryParameters(q),
     ];
+
+    private static IEnumerable<KeyValuePair<string, object>> HistoryParameters(GridQuery q) =>
+        q.History is { } b ? SessionHistory.Parameters(b) : [];
 
     private static StringBuilder AppendSummary(StringBuilder sql, GridQuery q, string where)
     {
         sql.Append("SELECT COUNT(*)::int AS row_count");
         foreach (var c in q.Columns.Where(c => c.Aggregation != Aggregation.None))
             sql.Append(", ").Append(Aggregate(c)).Append(" AS ").Append(Quote(c.Name));
-        return sql.Append(" FROM ").Append(Table).Append(" WHERE ").Append(where).Append(';');
+        return sql.Append(" FROM ").Append(Source(q)).Append(" WHERE ").Append(where).Append(';');
     }
 
     /// <summary>The page query alone, for CSV export (no OFFSET window beyond the cap, no summary).</summary>
@@ -110,14 +121,15 @@ public static class GridSqlBuilder
             new("portfolios", q.PortfolioIds),
             new("limit", q.Limit),
         };
+        p.AddRange(HistoryParameters(q));
         var where = Where(q, catalog, p);
         var sql = new StringBuilder();
         // First the matching rows, counted only up to one past the cap (no sort, so it stops there): the caller knows
         // whether the export is truncated before it writes a byte (#277). Then the rows themselves.
-        sql.Append("SELECT count(*) FROM (SELECT 1 FROM ").Append(Table).Append(" WHERE ").Append(where)
+        sql.Append("SELECT count(*) FROM (SELECT 1 FROM ").Append(Source(q)).Append(" WHERE ").Append(where)
            .Append(" LIMIT @limit + 1) AS capped; ");
         sql.Append("SELECT ").AppendJoin(", ", q.Columns.Select(c => Quote(c.Name)))
-           .Append(" FROM ").Append(Table).Append(" WHERE ").Append(where)
+           .Append(" FROM ").Append(Source(q)).Append(" WHERE ").Append(where)
            .Append(" ORDER BY ").AppendJoin(", ", q.Sort.Select(s => $"{Quote(s.Column.Name)} {(s.Descending ? "DESC" : "ASC")}"))
            .Append(" LIMIT @limit;");
         return new GridSql(sql.ToString(), p);

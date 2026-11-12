@@ -88,7 +88,7 @@ public static class PositionsEndpoints
             block = await grid.ReadBlockAsync(query, meta.Catalog, ct, summary, concurrentSummary: spare?.IsAcquired == true);
         if (summary is null && !bypass)
             cache.Cache.Set(summaryKey, new GridSummary(block.RowCount, block.Summary),
-                new MemoryCacheEntryOptions { Size = 256 + 64 * block.Summary.Count, AbsoluteExpiration = meta.BatchEndsAt });
+                new MemoryCacheEntryOptions { Size = 256 + 64 * block.Summary.Count, AbsoluteExpiration = meta.ExpiresFor(query.AsOf) });
         var serializeStarted = Stopwatch.GetTimestamp();
         var generatedAt = time.GetUtcNow();
         var bytes = format switch
@@ -98,7 +98,7 @@ public static class PositionsEndpoints
             _ => ColumnarSerializer.ToJson(block, query.AsOf, generatedAt),
         };
         var serializeMs = Stopwatch.GetElapsedTime(serializeStarted).TotalMilliseconds;
-        return CachedResponse.Store(http, cache, etag, bytes, contentType, meta.BatchEndsAt, block.DbMs, serializeMs, started, block.Rows);
+        return CachedResponse.Store(http, cache, etag, bytes, contentType, meta.ExpiresFor(query.AsOf), block.DbMs, serializeMs, started, block.Rows);
     }
 
     internal static async Task<IResult> ExportAsync(
@@ -211,7 +211,7 @@ public static class PositionsEndpoints
         if (!meta.AsOfDates.Contains(asOf)) return null;
         try
         {
-            return new Resolved(meta.Normalizer!.Normalize(request, asOf, entitlements.For(http.User, meta)), null);
+            return new Resolved(meta.Normalizer!.Normalize(request, asOf, entitlements.For(http.User, meta)) with { History = meta.HistoryFor(asOf) }, null);
         }
         catch (GridRequestException e)
         {

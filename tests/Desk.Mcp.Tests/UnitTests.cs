@@ -15,7 +15,7 @@ public sealed class ApiOriginTests
     [InlineData("http://127.0.0.1:5180", false, "http://127.0.0.1:5180")]
     [InlineData("http://[::1]:8080", false, "http://[::1]:8080")]
     [InlineData("https://localhost", false, "https://localhost")]
-    [InlineData("https://app:8443", false, "https://app:8443")]
+    [InlineData("https://app:8443", true, "https://app:8443")]
     [InlineData("https://desk.example/", true, "https://desk.example")]
     [InlineData("  https://DESK.example  ", true, "https://desk.example")]
     public void Accepted(string text, bool live, string expected)
@@ -29,6 +29,8 @@ public sealed class ApiOriginTests
     [InlineData("http://desk.example", true, "http:// is allowed only for localhost")]
     [InlineData("http://app:8080", false, "http:// is allowed only for localhost")]
     [InlineData("https://desk.example", false, "also needs --live")]
+    [InlineData("https://app", false, "also needs --live")] // #637 R642-3: a bare compose name resolves through DNS
+    [InlineData("https://APP:8443", false, "also needs --live")]
     [InlineData("https://desk.example/api", true, "origin only")]
     [InlineData("https://desk.example?x=1", true, "origin only")]
     [InlineData("https://user@desk.example", true, "origin only")]

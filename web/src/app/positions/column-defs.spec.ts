@@ -1,6 +1,6 @@
 import type { ColDef } from 'ag-grid-community';
 import { CatalogColumn } from '../data-access/api.types';
-import { columnDefs, heat, isScenario, totalLabel, totalNote } from './column-defs';
+import { UNAVAILABLE, UNAVAILABLE_NOTE, columnDefs, heat, isScenario, latestOnly, totalLabel, totalNote } from './column-defs';
 
 const catalog: CatalogColumn[] = [
   { name: 'position_id', group: 'Keys', kind: 'Key', aggregation: 'None', header: 'Position' },
@@ -97,5 +97,62 @@ describe('columnDefs', () => {
     expect(marked['wavg']({ value: 1, node: { rowPinned: null } })).toBe(false);
     expect((leaf('spread_bp').cellClassRules as Rules)['wavg']({ value: 1, node: { rowPinned: 'bottom' } })).toBe(true);
     expect((leaf('market_value').cellClassRules as Record<string, unknown>)['wavg']).toBeUndefined();
+  });
+
+  describe('an older session of the daily window (#661)', () => {
+    const history: CatalogColumn[] = [
+      { name: 'deal_name', group: 'Keys', kind: 'Text', aggregation: 'None', header: 'Deal', history: 'Static' },
+      { name: 'market_value', group: 'Holding', kind: 'Money', aggregation: 'Sum', header: 'Market value', history: 'Daily' },
+      { name: 'oas_bp', group: 'Pricing', kind: 'Bp', aggregation: 'WeightedByMarketValue', header: 'OAS', history: 'Latest' },
+    ];
+    let older = false;
+    const col = (name: string): ColDef =>
+      columnDefs(history, () => 'minus', () => older).flatMap((g) => g.children as ColDef[]).find((c) => c.colId === name)!;
+    const fmt = (c: ColDef, value: unknown): string => (c.valueFormatter as (p: unknown) => string)({ value });
+    const tip = (c: ColDef, value: unknown): string | null => (c.tooltip as unknown as (p: unknown) => string | null)({ value, node: null });
+    const unavailable = (c: ColDef, value: unknown): boolean =>
+      (c.cellClassRules!['unavailable'] as (p: unknown) => boolean)({ value });
+
+    it('classifies a column as latest-only unless the catalog says it is daily or static', () => {
+      expect(history.map(latestOnly)).toEqual([false, false, true]);
+      expect(latestOnly(catalog[2])).toBe(true); // no history class: shown as unavailable rather than risk a wrong number
+    });
+
+    it('shows a latest-only column as n/a with a tooltip on an older session, never a blank or a number', () => {
+      older = true;
+      const oas = col('oas_bp');
+      expect(fmt(oas, null)).toBe(UNAVAILABLE);
+      expect(tip(oas, null)).toBe(UNAVAILABLE_NOTE);
+      expect(unavailable(oas, null)).toBe(true);
+      expect(oas.headerTooltip).toContain('two latest dates only');
+    });
+
+    it('formats the same column normally on a wide date, and daily or static columns on every date', () => {
+      older = false;
+      expect(fmt(col('oas_bp'), null)).not.toBe(UNAVAILABLE);
+      expect(unavailable(col('oas_bp'), null)).toBe(false);
+      expect(fmt(col('oas_bp'), 123)).toBe('123');
+      older = true;
+      expect(fmt(col('market_value'), null)).not.toBe(UNAVAILABLE);
+      expect(unavailable(col('market_value'), null)).toBe(false);
+      expect(unavailable(col('deal_name'), null)).toBe(false);
+      expect(col('market_value').headerTooltip).not.toContain('latest dates');
+    });
+
+    it('says a static column shows the current value only while an older session is shown (#667)', () => {
+      const withDate = (name: string, date: string | null): ColDef =>
+        columnDefs(history, () => 'minus', () => older, () => date).flatMap((g) => g.children as ColDef[]).find((c) => c.colId === name)!;
+      const headerTip = (c: ColDef): unknown =>
+        typeof c.headerTooltip === 'function' ? (c.headerTooltip as (p: unknown) => unknown)({}) : c.headerTooltip;
+      older = true;
+      expect(headerTip(withDate('deal_name', '2026-10-20'))).toBe('Deal (deal_name). Current value, not as of 2026-10-20.');
+      expect(headerTip(withDate('deal_name', null))).toBe('Deal (deal_name). Current value, not as of this session.');
+      expect(headerTip(col('deal_name'))).toBe('Deal (deal_name). Current value, not as of this session.'); // no date accessor
+      expect(headerTip(withDate('market_value', '2026-10-20'))).not.toContain('Current value'); // daily: that day's value
+      expect(headerTip(withDate('oas_bp', '2026-10-20'))).not.toContain('Current value'); // latest-only says n/a instead
+      older = false;
+      expect(headerTip(withDate('deal_name', '2026-10-20'))).toBe('Deal (deal_name)');
+      expect(headerTip(col('deal_name'))).toBe('Deal (deal_name)');
+    });
   });
 });

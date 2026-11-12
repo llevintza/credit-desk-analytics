@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { HealthService } from '../core/health.service';
 import { Login } from './login';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 
 async function render() {
   TestBed.configureTestingModule({ imports: [Login], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
@@ -81,6 +82,7 @@ describe('Login', () => {
     const { fixture, el, http, q } = await render();
     http.expectOne('/health').flush({ status: 'ok', version: 'v' });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
     await submit(fixture, el, ' ', '');
     expect(q('login-error')?.textContent).toContain('Enter your email and password');
@@ -92,6 +94,7 @@ describe('Login', () => {
     req.flush({ tokenType: 'Bearer', accessToken: 'a', expiresIn: 300, refreshToken: 'r' });
     http.expectOne('/api/me').flush({ email: 'a@example.com', roles: ['viewer'], expiresAt: 'x' });
     expect(navigate).toHaveBeenCalledWith(['/positions']);
+    expect(track).toHaveBeenCalledExactlyOnceWith('cda-login'); // ADR-0034: the Umami count of sign-ins
     sessionStorage.clear();
   });
 
@@ -145,6 +148,42 @@ describe('Login', () => {
       answer(http.expectOne({ method: 'GET', url: '/api/access-requests' }));
       await fixture.whenStable();
       expect(q('request-demo-link')).toBeNull();
+    });
+
+    it('probes again once /health is ready after a cold start, and shows the link then (#639)', async () => {
+      const { fixture, http, q } = await render();
+      expect(q('waking')).not.toBeNull();
+      // The first probe fails while the server is still waking.
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).error(new ProgressEvent('error'));
+      await fixture.whenStable();
+      expect(q('request-demo-link')).toBeNull();
+      http.expectNone({ method: 'GET', url: '/api/access-requests' }); // no retry while waking
+      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      await fixture.whenStable();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
+      await fixture.whenStable();
+      expect(q('request-demo-link')).not.toBeNull();
+      http.verify(); // exactly one re-probe
+    });
+
+    it('keeps the link hidden when the re-probe after ready also says off', async () => {
+      const { fixture, http, q } = await render();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 404, statusText: 'Not Found' });
+      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      await fixture.whenStable();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 404, statusText: 'Not Found' });
+      await fixture.whenStable();
+      expect(q('request-demo-link')).toBeNull();
+      http.verify();
+    });
+
+    it('does not probe again when the first probe answered 204', async () => {
+      const { fixture, http, q } = await render();
+      http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      await fixture.whenStable();
+      expect(q('request-demo-link')).not.toBeNull();
+      http.verify();
     });
 
     it('shows the link on a 204, swaps to the form and back, keeping the maintenance banner', async () => {

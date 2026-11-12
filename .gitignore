@@ -34,3 +34,7 @@ perf/out/
 # Local agent files that must never be committed (ADR-0020 §1; D3)
 CLAUDE.local.md
 .claude/settings.local.json
+
+# DB-IP country files are downloaded at image build, never committed (#658, ADR-0034 §7)
+*.mmdb
+*.mmdb.gz

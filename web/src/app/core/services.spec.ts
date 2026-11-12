@@ -143,6 +143,33 @@ describe('ScopeService', () => {
     expect(scope.isLatest()).toBe(false);
   });
 
+  it('tells an older session of the daily window from a wide date (#661)', () => {
+    const http = setup();
+    const scope = TestBed.inject(ScopeService);
+    scope.load();
+    http.expectOne('/api/meta/as-of').flush({
+      latest: '2026-10-06', dates: ['2026-10-06', '2026-10-05', '2026-10-02'], wide: ['2026-10-06', '2026-10-05'],
+    });
+    http.expectOne('/api/meta/portfolios').flush(portfolios);
+    expect(scope.isOlderSession()).toBe(false);
+    scope.asOf.set('2026-10-05');
+    expect(scope.isOlderSession()).toBe(false);
+    scope.asOf.set('2026-10-02');
+    expect(scope.isOlderSession()).toBe(true);
+    scope.reset();
+    expect([scope.wide(), scope.isOlderSession()]).toEqual([[], false]);
+  });
+
+  it('treats every date as wide when the API lists no wide dates (an older API)', () => {
+    const http = setup();
+    const scope = TestBed.inject(ScopeService);
+    scope.load();
+    http.expectOne('/api/meta/as-of').flush({ latest: '2026-10-06', dates: ['2026-10-06', '2026-10-05'] });
+    http.expectOne('/api/meta/portfolios').flush(portfolios);
+    scope.asOf.set('2026-10-05');
+    expect(scope.isOlderSession()).toBe(false);
+  });
+
   it('reports a load error', () => {
     const http = setup();
     const scope = TestBed.inject(ScopeService);

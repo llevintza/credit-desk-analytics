@@ -29,7 +29,11 @@ public sealed class MetaAndPresetsTests(PostgresApiFactory api)
         var (client, _, _) = await api.SignedInAsync();
         var res = await client.GetFromJsonAsync<AsOfResponse>("/api/meta/as-of", Ct);
         Assert.Equal(PostgresApiFactory.AsOf, res!.Latest);
-        Assert.Equal([PostgresApiFactory.AsOf, new DateOnly(2026, 10, 5)], res.Dates);
+        // #661: the two wide dates first, then every older session of the 22-session daily window (SessionWindowTests).
+        Assert.Equal([PostgresApiFactory.AsOf, new DateOnly(2026, 10, 5)], res.Dates.Take(2));
+        Assert.Equal(22, res.Dates.Length);
+        Assert.Equal(res.Dates.OrderDescending(), res.Dates);
+        Assert.Equal([PostgresApiFactory.AsOf, new DateOnly(2026, 10, 5)], res.Wide);
     }
 
     [Fact]

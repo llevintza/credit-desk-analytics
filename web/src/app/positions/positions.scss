@@ -16,3 +16,6 @@
 .live-status { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .live-status[data-status='live'] { color: var(--accent); }
 .live-status[data-status='error'] { color: var(--down); }
+// #661: an older session of the daily window. Latest-only columns read "n/a" in muted italics, and a note says why.
+:host ::ng-deep .unavailable { color: var(--muted); font-style: italic; }
+.session-note { margin: 0; padding: 4px 8px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--surface-2); }

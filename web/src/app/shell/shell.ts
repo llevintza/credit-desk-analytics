@@ -2,6 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AnalyticsService } from '../core/analytics/analytics.service';
+import { ConsentBanner } from '../core/analytics/consent-banner';
+import { AccessMonitorService } from '../admin/access-monitor/access-monitor.service';
 import { AuthService } from '../core/auth.service';
 import { HealthService } from '../core/health.service';
 import { KeyboardService } from '../core/keyboard.service';
@@ -19,13 +22,15 @@ export const navItems: NavItem[] = [
   { path: 'deals', label: 'Deals', key: 4 },
   { path: 'lab', label: 'Performance Lab', key: 5 },
   { path: 'usage', label: 'Usage', key: 6, admin: true },
+  // Next to Usage (#649); Alt+8, so the existing Alt+7 stays on Access requests.
+  { path: 'admin/access-monitor', label: 'Access monitor', key: 8, admin: true },
   { path: 'admin/access-requests', label: 'Access requests', key: 7, admin: true },
 ];
 
 /** The application shell (README §9.2): top bar, left nav, status bar and the global shortcuts (§9.3). */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ConsentBanner],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +42,7 @@ export class Shell {
   protected readonly status = inject(StatusService);
   protected readonly theme = inject(ThemeService);
   private readonly keyboard = inject(KeyboardService);
+  private readonly analytics = inject(AnalyticsService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -56,10 +62,14 @@ export class Shell {
     return n === 0 ? 'All portfolios' : `${n} portfolio${n === 1 ? '' : 's'}`;
   });
   protected readonly last = this.status.lastRequest;
+  /** Open access alerts for the admin menu badge (ADR-0034 §6): loaded once here, kept current by the page. */
+  protected readonly openAlerts = inject(AccessMonitorService).openAlerts;
+  private readonly monitor = inject(AccessMonitorService);
   protected readonly expiry = computed(() => this.auth.expiresAt()?.slice(0, 10) ?? null);
 
   constructor() {
     this.scope.load();
+    if (this.auth.isAdmin()) this.monitor.refreshBadge().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
 
   protected setAsOf(event: Event): void {
@@ -72,6 +82,9 @@ export class Shell {
    * Teardown unsubscribes the logout request on purpose: Shell only goes away on navigation to /login.
    */
   protected logout(): void {
+    // Counted and sent while the session can still authenticate the GA batch (ADR-0034 §2).
+    this.analytics.track('cda-logout');
+    this.analytics.flush();
     this.auth.logout().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => void this.router.navigate(['/login']),
       error: (e: unknown) => {
@@ -90,7 +103,7 @@ export class Shell {
     if (e.key === '/' && !typing && actions.focusQuickFilter) {
       e.preventDefault();
       actions.focusQuickFilter();
-    } else if (e.altKey && /^Digit[1-7]$/.test(e.code)) {
+    } else if (e.altKey && /^Digit[1-8]$/.test(e.code)) {
       // e.code, not e.key: on macOS Option+2 types "™", but the physical key is still Digit2.
       const item = this.nav().find((n) => n.key === Number(e.code.slice(5)));
       if (item) {

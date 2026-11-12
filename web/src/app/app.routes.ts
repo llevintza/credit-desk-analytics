@@ -19,6 +19,12 @@ export const routes: Routes = [
       { path: 'lab', loadComponent: () => import('./lab/performance-lab').then((m) => m.PerformanceLab), title: 'Performance Lab · Credit Desk Analytics' },
       { path: 'usage', loadComponent: () => import('./usage/usage').then((m) => m.UsagePage), canActivate: [adminGuard], title: 'Usage · Credit Desk Analytics' },
       {
+        path: 'admin/access-monitor',
+        loadComponent: () => import('./admin/access-monitor/access-monitor').then((m) => m.AccessMonitorPage),
+        canActivate: [adminGuard],
+        title: 'Access monitor · Credit Desk Analytics',
+      },
+      {
         path: 'admin/access-requests',
         loadComponent: () => import('./admin/access-requests/access-requests').then((m) => m.AccessRequestsPage),
         canActivate: [adminGuard],
@@ -26,5 +32,8 @@ export const routes: Routes = [
       },
     ],
   },
+  // ADR-0034 §8: public, so the login page and the consent banner can both link to it. After the shell:
+  // no shell child matches 'privacy', so the router moves on to this route without running the shell's guard.
+  { path: 'privacy', loadComponent: () => import('./privacy/privacy').then((m) => m.Privacy), title: 'Privacy · Credit Desk Analytics' },
   { path: '**', redirectTo: '' },
 ];

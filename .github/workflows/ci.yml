@@ -154,7 +154,8 @@ jobs:
           docker run --rm -v "$PWD":/repo:ro -w /repo "$shellcheck_image" \
             --severity=warning \
             deploy/start.sh perf/pipefail-demo.sh perf/ci-image-mirrors.sh \
-            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh
+            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh \
+            perf/signin-event-size.sh
 
   api:
     needs: changes
@@ -436,6 +437,12 @@ jobs:
         run: node --test .github/scripts/perf-jobs.test.mjs perf/bundle-wire-bytes.test.mjs
       - name: CI image pins agree with their tracked Dockerfiles (#255)
         run: node --test .github/scripts/ci-image-pins.test.mjs
+      - name: GeoIP build-time download script tests, stubbed fetch (#658, ≥80% line/branch)
+        run: |
+          node --test --experimental-test-coverage \
+            --test-coverage-lines=80 --test-coverage-branches=80 \
+            --test-coverage-include=deploy/geoip/download.mjs \
+            deploy/geoip/download.test.mjs
       - name: Payload-size check tests (#136, ≥80% line/branch)
         run: |
           node --test --experimental-test-coverage \
@@ -775,6 +782,9 @@ jobs:
             fi
             echo "::warning::Playwright install attempt $attempt failed (exit $rc; 124 = timed out); retrying in 15 s (#580)"
             sleep 15
+            # A timeout mid-unpack leaves dpkg interrupted, and attempt 2 would then fail at once (#641).
+            # Bounded at 60 s so attempt 2 keeps its 180 s inside the step's 8-minute cap (#660).
+            sudo timeout 60 dpkg --configure -a || true
           done
       - name: Playwright
         working-directory: e2e

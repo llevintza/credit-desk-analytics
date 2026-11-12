@@ -1,15 +1,21 @@
 /** DTOs of the Desk API (README §8). The only place the wire shapes are written down on the client. */
 
-export interface Health { status: string; version: string; maintenance?: boolean; }
+/** `analytics` is ADR-0034's runtime config (#648); absent until that ships, and on stacks with nothing configured. */
+export interface Health { status: string; version: string; maintenance?: boolean; analytics?: unknown; }
 
-export interface Me { email: string; roles: string[]; expiresAt: string; }
+/** `analyticsKey`: the pseudonymous key (ADR-0034 §1, #648), 16 hex characters; absent or null when it's off. */
+export interface Me { email: string; roles: string[]; expiresAt: string; analyticsKey?: string | null; }
 
-export interface AsOf { latest: string; dates: string[]; }
+/** Every as-of date, newest first (#661); `wide` are the dates with every column, the rest are older sessions of the daily window. */
+export interface AsOf { latest: string; dates: string[]; wide?: string[]; }
 
 export type ColumnKind = 'Key' | 'Text' | 'Date' | 'Money' | 'Price' | 'Bp' | 'Pct' | 'Ratio' | 'Count' | 'Flag';
 export type Aggregation = 'None' | 'Sum' | 'WeightedByMarketValue' | 'WeightedByCurrentFace';
 
-export interface CatalogColumn { name: string; group: string; kind: ColumnKind; aggregation: Aggregation; header: string; }
+/** What an older session of the daily window shows for a column (#661): its own value, the latest static value, or nothing. */
+export type ColumnHistory = 'Daily' | 'Static' | 'Latest';
+
+export interface CatalogColumn { name: string; group: string; kind: ColumnKind; aggregation: Aggregation; header: string; history?: ColumnHistory; }
 
 export interface Portfolio { portfolioId: number; name: string; fundId: number; fundName: string; }
 
@@ -124,6 +130,17 @@ export interface DealPosition {
 }
 
 export interface DealDetail { asOf: string; deal: DealInfo; tranches: Tranche[]; surveillance: RemitMonth[]; positions: DealPosition[]; }
+
+/** #629: the position a history belongs to (from the snapshot on the as-of date). */
+export interface PositionHistoryHeader { positionId: number; portfolioId: number; portfolio: string; cusip: string; dealName: string; class: string | null; }
+
+/** One narrow history row: a daily NYSE session or a month-end. */
+export interface PositionHistoryPoint {
+  asOfDate: string; marketValue: number; face: number; price: number; spreadBp: number; dv01: number; cs01: number; wal: number; pnlMtd: number;
+}
+
+/** A position's history, oldest first; `dailyFrom` starts the daily-session window (earlier points are month-ends). */
+export interface PositionHistory { asOf: string; position: PositionHistoryHeader; dailyFrom: string | null; points: PositionHistoryPoint[]; }
 
 /** Admin Usage (README §7.2, #70): one user's audited requests on one UTC day. */
 export interface UserDayUsage { day: string; userName: string | null; requests: number; hits: number; misses: number; errors: number; avgMs: number; }

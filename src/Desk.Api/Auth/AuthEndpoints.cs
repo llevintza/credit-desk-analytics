@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using Desk.Api.Analytics;
 using Desk.Api.Audit;
 using Desk.Api.Limits;
 using Desk.Data.App;
@@ -26,7 +27,7 @@ public static class AuthEndpoints
 
         auth.MapPost("/login", LoginAsync)
             .AllowAnonymous()
-            .WithMetadata(SkipRequestAudit.Instance, LoginFloorMetadata.Instance)
+            .WithMetadata(SkipRequestAudit.Instance, LoginFloorMetadata.Instance, SignInEndpoint.Instance)
             .RequireRateLimiting(RateLimiting.LoginPolicy)
             .WithName("Login")
             .WithSummary("Signs in with email and password and returns a bearer access token and a refresh token.")
@@ -48,7 +49,7 @@ public static class AuthEndpoints
         api.MapGet("/me", GetMe)
             .WithTags("Account")
             .WithName("GetCurrentUser")
-            .WithSummary("Current user, roles and account expiry.")
+            .WithSummary("Current user, roles, account expiry and the pseudonymous analytics key.")
             .Produces<MeResponse>();
 
         return api;
@@ -64,6 +65,7 @@ public static class AuthEndpoints
         AppDbContext db,
         SessionStore sessions,
         TimeProvider time,
+        SignInTelemetry telemetry,
         CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
@@ -87,14 +89,17 @@ public static class AuthEndpoints
         }
 
         if (!result.Succeeded)
-            return Refused();
+            return Refused(user is null ? SignInOutcome.UnknownAccount
+                : result.IsLockedOut ? SignInOutcome.LockedOut
+                : result.IsNotAllowed ? SignInOutcome.NotAllowed
+                : SignInOutcome.WrongPassword);
 
         var principal = await signIn.CreateUserPrincipalAsync(user!);
         var identity = (ClaimsIdentity)principal.Identity!;
         // An account with no role is never signed in (#275): a demo account whose role and removal both failed. The
         // claims factory has already read the roles, so this costs no query.
         if (!identity.HasClaim(c => c.Type == identity.RoleClaimType))
-            return Refused();
+            return Refused(SignInOutcome.NotAllowed);
         var now = time.GetUtcNow();
         var sid = NewId();
         var rid = NewId();
@@ -104,13 +109,17 @@ public static class AuthEndpoints
         await sessions.IssueAsync(sid, rid, now + AuthSetup.AbsoluteExpiry, now, ct);
 
         audit.Enqueue(AuditKinds.LoginSuccess, user!.Email, "/api/auth/login", StatusCodes.Status200OK, started, time);
+        telemetry.Record(http, SignInOutcome.Success, user.Id, "");
         // The bearer handler writes the AccessTokenResponse body itself.
         await http.SignInAsync(AuthSetup.Scheme, principal);
         return Results.Empty;
 
-        IResult Refused()
+        IResult Refused(SignInOutcome outcome)
         {
-            audit.Enqueue(AuditKinds.LoginFailure, email, "/api/auth/login", StatusCodes.Status401Unauthorized, started, time);
+            // ADR-0034 §4: the account's own user name when the identifier matched one, else null. The raw attempted
+            // identifier is never written anywhere; the sign-in event stores only its key.
+            audit.Enqueue(AuditKinds.LoginFailure, user?.UserName, "/api/auth/login", StatusCodes.Status401Unauthorized, started, time);
+            telemetry.Record(http, outcome, user?.Id, user is null ? signIn.UserManager.NormalizeEmail(email) : "");
             return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Login failed", detail: LoginFailedDetail);
         }
     }
@@ -181,11 +190,15 @@ public static class AuthEndpoints
         return Results.NoContent();
     }
 
-    internal static IResult GetMe(HttpContext http)
+    internal static IResult GetMe(HttpContext http, AnalyticsKeys keys)
     {
         var user = http.User;
         var roles = user.Claims.Where(c => c.Type == user.Identities.First().RoleClaimType).Select(c => c.Value).Order().ToArray();
-        return Results.Ok(new MeResponse(user.Identity!.Name!, roles, DeskClaimsFactory.ReadExpiry(user)!.Value));
+        // ADR-0034 §1: the caller's own key, 16 hex characters; null while ANALYTICS_KEY_SECRET is unset.
+        var key = user.TryGetAccountId(out var id) && Guid.TryParse(id, out var accountId) && keys.User(accountId) is { } k
+            ? AnalyticsKeys.Hex(k)
+            : null;
+        return Results.Ok(new MeResponse(user.Identity!.Name!, roles, DeskClaimsFactory.ReadExpiry(user)!.Value, key));
     }
 }
 
@@ -193,4 +206,11 @@ public sealed record LoginRequest(string? Email, string? Password);
 
 public sealed record RefreshRequest(string? RefreshToken);
 
-public sealed record MeResponse(string Email, string[] Roles, DateTimeOffset ExpiresAt);
+/// <param name="AnalyticsKey">ADR-0034 §1: the pseudonymous key (16 lowercase hex characters), or null when it's off.</param>
+public sealed record MeResponse(string Email, string[] Roles, DateTimeOffset ExpiresAt, string? AnalyticsKey = null);
+
+/// <summary>Endpoint metadata: the sign-in endpoint, whose rejected (429) attempts the sign-in telemetry samples (ADR-0034 §4).</summary>
+public sealed class SignInEndpoint
+{
+    public static readonly SignInEndpoint Instance = new();
+}

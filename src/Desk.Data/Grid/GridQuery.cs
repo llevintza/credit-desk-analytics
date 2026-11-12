@@ -18,13 +18,19 @@ public sealed record GridQuery(
     IReadOnlyList<string> QuickTokens)
 {
     /// <summary>
+    /// Set when <see cref="AsOf"/> is an older session of the daily window, not a wide snapshot date (#661): the grid
+    /// then reads <see cref="SessionHistory.Relation"/>. Part of both keys, so a cached block never outlives its base date.
+    /// </summary>
+    public SessionBase? History { get; init; }
+
+    /// <summary>
     /// What the totals depend on: the filter and the aggregated columns, not paging or sort. Every block of one
     /// filtered view shares it, so the summary is computed once per view. Each column carries its aggregation: a
     /// catalog change (|MV|- to face-weighted, #459) changes the key, so a cached total is never served under a new label.
     /// </summary>
     public string SummaryKey => Key(new
     {
-        AsOf, PortfolioIds,
+        AsOf, History, PortfolioIds,
         Aggregated = Columns.Where(c => c.Aggregation != Catalog.Aggregation.None).Select(ColumnKey).Order(StringComparer.Ordinal),
         Filters = Filters.Select(KeyOf), QuickTokens,
     });
@@ -36,7 +42,7 @@ public sealed record GridQuery(
     /// </summary>
     public string CanonicalKey => Key(new
     {
-        AsOf, PortfolioIds, Offset, Limit,
+        AsOf, History, PortfolioIds, Offset, Limit,
         Columns = Columns.Select(ColumnKey),
         Sort = Sort.Select(s => new { s.Column.Name, s.Descending }),
         Filters = Filters.Select(KeyOf), QuickTokens,

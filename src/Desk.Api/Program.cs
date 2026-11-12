@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using Desk.Api;
 using Desk.Api.AccessRequests;
+using Desk.Api.Analytics;
 using Desk.Api.Admin;
 using Desk.Api.Audit;
 using Desk.Api.Auth;
@@ -16,6 +17,7 @@ using Desk.Api.Limits;
 using Desk.Api.Marks;
 using Desk.Data.Marks;
 using Desk.Api.Positions;
+using Desk.Api.Retention;
 using Desk.Data.Grid;
 using Desk.Data;
 using Desk.Data.App;
@@ -41,15 +43,27 @@ builder.Services.AddHsts(o => o.MaxAge = SecurityHeaders.HstsMaxAge);
 builder.Services.AddSingleton<IPostConfigureOptions<ForwardedHeadersOptions>, ClientAddress.ProtoOnly>();
 builder.Services.AddDeskRateLimiting(LimitsOptions.From(builder.Configuration), ClientAddress.From(builder.Configuration), MarksOptions.From(builder.Configuration));
 builder.Services.AddSingleton<AuditQueue>();
-builder.Services.AddSingleton<AuditRetention>();
+builder.Services.AddRetentionSlot<AuditRetention>();
 // ADR-0029: ACCESS_REQUESTS_ENABLED (default off) and the pending cap, read once here.
 builder.Services.AddSingleton<AccessRequestOptions>();
 builder.Services.AddSingleton<DemoAccountOptions>();
-builder.Services.AddSingleton<AccessRequestRetention>();
+builder.Services.AddRetentionSlot<AccessRequestRetention>();
+// ADR-0034 (#648): the pseudonymous key, sign-in telemetry and the GA relay. Every id and secret is a Render env var;
+// with none set, all of it is inert. The sign-in events join the shared idle purge as one more slot (R652-3).
+builder.Services.AddSingleton<AnalyticsKeys>();
+builder.Services.AddSingleton<AnalyticsOptions>();
+builder.Services.AddSingleton<CountryLookup>();
+builder.Services.AddSingleton<SignInTelemetry>();
+builder.Services.AddRetentionSlot<SignInEventRetention>();
+// ADR-0034 §6 (#649): the breach heuristics, run by the audit writer on write; alerts share the slot above.
+builder.Services.AddSingleton<AccessAlertOptions>();
+builder.Services.AddSingleton<AccessAlertEvaluator>();
+builder.Services.AddSingleton<GaForwarder>();
+// The handler's own logging would write the request URI, and the URI carries the GA API secret.
+builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
-builder.Services.AddHostedService<AuditPurgeTimer>();
-builder.Services.AddHostedService<AccessRequestPurgeTimer>();
+builder.Services.AddRetentionPurgeTimer(); // the one idle purge timer: every slot above, at most one DB wake a day (#639, #654)
 // The read side the MCP server's local-DB mode shares (ADR-0031 §3, #558): see DeskReadServices below.
 builder.Services.AddDeskReadServices(builder.Configuration);
 builder.Services.AddSingleton<MarkRepository>();
@@ -83,6 +97,12 @@ builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = Comp
 builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 
 var app = builder.Build();
+
+// Checked at start (ADR-0034 §1): a key secret that is set but too short stops start-up, naming only the variable;
+// an unset one logs its warning once, here. The other analytics settings warn here too.
+app.Services.GetRequiredService<AnalyticsKeys>();
+app.Services.GetRequiredService<AnalyticsOptions>();
+app.Services.GetRequiredService<AccessAlertOptions>();
 
 // Order matters: CORS answers preflights before anything else can refuse them; maintenance answers before anything
 // that can reach the database; rate limiting partitions by the authenticated user; the audit middleware sees only
@@ -121,13 +141,16 @@ var api = app.MapGroup("/api")
     .RequireAuthorization();
 app.MapHealthEndpoints();
 api.MapAuthEndpoints();
+api.MapGaRelayEndpoints();
 api.MapMetaEndpoints();
 api.MapPositionsEndpoints();
+api.MapPositionHistoryEndpoints();
 api.MapFundEndpoints();
 api.MapInsightsEndpoints();
 api.MapDealEndpoints();
 api.MapMarksEndpoints();
 api.MapAdminEndpoints();
+api.MapAccessMonitorEndpoints();
 api.MapAccessRequestEndpoints(app.Services.GetRequiredService<AccessRequestOptions>());
 api.MapAccessRequestAdminEndpoints(app.Services.GetRequiredService<AccessRequestOptions>());
 api.MapFallback(() => Results.NotFound()).ExcludeFromDescription();
@@ -154,6 +177,7 @@ public static class DeskReadServices
         services.AddSingleton<GridRepository>();
         services.AddSingleton<FundRepository>();
         services.AddSingleton<DealRepository>();
+        services.AddSingleton<Desk.Data.History.PositionHistoryRepository>();
         services.AddSingleton(InsightsOptions.From(config));
         services.AddSingleton<InsightsRepository>();
         services.AddSingleton<MetaRepository>();

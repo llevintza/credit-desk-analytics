@@ -363,3 +363,31 @@ Helms accepted the write-triggered purge for #114 AC3 and asked for a follow-up 
 - On the Render free tier the instance sleeps after about 15 minutes without traffic, so the timer only fires in a process that stays up for a full check interval. While Render has the instance asleep, nothing runs and nothing is added to the table either; the first login after it wakes triggers the write purge, as before.
 - `AUDIT_PURGE_CHECK_MINUTES` sets how often the timer checks, not how often it purges (still 24 h). A check that lands a moment before the 24 h mark finds the purge not due, so a timer purge can be up to one check interval late.
 
+
+## Amendment 2026-11-11: one idle timer for both purges (#639)
+
+The access-request purge (ADR-0029 §4, #542) had its own idle timer and its own 24 h slot, so an idle instance could wake Neon twice a day, once per purge. `AuditPurgeTimer` is gone. Its checks, its `AUDIT_PURGE_CHECK_MINUTES` setting and its retry rules moved unchanged into one timer, `AccessRequestPurgeTimer`, which checks both slots:
+
+- A check is two clock reads (`AuditRetention.IsDue`, `AccessRequestRetention.IsDue`). With neither due it doesn't create a context, let alone open a connection.
+- When either is due, both purges run on one context in the same wake. The one that wasn't due is claimed anyway (a forced claim), so the two slots stay in phase and an idle instance wakes the database at most once a day for both.
+- Each purge keeps its own failure count and quick retries; one failing never stops the other.
+
+The tests above now run against that timer (`AuditPurgeTimerTests` keeps its name). `AccessRequestRetentionTests.Both_purges_share_one_wake_a_day_even_when_a_write_claimed_one_slot_earlier` shows wakes only at hours 1, 25 and 49 over two days, and `A_check_with_both_slots_used_resolves_no_context` shows a check with both slots used never reaches the context factory.
+
+### The timer is neutral and takes a slot list (#654)
+
+The always-on audit purge shouldn't depend on a feature area, so `AccessRequestPurgeTimer` became **`Desk.Api.Retention.RetentionPurgeTimer`** (R652-2, A-652-1). Its behaviour is unchanged; only its shape changed:
+
+- It takes every registered `IRetentionSlot`. A slot has its own clock-only `IsDue` and its own `PurgeOnTimerAsync`, which claims the slot even when it isn't due (the forced claim). `Program.cs` registers each slot with one line, `AddRetentionSlot<T>()`. Today that's `AuditRetention` and then `AccessRequestRetention`, and the timer runs them in that order. ADR-0034's sign-in-event slot (#648) is one more such line, with no new timer and no second wake.
+- A check reads the clock once per slot. With no slot due it creates no context. When any slot is due, every slot runs on one context and the rest are force-claimed, so an idle instance still wakes the database at most once a day for all purges. Each slot counts its own failures and quick retries.
+- The anonymous submit's nudge is now a neutral `RetentionNudge` singleton, so it no longer lives on `AccessRequestRetention`.
+- **No overlap with an in-flight purge (R652-1).** Each slot's 24 h claim is a `RetentionClaim`, which also holds an in-flight flag (`Interlocked` 0/1). No claim succeeds while a purge of that kind is running, not even the timer's forced claim. The timer then skips that slot for this wake without a warning. Before, a forced claim could start a second purge of the same kind beside an on-write one. That was harmless, since the access-request batches serialize on `DecisionLock` and audit deletes are idempotent, but it was wasted work. Worse, the forced claim moved the slot's ticks, so the first purge's `Release` after a failure no longer matched and couldn't give its slot back. With the flag, `Release` always applies. The purge in flight claimed its slot moments earlier, so the slots stay in phase.
+
+Tests: `RetentionPurgeTimerTests` shows the following:
+- Three fake slots, one of them used by a write an hour early, wake only at hours 1, 25 and 49.
+- A check with no slot due creates no context, and every slot runs on one context.
+- One failing slot never stops the others.
+- A slot with a purge in flight is skipped.
+- For both real purges, a forced timer claim made while an on-write purge is stuck opening its connection returns without touching the database, and the first purge's failure still releases its slot.
+
+`AccessRequestRetentionTests.The_app_registers_the_retention_and_its_timer_with_the_defaults` pins the two registered slots and their order.

@@ -48,3 +48,8 @@ services:
         value: "8"
       - key: DEMO_ACCOUNTS_JSON
         sync: false
+      # A build arg, not read by the app: "dbip" bakes the pinned DB-IP country file into the image (deploy/Dockerfile,
+      # #658, ADR-0034 §7); Render passes service env vars to the Docker build as build args. "skip" builds without it
+      # (null countries). The Dockerfile default is skip, so CI and compose never contact DB-IP.
+      - key: GEOIP_COUNTRY_DB
+        value: dbip

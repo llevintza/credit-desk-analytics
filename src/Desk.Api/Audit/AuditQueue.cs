@@ -7,27 +7,31 @@ namespace Desk.Api.Audit;
 /// <summary>
 /// In-memory hand-off between the request path and <see cref="AuditWriter"/>. Bounded and non-blocking: when it
 /// is full the entry is dropped and counted, so auditing can never slow down or fail a request (README §7.2).
+/// It carries request-audit rows and sign-in events (ADR-0034 §4), in one queue, so one writer drains both.
 /// </summary>
 public sealed class AuditQueue
 {
     public const int Capacity = 10_000;
 
-    private readonly Channel<AuditEntry> _channel;
+    private readonly Channel<Item> _channel;
     private long _dropped;
 
     public AuditQueue(int capacity = Capacity)
     {
-        _channel = Channel.CreateBounded<AuditEntry>(
+        _channel = Channel.CreateBounded<Item>(
             new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _dropped));
     }
 
-    internal ChannelReader<AuditEntry> Reader => _channel.Reader;
+    internal ChannelReader<Item> Reader => _channel.Reader;
 
     /// <summary>Entries dropped because the queue was full, since process start.</summary>
     public long Dropped => Interlocked.Read(ref _dropped);
 
-    public void Enqueue(AuditEntry entry) => _channel.Writer.TryWrite(entry);
+    public void Enqueue(AuditEntry entry) => _channel.Writer.TryWrite(new Item(entry, null));
+
+    /// <summary>A sign-in event (ADR-0034 §4), written by the same writer as the audit rows.</summary>
+    public void Enqueue(SignInEvent signIn) => _channel.Writer.TryWrite(new Item(null, signIn));
 
     public void Enqueue(string kind, string? userName, string endpoint, int status, long startedTimestamp, TimeProvider time, int? rows = null, string? cache = null) =>
         Enqueue(new AuditEntry
@@ -45,4 +49,7 @@ public sealed class AuditQueue
     internal void Complete() => _channel.Writer.TryComplete();
 
     private static string? Truncate(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
+
+    /// <summary>One queued row: exactly one of the two is set.</summary>
+    internal readonly record struct Item(AuditEntry? Audit, SignInEvent? SignIn);
 }

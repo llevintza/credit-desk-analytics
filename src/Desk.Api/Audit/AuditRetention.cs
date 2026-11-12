@@ -1,3 +1,4 @@
+using Desk.Api.Retention;
 using Desk.Data.App;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,12 +7,12 @@ namespace Desk.Api.Audit;
 /// <summary>
 /// Retention for <c>app.audit</c> (ADR-0022, #114): rows older than <c>AUDIT_RETENTION_DAYS</c> (default 90) are
 /// deleted at most once per <see cref="PurgeInterval"/>. <see cref="AuditWriter"/> runs the purge right after an
-/// insert, while the database is already awake; <see cref="AuditPurgeTimer"/> checks on a timer too, so rows age
-/// out while nobody writes (#193). Whichever comes first purges; the other finds the purge not due.
-/// Safe to call concurrently: the due check and the claim of the slot are one compare-and-swap, so two callers
-/// can't both purge in the same interval.
+/// insert, while the database is already awake; it is also a slot on the shared idle <see cref="RetentionPurgeTimer"/> (#193, #639, #654), so rows age
+/// out while nobody writes. Whichever comes first purges; the other finds the purge not due.
+/// Safe to call concurrently: the slot is a <see cref="RetentionClaim"/>, so two callers can't both purge in the same
+/// interval, and no claim, not even the timer's forced one, starts a second purge while one is in flight (R652-1).
 /// </summary>
-public sealed class AuditRetention
+public sealed class AuditRetention : IRetentionSlot
 {
     public const string DaysConfigKey = "AUDIT_RETENTION_DAYS";
     public const int DefaultDays = 90;
@@ -23,11 +24,12 @@ public sealed class AuditRetention
     public static readonly TimeSpan PurgeBudget = TimeSpan.FromSeconds(5);
 
     private readonly TimeProvider _time;
-    private long _lastAttemptTicks = DateTimeOffset.MinValue.UtcTicks;
+    private readonly RetentionClaim _claim;
 
     public AuditRetention(IConfiguration config, TimeProvider time, ILogger<AuditRetention> logger)
     {
         _time = time;
+        _claim = new RetentionClaim(time, PurgeInterval);
         var value = config[DaysConfigKey];
         var days = DefaultDays;
         if (!string.IsNullOrWhiteSpace(value))
@@ -61,48 +63,63 @@ public sealed class AuditRetention
         PurgeIfDueAsync(db, PurgeBudget, releaseOnFailure: false, ct);
 
     /// <summary>
-    /// The purge with the caller's time <paramref name="budget"/>. <see cref="AuditPurgeTimer"/> passes
+    /// The purge with the caller's time <paramref name="budget"/>. The idle timer passes
     /// <see cref="TimeSpan.MaxValue"/> (it holds up no write, so it drains the whole backlog, still one batch per
     /// statement and commit) and <paramref name="releaseOnFailure"/>, so a failed purge is retried at its next check,
     /// not a day later.
     /// </summary>
-    internal async Task<int?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, CancellationToken ct)
-    {
-        if (!TryClaim(out var now, out var previous)) return null;
-        var cutoff = now - Window;
-        var total = 0;
-        DateTimeOffset? edge;
-        try
-        {
-            do
-            {
-                edge = await db.Audit.Where(a => a.At < cutoff).OrderBy(a => a.At).Skip(BatchSize - 1)
-                    .Select(a => (DateTimeOffset?)a.At).FirstOrDefaultAsync(ct);
-                total += edge is { } e
-                    ? await db.Audit.Where(a => a.At <= e).ExecuteDeleteAsync(ct)
-                    : await db.Audit.Where(a => a.At < cutoff).ExecuteDeleteAsync(ct); // the last, short batch
-            }
-            while (edge is not null && _time.GetUtcNow() - now < budget);
-        }
-        catch when (releaseOnFailure)
-        {
-            Release(now, previous);
-            throw;
-        }
+    internal Task<int?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, CancellationToken ct) =>
+        PurgeIfDueAsync(db, budget, releaseOnFailure, force: false, ct);
 
-        if (edge is not null) // out of budget, maybe with rows left: let the next write continue
-            Release(now, previous);
-        return total;
+    /// <summary>
+    /// As above; with <paramref name="force"/> the slot is claimed even when it isn't due, so the idle timer can run
+    /// this purge in the same wake as the other retention slots and keep them in phase (#639). Even forced, it returns
+    /// <c>null</c> while another audit purge is in flight (R652-1, <see cref="RetentionClaim"/>).
+    /// </summary>
+    internal async Task<int?> PurgeIfDueAsync(AppDbContext db, TimeSpan budget, bool releaseOnFailure, bool force, CancellationToken ct)
+    {
+        if (_claim.TryClaim(force) is not { } lease) return null;
+        using (lease)
+        {
+            var cutoff = lease.Now - Window;
+            var total = 0;
+            DateTimeOffset? edge;
+            try
+            {
+                do
+                {
+                    edge = await db.Audit.Where(a => a.At < cutoff).OrderBy(a => a.At).Skip(BatchSize - 1)
+                        .Select(a => (DateTimeOffset?)a.At).FirstOrDefaultAsync(ct);
+                    total += edge is { } e
+                        ? await db.Audit.Where(a => a.At <= e).ExecuteDeleteAsync(ct)
+                        : await db.Audit.Where(a => a.At < cutoff).ExecuteDeleteAsync(ct); // the last, short batch
+                }
+                while (edge is not null && _time.GetUtcNow() - lease.Now < budget);
+            }
+            catch when (releaseOnFailure)
+            {
+                lease.Release();
+                throw;
+            }
+
+            if (edge is not null) // out of budget, maybe with rows left: let the next write continue
+                lease.Release();
+            return total;
+        }
     }
 
-    private void Release(DateTimeOffset claimed, long previous) =>
-        Interlocked.CompareExchange(ref _lastAttemptTicks, previous, claimed.UtcTicks);
+    /// <summary>Whether a purge is due now: a clock read, no database (#639: the idle timer checks before it opens a context).</summary>
+    public bool IsDue => _claim.IsDue;
 
-    private bool TryClaim(out DateTimeOffset now, out long previous)
+    /// <summary>Whether an audit purge is running right now (tests).</summary>
+    internal bool InFlight => _claim.InFlight;
+
+    string IRetentionSlot.Name => "Audit";
+
+    async Task<bool> IRetentionSlot.PurgeOnTimerAsync(AppDbContext db, bool releaseOnFailure, ILogger logger, CancellationToken ct)
     {
-        now = _time.GetUtcNow();
-        previous = Interlocked.Read(ref _lastAttemptTicks);
-        return now.UtcTicks - previous >= PurgeInterval.Ticks
-            && Interlocked.CompareExchange(ref _lastAttemptTicks, now.UtcTicks, previous) == previous;
+        if (await PurgeIfDueAsync(db, TimeSpan.MaxValue, releaseOnFailure, force: true, ct) is not { } deleted) return false;
+        logger.LogInformation("Purged {Count} audit entries older than {Days} days (timer).", deleted, Window.TotalDays);
+        return true;
     }
 }

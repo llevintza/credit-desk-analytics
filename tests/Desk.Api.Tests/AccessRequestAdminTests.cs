@@ -117,15 +117,22 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
     [Fact]
     public async Task Summary_counts_active_demo_accounts_against_the_cap_live()
     {
-        await using var host = api.WithSettings((DemoAccountOptions.MaxConfigKey, "7"));
+        // Earlier tests in the shared collection leave active demo accounts behind, and how many depends on the run
+        // order (#659): put the cap one above the current count, so exactly one more approval fits.
+        var cap = await ActiveDemoAccountsAsync() + 1;
+        // Above MaxMax the option falls back to the default with a warning, and max == cap would fail unexplained (R674-1).
+        Assert.True(cap <= DemoAccountOptions.MaxMax,
+            $"{cap - 1} active demo accounts left by earlier tests; the cap can't go above {DemoAccountOptions.MaxMax}");
+        await using var host = api.WithSettings((DemoAccountOptions.MaxConfigKey, cap.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var (client, _) = await AdminAsync(host);
 
         var before = await client.GetAsync($"{Base}/summary", Ct);
         var summary = await JsonAsync(before);
         Assert.Equal("no-store", before.Headers.CacheControl?.ToString());
         Assert.Equal(["active", "max"], summary.EnumerateObject().Select(p => p.Name));
-        Assert.Equal(7, summary.GetProperty("max").GetInt32());
+        Assert.Equal(cap, summary.GetProperty("max").GetInt32());
         Assert.Equal(await ActiveDemoAccountsAsync(), summary.GetProperty("active").GetInt32());
+        Assert.Equal(cap - 1, summary.GetProperty("active").GetInt32());
 
         // A CLI viewer never counts; an approval does, and the very next read shows it (never cached).
         await api.CreateUserAsync(Roles.Viewer);
@@ -134,6 +141,7 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
         var after = await JsonAsync(await client.GetAsync($"{Base}/summary", Ct));
         Assert.Equal(await ActiveDemoAccountsAsync(), after.GetProperty("active").GetInt32());
         Assert.Equal(summary.GetProperty("active").GetInt32() + 1, after.GetProperty("active").GetInt32());
+        Assert.Equal(cap, after.GetProperty("active").GetInt32());
     }
 
     [Fact]

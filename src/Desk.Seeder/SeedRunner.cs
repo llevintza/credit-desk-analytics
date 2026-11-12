@@ -10,8 +10,32 @@ namespace Desk.Seeder;
 /// <summary>The seeding workflow (README §5.5, §14.2), callable from the CLI and from integration tests.</summary>
 public static class SeedRunner
 {
-    /// <summary>Measured committed size at scale 1.0 (README §5.4). The new-data half of the reseed peak estimate.</summary>
-    public const double MeasuredMegabytesAtScale1 = 271;
+    /// <summary>Measured committed size of the book without the daily-history window at scale 1.0 (README §5.4; 283 MB
+    /// seeded − 9 MB empty, #629). With <see cref="HistoryMegabytesAtScale1"/> it is the new-data half of the reseed peak estimate.</summary>
+    public const double MeasuredMegabytesAtScale1 = 274;
+
+    /// <summary>The daily-history window's measured size at scale 1.0, by sessions (#629: <c>history_total</c> growth over the
+    /// month-end-only book, fresh database per window, as-of 2026-11-10).</summary>
+    static readonly (int Sessions, double Megabytes)[] MeasuredHistory = [(0, 0), (5, 25), (22, 60), (23, 63), (24, 65), (42, 139)];
+
+    /// <summary>Above the last measured window, each extra session counts this much (the 24→42 slope, rounded up).</summary>
+    const double HistoryMegabytesPerExtraSession = 4.2;
+
+    /// <summary>Daily-history size at scale 1.0 for <paramref name="sessions"/> sessions: linear between the measured windows,
+    /// the measured slope above them (#629).</summary>
+    public static double HistoryMegabytesAtScale1(int sessions)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sessions);
+        for (var i = 1; i < MeasuredHistory.Length; i++)
+        {
+            var (s1, m1) = MeasuredHistory[i];
+            if (sessions > s1) continue;
+            var (s0, m0) = MeasuredHistory[i - 1];
+            return m0 + (m1 - m0) * (sessions - s0) / (s1 - s0);
+        }
+        var (last, lastMb) = MeasuredHistory[^1];
+        return lastMb + HistoryMegabytesPerExtraSession * (sessions - last);
+    }
 
     /// <summary>Exit code for a cancellation, before COMMIT (thrown to Program.cs), after it (returned here, #285), or during
     /// the final size read of a skip or <c>--size-report</c> (returned here, #324).</summary>
@@ -54,6 +78,11 @@ public static class SeedRunner
         var committed = false;
         if (!options.SizeReportOnly)
         {
+            // ADR-0030 D12 (#545): bootstrap at the latest ingested as-of date, if any. Read only; the ingested tables are
+            // never truncated (Loader.IngestedTables). With none ingested the options are unchanged and nothing is printed.
+            options = options with { AsOf = IngestedSeries.ResolveAsOf(options, await IngestedSeries.LatestAsync(conn, ct), out var bootstrapNote) };
+            if (bootstrapNote is not null) output.WriteLine(bootstrapNote);
+
             string? lastVersion = null; decimal lastScale = 0; int lastSeed = 0; DateTimeOffset lastAt = default;
             await using (var cmd = new NpgsqlCommand(
                 "SELECT version, scale, seed, completed_at FROM app.seed_metadata ORDER BY completed_at DESC LIMIT 1", conn))
@@ -84,11 +113,12 @@ public static class SeedRunner
                                   $"cannot be checked against the {options.CapMegabytes} MB cap. Refused before TRUNCATE; nothing was changed.");
                     return 2;
                 }
-                var peakEstMb = PeakEstimateMegabytes(dbBefore, options.Scale);
-                output.WriteLine($"SEED_PEAK_EST_MB={peakEstMb} (current {dbBefore / 1024 / 1024} MB + new data ~{NewDataMegabytes(options.Scale)} MB; old files stay until COMMIT; cap {options.CapMegabytes} MB)");
+                var peakEstMb = PeakEstimateMegabytes(dbBefore, options.Scale, options.HistorySessions);
+                output.WriteLine($"SEED_PEAK_EST_MB={peakEstMb} (current {dbBefore / 1024 / 1024} MB + new data ~{NewDataMegabytes(options.Scale, options.HistorySessions)} MB; old files stay until COMMIT; cap {options.CapMegabytes} MB)");
+                if (HeadroomWarning(peakEstMb, options.CapMegabytes, "this reseed") is { } nearCap) output.WriteLine(nearCap);
                 if (peakEstMb > options.CapMegabytes)
                 {
-                    err.WriteLine($"ERROR: reseed peak estimate is {peakEstMb} MB (current database {dbBefore / 1024 / 1024} MB + new data ~{NewDataMegabytes(options.Scale)} MB), " +
+                    err.WriteLine($"ERROR: reseed peak estimate is {peakEstMb} MB (current database {dbBefore / 1024 / 1024} MB + new data ~{NewDataMegabytes(options.Scale, options.HistorySessions)} MB), " +
                                   $"over the {options.CapMegabytes} MB storage cap. Refused before TRUNCATE; data and app.seed_metadata are unchanged. " +
                                   "TRUNCATE keeps the old files until COMMIT, so a reseed needs about old + new. If the database's real storage cap is higher, " +
                                   "pass a larger --cap-mb (README §10)." +
@@ -100,9 +130,11 @@ public static class SeedRunner
 
                 var gen = Stopwatch.StartNew();
                 var universe = Universe.Generate(options.Seed, (double)options.Scale, options.AsOf);
-                var tables = new Tables(options.Seed, (double)options.Scale, options.AsOf, universe);
+                var tables = new Tables(options.Seed, (double)options.Scale, options.AsOf, universe, options.HistorySessions);
                 output.WriteLine($"Generating as of {options.AsOf:yyyy-MM-dd} (prior business day {tables.PriorBusinessDay:yyyy-MM-dd}): " +
-                                  $"{universe.Deals.Count} deals, {universe.Bonds.Count} bonds, {tables.Positions.Count} positions");
+                                  $"{universe.Deals.Count} deals, {universe.Bonds.Count} bonds, {tables.Positions.Count} positions, " +
+                                  $"daily history {options.HistorySessions} sessions" +
+                                  (tables.HistorySessionDates.Count > 0 ? $" ({tables.HistorySessionDates[^1]:yyyy-MM-dd} .. {options.AsOf:yyyy-MM-dd})" : ""));
 
                 // dbBefore (read before generating) feeds the peak guard; the pre-commit projection needs a size read
                 // next to seededBefore, so both describe the same moment.
@@ -176,6 +208,10 @@ public static class SeedRunner
         var mb = bytes / 1024 / 1024;
         output.WriteLine($"DB_SIZE_MB={mb}");
         output.WriteLine($"ELAPSED_S={total.Elapsed.TotalSeconds:F1}");
+        // #640: the next version-bumping reseed starts from this size. Warn while there is still time to act, since a
+        // deploy that bumps SeedVersion over the cap fails closed (exit 2, data unchanged, Deploy red).
+        if (HeadroomWarning(PeakEstimateMegabytes(bytes, options.Scale, options.HistorySessions), options.CapMegabytes, "the next reseed") is { } nextNearCap)
+            output.WriteLine(nextNearCap);
         // After a successful seed the budget was already enforced inside the transaction (M1).
         // A skipped --if-changed run must not fail the deploy on a leftover over-budget database.
         if (mb > options.MaxMegabytes)
@@ -206,15 +242,36 @@ public static class SeedRunner
         await analyze.ExecuteNonQueryAsync(ct);
     }
 
-    /// <summary>Peak estimate for a reseed: the current database plus the new dataset (README §5.4, measured 533.8 MB at scale 1.0).
-    /// In MiB (1024²), rounded up so the fail-closed guard never under-states the peak.</summary>
-    public static long PeakEstimateMegabytes(long currentBytes, decimal scale)
+    /// <summary>Peak estimate for a reseed: the current database plus the new dataset, the book and its daily-history window
+    /// (README §5.4, #629). In MiB (1024²), rounded up so the fail-closed guard never under-states the peak.</summary>
+    public static long PeakEstimateMegabytes(long currentBytes, decimal scale, int historySessions = Tables.DefaultHistorySessions)
     {
         const long MiB = 1024 * 1024;
-        return (currentBytes + (long)Math.Ceiling(MeasuredMegabytesAtScale1 * (double)scale * MiB) + MiB - 1) / MiB;
+        return (currentBytes + (long)Math.Ceiling(NewDataMegabytesAtScale1(historySessions) * (double)scale * MiB) + MiB - 1) / MiB;
     }
 
-    static long NewDataMegabytes(decimal scale) => (long)(MeasuredMegabytesAtScale1 * (double)scale);
+    /// <summary>Share of <c>--cap-mb</c> above which a reseed peak estimate draws a warning (#640): about 5% headroom.</summary>
+    public const int HeadroomWarningPercent = 95;
+
+    /// <summary>
+    /// A GitHub Actions <c>::warning::</c> line when <paramref name="peakMb"/> is within about 5% of <paramref name="capMb"/>
+    /// (or over it), else null (#640). The warning does not change the exit code: the fail-closed refusal above the cap
+    /// stays the only guard. <paramref name="which"/> names the reseed the estimate is for.
+    /// </summary>
+    public static string? HeadroomWarning(long peakMb, long capMb, string which)
+    {
+        if (peakMb * 100 < capMb * HeadroomWarningPercent) return null;
+        var state = peakMb > capMb
+            ? $"over the {capMb} MB cap by {peakMb - capMb} MB, so it would be refused"
+            : $"{capMb - peakMb} MB under the {capMb} MB cap";
+        return $"::warning::Seed-cap headroom: {which} peaks at about {peakMb} MB, {state}. Before the next SeedVersion bump, " +
+               "read a production --size-report, then trim --history-sessions or raise --cap-mb (at most ~750 MB on Neon Free: the peak plus " +
+               "~270 MB of change history must stay under 1 GB; README §10, #640).";
+    }
+
+    static double NewDataMegabytesAtScale1(int historySessions) => MeasuredMegabytesAtScale1 + HistoryMegabytesAtScale1(historySessions);
+
+    static long NewDataMegabytes(decimal scale, int historySessions) => (long)(NewDataMegabytesAtScale1(historySessions) * (double)scale);
 
     /// <summary>Maps SQLSTATE 53100 (disk_full) to an actionable message; other errors keep the generic form. Exit code stays 3.</summary>
     public static string DescribeError(Exception e)

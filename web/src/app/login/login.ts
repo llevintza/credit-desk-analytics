@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { concat, filter, of, switchMap, take } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { AnalyticsService } from '../core/analytics/analytics.service';
 import { AuthService } from '../core/auth.service';
 import { HealthService } from '../core/health.service';
 import { AccessRequestService } from './access-request.service';
@@ -16,13 +18,14 @@ import { RequestDemo } from './request-demo';
   selector: 'app-login',
   templateUrl: './login.html',
   styleUrl: './login.scss',
-  imports: [RequestDemo],
+  imports: [RequestDemo, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Login {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly analytics = inject(AnalyticsService);
 
   protected readonly api = toSignal(inject(HealthService).state(), { initialValue: { kind: 'waking', attempt: 0 } as const });
   protected readonly waking = computed(() => this.api().kind === 'waking');
@@ -37,8 +40,18 @@ export class Login {
   protected readonly unreachable = computed(() => this.api().kind === 'unreachable');
   /** Shell's logout failed with a 403, 5xx or network error: the server may still accept the tokens (#208). */
   protected readonly signoutUnconfirmed = inject(ActivatedRoute).snapshot.queryParamMap.get('signout') === 'unconfirmed';
-  /** Hidden until the probe answers 204; a 404, a 503 or a network error keeps it hidden. */
-  protected readonly demoAvailable = toSignal(inject(AccessRequestService).available(), { initialValue: false });
+  private readonly access = inject(AccessRequestService);
+  private readonly ready$ = toObservable(this.api).pipe(filter((s) => s.kind === 'ready'), take(1));
+  /**
+   * Hidden until the probe answers 204; a 404, a 503 or a network error keeps it hidden. A probe that fails during a
+   * cold start (#639) is tried once more when /health turns ready, so the link appears without a reload.
+   */
+  protected readonly demoAvailable = toSignal(
+    this.access.available().pipe(
+      switchMap((on) => on ? of(true) : concat(of(false), this.ready$.pipe(switchMap(() => this.access.available())))),
+    ),
+    { initialValue: false },
+  );
   protected readonly requesting = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -55,7 +68,10 @@ export class Login {
     this.busy.set(true);
     this.error.set(null);
     this.auth.login(email, password).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => void this.router.navigate(['/positions']),
+      next: () => {
+        this.analytics.track('cda-login');
+        void this.router.navigate(['/positions']);
+      },
       error: (e: unknown) => {
         this.busy.set(false);
         const status = e instanceof HttpErrorResponse ? e.status : 0;

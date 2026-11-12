@@ -20,7 +20,7 @@ internal sealed class DealTools(IDeskReader api)
     public static string DetailPath(int dealId) => $"/api/deals/{dealId.ToString(CultureInfo.InvariantCulture)}";
 
     // The fields each table shows, as the API names them (DealRow, DealInfo, Tranche, RemitMonth, DealPosition);
-    // DealFieldDriftTests keeps them equal to the API's records.
+    // SharedHelperTests.The_deal_fields_are_every_field_of_the_APIs_record keeps them equal to the API's records.
     public static readonly IReadOnlyList<string> DealFields =
     [
         "dealId", "name", "sector", "subSector", "vintage", "status", "originalBalance", "bondCount", "currentBalance",

@@ -7,7 +7,8 @@ namespace Desk.Mcp;
 
 /// <summary>
 /// The meta tools (ADR-0031 §4, #554). Each maps to one existing endpoint and is read-only; the API applies
-/// entitlements, limits, caching and audit. Names stay on the allow side of <c>decideMcp</c> (DeskToolNameGuardTests).
+/// entitlements, limits, caching and audit. Names stay on the allow side of <c>decideMcp</c>
+/// (<c>ToolNameGuardTests.Every_offered_tool_name_passes_decideMcp</c>).
 /// </summary>
 [McpServerToolType]
 internal sealed class DeskTools(IDeskReader api)

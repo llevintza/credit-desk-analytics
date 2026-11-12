@@ -11,7 +11,9 @@ public sealed record LoadStat(string Table, long Rows, TimeSpan Elapsed);
 /// <summary>Bulk loads generated rows with Npgsql binary COPY (README §5.5, ADR-0004).</summary>
 public static class Loader
 {
-    /// <summary>Every table the seeder owns, children first (TRUNCATE order). Accounts are never touched.</summary>
+    /// <summary>Every table the seeder owns, children first: the explicit TRUNCATE list (#545). Accounts are never touched.
+    /// Every table in the migrated database is in exactly one of this list, <see cref="IngestedTables"/> and
+    /// <see cref="UntouchedTables"/>; <c>IngestedTablesTests</c> pins all three, so a new table is a reviewed change.</summary>
     public static readonly string[] SeededTables =
     [
         "pricing.internal_mark", "pricing.vendor_mark", "surveillance.deal_remit", "market.spread_index", "market.rate_curve",
@@ -19,6 +21,19 @@ public static class Loader
         "core.bond", "core.deal", "core.portfolio", "core.fund",
         "reference.sector", "reference.rating_scale", "reference.trustee", "reference.servicer", "reference.issuer",
         "app.column_catalog",
+    ];
+
+    /// <summary>Tables the public market data ingest owns (ADR-0030 D12, #545). The seeder never truncates or writes them;
+    /// it only reads the latest ingested as-of date to bootstrap from (<see cref="IngestedSeries"/>).</summary>
+    public static readonly string[] IngestedTables = ["market.public_series", "market.series_catalog", "app.ingest_run"];
+
+    /// <summary>Every other table, never truncated: seed and migration bookkeeping, app state that users and the API own,
+    /// and accounts (README §7.1).</summary>
+    public static readonly string[] UntouchedTables =
+    [
+        "app.__ef_migrations_history", "app.seed_metadata", "app.audit", "app.preset", "app.portfolio_grant", "app.access_request", "app.sign_in_event", "app.access_alert",
+        "auth.users", "auth.roles", "auth.user_roles", "auth.user_claims", "auth.user_logins", "auth.user_tokens", "auth.role_claims",
+        "auth.data_protection_keys", "auth.sessions",
     ];
 
     public static string QuoteIdent(string name) => "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
@@ -107,6 +122,8 @@ public static class Loader
         var snapCols = ColumnCatalog.PositionSnapshot;
         var snapNames = string.Join(", ", snapCols.Select(c => c.Name));
         var snapTypes = snapCols.Select(DbType).ToArray();
+        // Order matters for speed, not correctness (#640): the snapshot load fills Tables.SnapshotNarrow for both wide
+        // dates as a side effect, and the daily history below reads it. Loading history first would build each snapshot twice.
         Load("core.position_snapshot", snapNames, snapTypes,
             () => t.PositionSnapshotRows(t.AsOf).Concat(t.PositionSnapshotRows(t.PriorBusinessDay)));
         Load("core.position_history", "as_of_date, position_id, market_value, face, price, spread_bp, dv01, cs01, wal, pnl_mtd",
@@ -123,8 +140,10 @@ public static class Loader
         Load("pricing.vendor_mark", "as_of_date, bond_id, vendor, price", [D, I, T, F], t.VendorMarkRows);
         Load("pricing.internal_mark", "as_of_date, bond_id, price, challenged", [D, I, F, B], t.InternalMarkRows);
 
-        Load("app.column_catalog", "name, ordinal, group_name, kind, aggregation, header", [T, I, T, T, T, T],
-            () => snapCols.Select((c, i) => new object?[] { c.Name, i, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header }));
+        // history (#661): what an older session of the daily window shows for the column (ADR-0033 Amendment 2).
+        Load("app.column_catalog", "name, ordinal, group_name, kind, aggregation, header, history", [T, I, T, T, T, T, T],
+            () => snapCols.Select((c, i) => new object?[] { c.Name, i, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header,
+                c.History.ToString() }));
         return stats;
     }
 }

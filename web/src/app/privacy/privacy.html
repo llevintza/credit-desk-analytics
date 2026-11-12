@@ -1,0 +1,50 @@
+<main class="privacy">
+  <article class="card" aria-labelledby="privacy-title" data-testid="privacy">
+    <h1 id="privacy-title">Privacy</h1>
+    <p>This demo records how it is used so its owner can improve it and keep accounts safe.</p>
+    <ul>
+      <li>
+        <strong>Usage statistics (Umami).</strong> Pages you open and features you use are counted without cookies. When
+        you are signed in, they carry a random-looking code that stands for your account. Your name and email are never
+        sent. If your browser sends Do Not Track or Global Privacy Control, nothing is sent.
+      </li>
+      <li>
+        <strong>Google Analytics (only if you choose Allow).</strong> The same page and feature counts, with the same
+        code, your country and your browser type, are sent from our server to Google Analytics. Your IP address is not
+        sent. You can change your choice here at any time.
+      </li>
+      <li>
+        <strong>Sign-in security.</strong> Every sign-in attempt is recorded with the time, the result, the country and
+        browser type it came from, and coded forms of the account and network address. We use this only to spot misuse,
+        such as repeated wrong passwords or one account used from several countries. Records are deleted after 90 days.
+      </li>
+      <li>Country data: <a href="https://db-ip.com" rel="noopener noreferrer" target="_blank">IP Geolocation by DB-IP</a> (CC BY 4.0).</li>
+    </ul>
+
+    <section class="choice" aria-labelledby="choice-title" data-testid="privacy-choice">
+      <h2 id="choice-title">Your Google Analytics choice</h2>
+      @switch (choice()) {
+        @case ('opted-out') {
+          <p>Your browser sends Do Not Track or Global Privacy Control, so nothing is sent.</p>
+        }
+        @case ('off') {
+          <p>Google Analytics is off on this site.</p>
+        }
+        @case ('loading') {
+          <p class="muted" role="status">Checking the server…</p>
+        }
+        @default {
+          <p>Current choice: <strong data-testid="privacy-consent">{{ consentLabel() }}</strong></p>
+          <div class="actions">
+            <button type="button" data-testid="privacy-allow" [attr.aria-pressed]="analytics.consent() === 'granted'"
+                    (click)="analytics.setConsent('granted')">Allow</button>
+            <button type="button" data-testid="privacy-decline" [attr.aria-pressed]="analytics.consent() === 'denied'"
+                    (click)="analytics.setConsent('denied')">Decline</button>
+          </div>
+        }
+      }
+    </section>
+
+    <a routerLink="/" data-testid="privacy-back">Back to the app</a>
+  </article>
+</main>
