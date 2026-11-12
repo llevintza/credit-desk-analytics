@@ -1,0 +1,13 @@
+.privacy { min-height: 100vh; box-sizing: border-box; padding: 32px 16px; overflow: auto; background: var(--surface-1); }
+.card { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding: 24px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+p, ul { margin: 0; }
+ul { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.choice { padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.actions { display: flex; gap: 8px; }
+button { min-width: 84px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 4px; color: var(--text); }
+button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.muted { color: var(--muted); }
+a { color: var(--accent); }
