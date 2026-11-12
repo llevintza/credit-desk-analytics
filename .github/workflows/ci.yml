@@ -154,7 +154,8 @@ jobs:
           docker run --rm -v "$PWD":/repo:ro -w /repo "$shellcheck_image" \
             --severity=warning \
             deploy/start.sh perf/pipefail-demo.sh perf/ci-image-mirrors.sh \
-            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh
+            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh \
+            perf/signin-event-size.sh
 
   api:
     needs: changes
