@@ -367,14 +367,32 @@ public sealed class GaRelayTests(PostgresApiFactory api)
         Assert.Equal(HttpStatusCode.NoContent, (await PostAsync(client)).StatusCode);
         Assert.Single(google.Requests);
         // The sink sees the host's request logging at this level, so a client logger would have shown up too.
-        Assert.Contains(sink.Lines, l => l.Contains("/api/analytics/ga", StringComparison.Ordinal));
-        Assert.DoesNotContain(sink.Lines, l => l.Contains(Secret, StringComparison.Ordinal));
-        Assert.DoesNotContain(sink.Lines, l => l.Contains("mp/collect", StringComparison.Ordinal));
+        await host.DisposeAsync(); // stop the host: every line it will ever write, shutdown included, is in the sink
+        var lines = sink.Lines;
+        Assert.Contains(lines, l => l.Contains("/api/analytics/ga", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains(Secret, StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains("mp/collect", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Collects every log line. The host keeps logging from other threads after the response (request-completion lines),
+    /// so writes and reads share one lock and <see cref="Lines"/> is a snapshot, never the live list (#680).
+    /// </summary>
     private sealed class SinkProvider : Microsoft.Extensions.Logging.ILoggerProvider
     {
-        public List<string> Lines { get; } = [];
+        private readonly Lock _gate = new();
+        private readonly List<string> _lines = [];
+
+        public IReadOnlyList<string> Lines
+        {
+            get { lock (_gate) return [.. _lines]; }
+        }
+
+        private void Add(string line)
+        {
+            lock (_gate) _lines.Add(line);
+        }
+
         public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Sink(this, categoryName);
         public void Dispose() { }
 
@@ -384,7 +402,7 @@ public sealed class GaRelayTests(PostgresApiFactory api)
             public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
             public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
-                lock (owner.Lines) owner.Lines.Add($"{category}: {formatter(state, exception)} {exception}");
+                owner.Add($"{category}: {formatter(state, exception)} {exception}");
             }
         }
     }
