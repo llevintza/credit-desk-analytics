@@ -28,6 +28,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
     public DbSet<IngestRun> IngestRuns => Set<IngestRun>();
     public DbSet<SignInEvent> SignInEvents => Set<SignInEvent>();
+    public DbSet<AccessAlert> AccessAlerts => Set<AccessAlert>();
+
+    /// <summary>The partial unique index that holds one open alert per kind and key (ADR-0034 §6).</summary>
+    public const string OpenAlertIndex = "ux_access_alert_open";
 
     /// <summary>The partial unique index on <c>lower(email)</c> over pending rows (raw SQL in the AccessRequests migration).</summary>
     public const string PendingEmailIndex = "ux_access_request_pending_email";
@@ -169,6 +173,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.SubjectKey, x.At }).HasDatabaseName("ix_sign_in_event_subject_at");
             e.HasIndex(x => new { x.AddressKey, x.At }).HasDatabaseName("ix_sign_in_event_address_at");
             e.HasIndex(x => x.At).HasDatabaseName("ix_sign_in_event_at");
+        });
+
+        // ADR-0034 §6 (#649): breach-heuristic alerts. Keys only, like sign_in_event; exactly one of the two is set.
+        // At most 2,000 rows (ACCESS_ALERT_MAX_ROWS), so the page and the purge scan it; the one index keeps a single
+        // open alert per kind and key (nulls not distinct, so the unused key column still collides).
+        b.Entity<AccessAlert>(e =>
+        {
+            e.ToTable("access_alert", t =>
+                t.HasCheckConstraint("ck_access_alert_one_key", "(subject_key IS NULL) <> (address_key IS NULL)"));
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.At).HasColumnName("at");
+            e.Property(x => x.LastAt).HasColumnName("last_at");
+            e.Property(x => x.Kind).HasColumnName("kind").HasConversion<short>();
+            e.Property(x => x.SubjectKey).HasColumnName("subject_key");
+            e.Property(x => x.AddressKey).HasColumnName("address_key");
+            e.Property(x => x.Hits).HasColumnName("hits");
+            e.Property(x => x.Detail).HasColumnName("detail").HasColumnType("jsonb");
+            e.Property(x => x.AcknowledgedAt).HasColumnName("acknowledged_at");
+            e.HasIndex(x => new { x.Kind, x.SubjectKey, x.AddressKey }).HasDatabaseName(OpenAlertIndex)
+                .IsUnique().AreNullsDistinct(false).HasFilter("acknowledged_at IS NULL");
         });
 
         b.Entity<DeskUser>(e =>
