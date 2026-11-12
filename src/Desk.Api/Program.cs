@@ -16,6 +16,7 @@ using Desk.Api.Limits;
 using Desk.Api.Marks;
 using Desk.Data.Marks;
 using Desk.Api.Positions;
+using Desk.Api.Retention;
 using Desk.Data.Grid;
 using Desk.Data;
 using Desk.Data.App;
@@ -41,14 +42,14 @@ builder.Services.AddHsts(o => o.MaxAge = SecurityHeaders.HstsMaxAge);
 builder.Services.AddSingleton<IPostConfigureOptions<ForwardedHeadersOptions>, ClientAddress.ProtoOnly>();
 builder.Services.AddDeskRateLimiting(LimitsOptions.From(builder.Configuration), ClientAddress.From(builder.Configuration), MarksOptions.From(builder.Configuration));
 builder.Services.AddSingleton<AuditQueue>();
-builder.Services.AddSingleton<AuditRetention>();
+builder.Services.AddRetentionSlot<AuditRetention>();
 // ADR-0029: ACCESS_REQUESTS_ENABLED (default off) and the pending cap, read once here.
 builder.Services.AddSingleton<AccessRequestOptions>();
 builder.Services.AddSingleton<DemoAccountOptions>();
-builder.Services.AddSingleton<AccessRequestRetention>();
+builder.Services.AddRetentionSlot<AccessRequestRetention>();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
-builder.Services.AddHostedService<AccessRequestPurgeTimer>();
+builder.Services.AddRetentionPurgeTimer(); // the one idle purge timer: every slot above, at most one DB wake a day (#639, #654)
 // The read side the MCP server's local-DB mode shares (ADR-0031 §3, #558): see DeskReadServices below.
 builder.Services.AddDeskReadServices(builder.Configuration);
 builder.Services.AddSingleton<MarkRepository>();

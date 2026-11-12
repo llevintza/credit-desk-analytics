@@ -126,7 +126,7 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
     }
 
     /// <summary>
-    /// The services the idle timer (<see cref="Desk.Api.AccessRequests.AccessRequestPurgeTimer"/>) resolves: a pooled factory on <paramref name="cs"/> that counts
+    /// The services the idle timer (<see cref="Desk.Api.Retention.RetentionPurgeTimer"/>) resolves: a pooled factory on <paramref name="cs"/> that counts
     /// DELETEs and, when <paramref name="connections"/> is given, every connection it opens.
     /// </summary>
     private static ServiceProvider Services(string cs, DeleteCounter deletes, DbConnectionCounter? connections = null)
@@ -218,8 +218,8 @@ public sealed class AuditRetentionTests(PostgresApiFactory api)
         var hosted = api.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().ToList();
         Assert.Single(hosted.OfType<AuditWriter>());
         // #639: one idle timer runs both purges; there is no separate audit timer any more.
-        Assert.Equal(TimeSpan.FromMinutes(Desk.Api.AccessRequests.AccessRequestPurgeTimer.DefaultCheckMinutes),
-            Assert.Single(hosted.OfType<Desk.Api.AccessRequests.AccessRequestPurgeTimer>()).CheckEvery);
+        Assert.Equal(TimeSpan.FromMinutes(Desk.Api.Retention.RetentionPurgeTimer.DefaultCheckMinutes),
+            Assert.Single(hosted.OfType<Desk.Api.Retention.RetentionPurgeTimer>()).CheckEvery);
         Assert.DoesNotContain(hosted, h => h.GetType().Name == "AuditPurgeTimer");
     }
 

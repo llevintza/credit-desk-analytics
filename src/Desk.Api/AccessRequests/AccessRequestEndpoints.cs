@@ -4,6 +4,7 @@ using System.Net.Mail;
 using Desk.Api.Audit;
 using Desk.Api.Auth;
 using Desk.Api.Limits;
+using Desk.Api.Retention;
 using Desk.Data.App;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -88,7 +89,7 @@ public static class AccessRequestEndpoints
         AppDbContext db,
         ILookupNormalizer normalizer,
         AuditQueue audit,
-        AccessRequestRetention retention,
+        RetentionNudge nudge,
         TimeProvider time,
         ILoggerFactory loggers,
         CancellationToken ct)
@@ -146,7 +147,7 @@ public static class AccessRequestEndpoints
         // The database is awake for this request anyway: nudge the idle timer to run the retention purge if it's due
         // (ADR-0029 §4, #542). At the pending cap too, where old pending rows past retention are exactly what frees
         // room. Off this request's path (#639): the 202 and the 503 never wait on the purge, and the nudge never throws.
-        retention.Nudge();
+        nudge.Nudge();
 
         if (full is { } count)
         {
