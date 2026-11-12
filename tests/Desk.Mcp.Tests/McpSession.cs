@@ -71,6 +71,32 @@ internal sealed class McpSession : IAsyncDisposable
         return session;
     }
 
+    /// <summary>
+    /// <c>desk-mcp serve --db --as &lt;email&gt;</c> (#558) on the pipes, over <paramref name="connectionString"/> (the
+    /// Testcontainers database: every source and DATABASE_URL point at it), with <c>ENTITLEMENTS_MODE</c> =
+    /// <paramref name="mode"/>. Its environment is exactly these settings: nothing from the real one leaks in.
+    /// </summary>
+    public static async Task<McpSession> StartLocalAsync(string connectionString, string email, string? mode = null)
+    {
+        var session = new McpSession();
+        var toServer = new Pipe();
+        var toClient = new Pipe();
+        var app = new DeskMcpApp(session.SyncStderr, new FakePrompt("", ""), LocalEnv(connectionString, mode), TimeProvider.System);
+        session._run = Task.Run(() => app.RunAsync(["serve", "--db", "--as", email], toServer.Reader.AsStream(), toClient.Writer.AsStream(), session._stop.Token));
+        session.Client = await McpClient.CreateAsync(
+            new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()),
+            cancellationToken: TestContext.Current.CancellationToken);
+        return session;
+    }
+
+    /// <summary>A fake environment holding only the App connection string, DATABASE_URL and the entitlement mode.</summary>
+    public static Func<string, string?> LocalEnv(string connectionString, string? mode = null) => name => name switch
+    {
+        "ConnectionStrings__App" or "DATABASE_URL" => connectionString,
+        "ENTITLEMENTS_MODE" => mode,
+        _ => null,
+    };
+
     /// <param name="args">The arguments as one JSON object; none when null.</param>
     public async Task<CallToolResult> CallAsync(string tool, string? args = null) =>
         await Client.CallToolAsync(tool,
