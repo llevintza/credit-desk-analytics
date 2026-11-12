@@ -63,7 +63,7 @@ ELAPSED_S=7.2
 
 ## Decision
 
-`Desk.Data.Calendar.NyseCalendar` (option 1) is the seeder's trading calendar. The seeder's business days, prior day, month-end trade day and default `--as-of` (the last session before today's UTC date) all use it, and so do the generated calendar dates: a fund flow on a weekend or holiday moves to the next session, and a position's `last_trade_date` moves back to the session on or before it. An explicit `--as-of` on a weekend or NYSE holiday is refused (exit 1). `SeedVersion` goes to 1.1.0, so the next deploy reseeds production at the latest session. The book keeps two snapshot dates; no daily narrow history. **Reversed by Amendment 1 (#629):** the narrow history now carries every NYSE session of a trailing 22-session window; the wide snapshot keeps its two dates.
+`Desk.Data.Calendar.NyseCalendar` (option 1) is the seeder's trading calendar. The seeder's business days, prior day, month-end trade day and default `--as-of` (the last session before today's UTC date) all use it, and so do the generated calendar dates: a fund flow on a weekend or holiday moves to the next session, and a position's `last_trade_date` moves back to the session on or before it. An explicit `--as-of` on a weekend or NYSE holiday is refused (exit 1). `SeedVersion` goes to 1.1.0, so the next deploy reseeds production at the latest session. The book keeps two snapshot dates; no daily narrow history. **Reversed by Amendment 1 (#629):** the narrow history now carries every NYSE session of a trailing 22-session window; the wide snapshot keeps its two dates. **Amendment 2 (#661):** every session of that window is a selectable as-of date, served from the narrow rows.
 
 ## Consequences
 
@@ -149,3 +149,88 @@ Option 2: **the seeder writes one narrow `core.position_history` row per positio
 - `--if-changed` compares version, seed and scale, not the window, so a different `--history-sessions` needs `--force` (or a `SeedVersion` bump) to take effect. Deploy uses the default.
 - The window is seed-time only. It freezes with the as-of date until the daily roll (#548) appends a session and its retention (#549) trims the oldest. Those issues decide whether retention keeps 22 sessions.
 - A new unscheduled closure inside the window changes the generator's output (one session fewer), so it needs a `SeedVersion` bump, as in the main Consequences above.
+
+## Amendment 2 (2026-11-12, #661): every session of the window is an as-of date
+
+### Context
+
+Amendment 1 stored a 22-session daily window, but only the per-position history chart read it. Everywhere a user picks a date (the as-of selector, the positions grid, aggregates, insights, deals, MCP `get_as_of_dates`) the app still offered the 2 wide snapshot dates. Leo wants every NYSE session of the trailing window (two weeks at least, a month if it fits) to be a first-class as-of date, with records only on NYSE sessions, ready for the daily roll (#535, #548) to append a session and retire the oldest.
+
+The budgets, as set by Archie for this change: steady database ≤ 350 MB counted from production's 343 MB plus ADR-0034's 5.5 MB reservation (its two capped tables), so at most **1.5 MB of growth**; the reseed peak (`pg_database_size` + new data) ≤ 700 MB (`SEED_CAP_MB`); peak + Neon's ~270 MB of change history < 1 GB. A wide snapshot date costs ~36 MB with its indexes (measured below), so 20 more wide dates were never in reach.
+
+### Options considered
+
+1. **Reuse the narrow window #630 already stores, and add nothing (chosen).** An older session is served from its `core.position_history` row (MV, face, price, spread, DV01, CS01, WAL, MTD P&L), plus what derives from those exactly, with identity and static attributes from the latest wide date. Everything else is NULL on that date and flagged in the catalog.
+2. **Extend the narrow table** with more daily columns: yield in `double` or `float4`, or yield + accrued + OAS + Z-spread.
+3. **Per-bond market data** (price, spread, yield per held bond per session) instead of per position, `double` or `float4`.
+4. **A column-subset table:** the Risk preset's daily numeric columns per position per session.
+5. **The scenario grid stored** as a `float4[100]` per position per session, vs recomputing it.
+6. **A wide snapshot per session**, `double` as stored today, or with every `double` column as `float4`.
+
+### Evaluation
+
+Measured locally at scale 1.0, seed 42, as-of 2026-11-11 (the 22 sessions 2026-10-13 .. 2026-11-11), Postgres from `deploy/ci-images/postgres`, Apple Silicon. `perf/session-window-options.sql` builds each candidate from the seeded rows inside one transaction, with its primary key, reads its size and rolls back. The two latest sessions are already wide, so a per-session option pays for 20 more. A fresh seed reads `DB_SIZE_MB=343` (316 MB after `VACUUM FULL`, which the script's steady column starts from: the difference is the fresh load's free space, the same on both sides).
+
+| Option | Its table | Added to the database | Steady (343 + added) | + ADR-0034 5.5 MB | Fits ≤ 350 |
+|---|---|---|---|---|---|
+| **1. Reuse the narrow window (chosen)** | 64.7 MB (already stored) | **0** | **343** | **348.5** | **yes** |
+| 2. + yield, `double` | 65.3 MB | 3.5 MB | 346.5 | 352 | no |
+| 2. + yield, `float4` | 64.8 MB | 3.0 MB | 346 | 351.5 | no |
+| 2. + yield, accrued, OAS, Z-spread | 75.8 MB | 14.0 MB | 357 | 362.5 | no |
+| 3. Per bond (8,821 held bonds), `double` | 15.7 MB | 15.7 MB | 358.7 | 364.2 | no |
+| 3. Per bond, `float4` | 14.2 MB | 14.2 MB | 357.2 | 362.7 | no |
+| 4. Column subset (32 Risk-preset numerics), `double` | 140.8 MB | 140.8 MB | 484 | 489 | no |
+| 5. Scenario grid as `float4[100]` | 215.8 MB | 215.8 MB | 559 | 564 | no (recompute: 0 MB, but only with per-session inputs that option 1 doesn't keep) |
+| 6. Wide per extra session, `double` | 35.8 MB × 20 | 715.7 MB | 1,059 | 1,064 | no |
+| 6. Wide per extra session, `float4` | 21.2 MB × 20 | 424.8 MB | 768 | 773 | no |
+
+Per-bond rows (3) also don't fit the stored data: the window's generator walks each position's price on its own stream, so two positions of one bond differ on an older session. Only option 1 fits Archie's line, so the window stays at the full **22 sessions** (the target; the 10-session floor was not needed) and the latest-only columns stay latest-only.
+
+**Access path.** An older session reads the latest wide date's rows for the caller's portfolios through `ix_snapshot_portfolio` (the entitlement filter is pushed into it) and seeks `core.position_history`'s primary key `(position_id, as_of_date)` for that session and the previous one. Measured with `EXPLAIN ANALYZE` on the scale-1.0 database: the whole book, top 100 by MV, 333 ms cold and 73–136 ms warm; one portfolio (1,575 rows) 36 ms. A btree on `as_of_date` would cost 2.9 MB for the window alone (BRIN: 23 kB, useless while the seeder writes each position's dates together), so it was not added. The as-of list reads one position's history dates by primary key (about 46 rows), not the history table.
+
+**Reseed arithmetic with the chosen option.** `SeedVersion` 1.3.0 (one seeded column added, `app.column_catalog.history`). Local reseeds at scale 1.0 printed:
+
+```
+SEED_PEAK_EST_MB=344 (current 9 MB + new data ~334 MB; old files stay until COMMIT; cap 512 MB)
+SEED_ACTION=seeded (version 1.3.0, scale 1.0, seed 42, as of 2026-11-11) in 11.2 s
+DB_SIZE_MB=343
+ELAPSED_S=11.6
+SEED_PEAK_EST_MB=678 (current 343 MB + new data ~334 MB; old files stay until COMMIT; cap 700 MB)
+SEED_ACTION=seeded (version 1.3.0, scale 1.0, seed 42, as of 2026-11-11, forced) in 14.8 s
+DB_SIZE_MB=344
+ELAPSED_S=15.3
+```
+
+(At the 512 MB default cap the same reseed is refused before TRUNCATE, exit 2, as before.) From production's 342–343 MB the deploy's reseed peaks at ~677 MB ≤ 700, and 677 + 270 = 947 MB < 1,024. Production stays at ~343 MB: no growth over today, and 348.5 MB with ADR-0034's reservation.
+
+**How to reproduce:**
+
+```
+docker run -d --name seedmeasure-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=desk -p 55432:5432 seedmeasure-pg
+export DATABASE_URL='Host=localhost;Port=55432;Database=desk;Username=postgres'
+dotnet ef database update --project src/Desk.Data --startup-project src/Desk.Data --connection "$DATABASE_URL"
+dotnet run -c Release --project src/Desk.Seeder -- --force --scale 1.0 --as-of 2026-11-11 --cap-mb 700
+docker exec seedmeasure-pg psql -U postgres -d desk -c 'VACUUM FULL'
+docker exec -i seedmeasure-pg psql -U postgres -d desk < perf/session-window-options.sql
+```
+
+### Decision
+
+Option 1: **every NYSE session of the trailing daily window is an as-of date, served from the rows #630 stores, with no new storage.**
+
+- **The as-of list** (`GET /api/meta/as-of`, so the web selector and MCP `get_as_of_dates`) is the wide snapshot's dates plus the run of consecutive NYSE sessions in `core.position_history` that ends at the latest one (`SessionHistory.WindowSessions`), newest first. A month-end row before the window is not the previous session, so it ends the run and is never listed. The response also names the wide dates. Any other date gets 400, as an unknown date did before.
+- **An older session** reads `SessionHistory.Relation`, a parenthesised SELECT with every catalog column, named like the snapshot, so the grid builder (filters, sort, quick filter, totals, export), the insights and the deal reads run unchanged on it, with ADR-0021's `portfolio_id = ANY(@portfolios)` applied to it:
+  - **Daily** (16 columns): `market_value`, `current_face`, `price`, `spread_bp`, `dv01`, `cs01`, `wal`, `pnl_total_mtd` as stored; `mod_duration` = DV01 × 10,000 / MV and `spread_duration` = CS01 × 10,000 / MV (exact by the generator's construction, to the cent of DV01/CS01); `price_chg_1d` and `spread_chg_1d_bp` against the previous NYSE session's row (NULL when that session isn't stored, as for the oldest); `book_value` from the held face and the fixed cost basis, `unrealized_pnl` = MV − book value; `pct_of_portfolio_mv` over the portfolio's rows that session.
+  - **Static** (25): keys, CUSIP, deal, class, sector, sub-sector, vintage, ratings, currency, original face, factor, book price, attachment and detachment, and the desk flags (watchlist, restricted, comments, analyst), from the latest wide date.
+  - **Latest only** (161): everything else (yield, accrued, OAS/DM/Z-spread, vendor dispersion, the 1-week and 1-month changes, convexity and key-rate DV01s, JTD and expected loss, collateral, deal tests, P&L attribution, the 100 scenario prices, stress) is NULL on an older session and flagged `Latest` in the new `app.column_catalog.history` column (expand-only migration, default `Latest`, written by the seeder). The web shows such a cell as "n/a" with a tooltip, never as another date's number, and a note above the grid says what an older session holds.
+- **Caching.** An older session's data doesn't change until the base wide date does, so its responses are cached until the size-limited cache evicts them, with the base wide date in their cache keys and ETags; a reseed changes the data version as before. Wide dates still expire at the 06:30 ET batch. `FreeTierGuardrailTests` is unchanged and green.
+- **The position history** (#630) answers for an older session too: the position and its entitlement are read on the latest wide date, and the points stop at the selected session.
+- **`SeedVersion` 1.3.0.** The window stays `--history-sessions` 22 by default.
+
+### Consequences
+
+- The app gains 20 selectable dates at no storage cost, and production's size stays ~343 MB (348.5 MB with ADR-0034).
+- On an older session most columns are unavailable. Adding one back means storing it per session: yield alone costs 3.5 MB, which needs Leo to move the 350 MB line or something else to shrink first. Re-measure with `perf/session-window-options.sql`.
+- Static columns are today's on an older session: a rating or flag that changed since then shows its current value. The catalog flag and the note say so.
+- An older session's full-book first view reads ~20,000 primary-key seeks or a scan of the history table (73–333 ms measured); after that it is cached. If the window grows, an `as_of_date` index (2.9 MB per 22 sessions) is the first thing to measure.
+- **The daily roll (#548) appends whole sessions** (one row per position, so the as-of list's one-position probe stays right) and the retention (#549) trims the oldest session's narrow rows; when the roll moves the latest wide date, the previous wide date's narrow row must already exist (Amendment 1 writes it). ADR-0030's retention note below records the 22-session window.
