@@ -946,8 +946,8 @@ services:
   | `ANALYTICS_GA_MEASUREMENT_ID`, `ANALYTICS_GA_API_SECRET` | unset | `G-…` and the stream's Measurement Protocol secret; both or GA stays off | `POST /api/analytics/ga` forwards to the app's own GA4 stream; `/health` says only `gaEnabled` |
   | `GEOIP_COUNTRY_DB_PATH` | unset | a DB-IP country MMDB file | sign-in countries; unset or unreadable records `null` (the image gets the file with #658) |
   | `SIGNIN_EVENT_RETENTION_DAYS` | 90 | 1–365 | days `app.sign_in_event` rows are kept |
-  | `SIGNIN_EVENT_MAX_ROWS` | 20,000 | 1,000–40,000 | the newest rows kept; past the default needs the ADR-0034 §C size re-check first |
-  | `ACCESS_ALERT_MAX_ROWS` | 2,000 | 100–5,000 | the newest `app.access_alert` rows kept, acknowledged ones dropped first (#649); past the default needs the §C re-check |
+  | `SIGNIN_EVENT_MAX_ROWS` | 20,000 | 1,000–40,000 | the newest rows kept; raising it past the default needs the §5.4 budget re-check (and ADR-0034 §C) first |
+  | `ACCESS_ALERT_MAX_ROWS` | 2,000 | 100–5,000 | the `app.access_alert` rows kept: acknowledged ones go first, then cheap open ones (address, unknown identifier), and alerts on real accounts last (#649); raising it past the default needs the §5.4 budget re-check (and ADR-0034 §C) first |
   | `ACCESS_ALERT_ACCOUNT_FAILURES`, `ACCESS_ALERT_ACCOUNT_WINDOW_MINUTES` | 5, 15 | 2–100, 1–1,440 | H1: that many failed sign-ins of one key in the window |
   | `ACCESS_ALERT_ADDRESS_FAILURES`, `ACCESS_ALERT_ADDRESS_WINDOW_MINUTES`, `ACCESS_ALERT_ADDRESS_ACCOUNTS` | 10, 60, 3 | 2–1,000, 1–1,440, 2–100 | H2: that many failures from one address in the window, or failures for that many keys |
   | `ACCESS_ALERT_TRAVEL_HOURS`, `ACCESS_ALERT_TRAVEL_ADDRESSES` | 12, 3 | 1–168, 1–100 | H3: one key's sign-ins from more than one country in the window, or, without a country, from more addresses than this |
