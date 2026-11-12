@@ -29,4 +29,9 @@ public static class AuditKinds
     /// the endpoint, the admin as the user; never the requester's email or a password.
     /// </summary>
     public const string AccessRequestDecision = "access_decision";
+    /// <summary>
+    /// An admin resolved pseudonymous keys to accounts on the Access monitor (ADR-0034 §6, #649): the key-to-account
+    /// mapping or an identifier lookup. The endpoint and the admin as the user; never the looked-up identifier.
+    /// </summary>
+    public const string AccessKeyLookup = "access_lookup";
 }
