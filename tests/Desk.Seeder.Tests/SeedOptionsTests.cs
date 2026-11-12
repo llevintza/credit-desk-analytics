@@ -26,6 +26,7 @@ public sealed class SeedOptionsTests
         Assert.Equal(400, o.MaxMegabytes);
         Assert.Equal(512, o.CapMegabytes);
         Assert.Equal(new DateOnly(2026, 10, 6), o.AsOf);
+        Assert.True(o.AsOfDefaulted);
         Assert.Equal(22, o.HistorySessions);
     }
 
@@ -147,7 +148,10 @@ public sealed class SeedOptionsTests
     [Fact]
     public void An_explicit_as_of_wins_over_the_clock()
     {
-        Assert.Equal(new DateOnly(2026, 9, 30), Parse(["--if-changed", "--as-of", "2026-09-30"]).AsOf);
+        var o = Parse(["--if-changed", "--as-of", "2026-09-30"]);
+        Assert.Equal(new DateOnly(2026, 9, 30), o.AsOf);
+        // An explicit date also wins over the latest ingested as-of date (ADR-0030 D12, #545).
+        Assert.False(o.AsOfDefaulted);
     }
 
     [Theory]

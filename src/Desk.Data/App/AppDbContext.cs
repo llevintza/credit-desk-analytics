@@ -26,6 +26,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
+    public DbSet<IngestRun> IngestRuns => Set<IngestRun>();
 
     /// <summary>The partial unique index on <c>lower(email)</c> over pending rows (raw SQL in the AccessRequests migration).</summary>
     public const string PendingEmailIndex = "ux_access_request_pending_email";
@@ -126,6 +127,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.Status, x.CreatedAt });
             // A deleted account keeps its request until the purge (#542), unlinked.
             e.HasOne<DeskUser>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // ADR-0030, #545: the public market data ingest's run log. Written by the ingest (#546) only; the seeder never
+        // truncates it. The ingested series themselves (market.public_series, market.series_catalog) are data tables
+        // read with Dapper, created by raw SQL in the MarketSeriesSchema migration like the other data schemas.
+        b.Entity<IngestRun>(e =>
+        {
+            e.ToTable("ingest_run", t =>
+                t.HasCheckConstraint("ck_ingest_run_status", "status IN ('running', 'succeeded', 'failed')"));
+            e.HasKey(x => x.RunId);
+            e.Property(x => x.RunId).HasColumnName("run_id");
+            e.Property(x => x.StartedAt).HasColumnName("started_at");
+            e.Property(x => x.FinishedAt).HasColumnName("finished_at");
+            e.Property(x => x.AsOfDate).HasColumnName("as_of_date");
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(IngestRun.StatusMaxLength);
+            e.Property(x => x.RowsByTable).HasColumnName("rows_by_table").HasColumnType("jsonb");
+            e.Property(x => x.DbSizeMb).HasColumnName("db_size_mb").HasPrecision(10, 1);
+            e.Property(x => x.GitSha).HasColumnName("git_sha").HasMaxLength(IngestRun.GitShaMaxLength);
+            // The 400-day retention (ADR-0030 D9) deletes by age; the freshness panel (#550) reads the latest run.
+            e.HasIndex(x => x.StartedAt);
         });
 
         b.Entity<DeskUser>(e =>

@@ -8,8 +8,11 @@ namespace Desk.Seeder;
 /// current size plus the new dataset estimate, because the old files stay until COMMIT (README §5.4, §10).</param>
 /// <param name="HistorySessions">Daily narrow-history window (<c>--history-sessions</c>): the NYSE sessions ending at the
 /// as-of date that get a <c>core.position_history</c> row per position (#629).</param>
+/// <param name="AsOfDefaulted">True when <c>--as-of</c> was not given: the seeder then bootstraps at the latest ingested
+/// as-of date when there is one (ADR-0030 D12, <see cref="IngestedSeries.ResolveAsOf"/>).</param>
 public sealed record SeedOptions(int Seed, decimal Scale, bool IfChanged, bool Force, bool SizeReportOnly, long MaxMegabytes, DateOnly AsOf,
-    long CapMegabytes = SeedOptions.DefaultCapMegabytes, int HistorySessions = Generation.Tables.DefaultHistorySessions)
+    long CapMegabytes = SeedOptions.DefaultCapMegabytes, int HistorySessions = Generation.Tables.DefaultHistorySessions,
+    bool AsOfDefaulted = false)
 {
     /// <summary>The planning cap until the Neon project's real cap is confirmed (#109).</summary>
     public const long DefaultCapMegabytes = 512;
@@ -19,7 +22,8 @@ public sealed record SeedOptions(int Seed, decimal Scale, bool IfChanged, bool F
     /// <summary>Parses the command line; the default <c>--as-of</c> comes from <paramref name="time"/>, so tests pin the date.</summary>
     public static SeedOptions Parse(string[] args, TimeProvider time)
     {
-        var o = new SeedOptions(Seed: 42, Scale: 1.0m, IfChanged: false, Force: false, SizeReportOnly: false, MaxMegabytes: 400, AsOf: DefaultAsOf(time));
+        var o = new SeedOptions(Seed: 42, Scale: 1.0m, IfChanged: false, Force: false, SizeReportOnly: false, MaxMegabytes: 400, AsOf: DefaultAsOf(time),
+            AsOfDefaulted: true);
         for (var i = 0; i < args.Length; i++)
         {
             string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
@@ -30,7 +34,7 @@ public sealed record SeedOptions(int Seed, decimal Scale, bool IfChanged, bool F
                 "--if-changed" => o with { IfChanged = true },
                 "--force" => o with { Force = true },
                 "--size-report" => o with { SizeReportOnly = true },
-                "--as-of" => o with { AsOf = ParseAsOf(Next()) },
+                "--as-of" => o with { AsOf = ParseAsOf(Next()), AsOfDefaulted = false },
                 "--max-mb" => o with { MaxMegabytes = long.Parse(Next(), CultureInfo.InvariantCulture) },
                 "--cap-mb" => o with { CapMegabytes = long.Parse(Next(), CultureInfo.InvariantCulture) },
                 "--history-sessions" => o with { HistorySessions = int.Parse(Next(), CultureInfo.InvariantCulture) },
