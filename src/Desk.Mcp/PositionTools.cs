@@ -53,7 +53,7 @@ internal sealed record PositionFilter(
 /// filter names are checked against the catalog first, for a clean error with no request sent.
 /// </summary>
 [McpServerToolType]
-internal sealed class PositionTools(DeskApiClient api, DeskCatalog catalog)
+internal sealed class PositionTools(IDeskReader api, DeskCatalog catalog)
 {
     public const string QueryPath = "/api/positions/query";
 

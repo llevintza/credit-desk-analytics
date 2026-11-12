@@ -13,7 +13,7 @@ namespace Desk.Mcp;
 /// row cap apply here.
 /// </summary>
 [McpServerToolType]
-internal sealed class DealTools(DeskApiClient api)
+internal sealed class DealTools(IDeskReader api)
 {
     public const string ListPath = "/api/deals";
 

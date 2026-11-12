@@ -11,7 +11,7 @@ namespace Desk.Mcp;
 /// all-or-nothing (ADR-0021's 2026-10-09 amendment): unless every portfolio of the fund is entitled, it is a 404.
 /// </summary>
 [McpServerToolType]
-internal sealed class FundTools(DeskApiClient api)
+internal sealed class FundTools(IDeskReader api)
 {
     public static readonly IReadOnlyList<string> Ranges = ["QTD", "YTD", "1Y", "ITD", "CUSTOM"];
 

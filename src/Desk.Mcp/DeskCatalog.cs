@@ -11,7 +11,7 @@ internal sealed record CatalogColumn(string Name, string Group, string Kind, str
 /// (ADR-0031 §5). Tools check client-supplied column names against it before a request is sent, for a clean tool
 /// error; the API's whitelist stays authoritative. Concurrent first calls share one read.
 /// </summary>
-internal sealed class DeskCatalog(DeskApiClient api)
+internal sealed class DeskCatalog(IDeskReader api)
 {
     /// <summary>The preset a positions tool shows when no columns are named (ADR-0031 §4).</summary>
     public const string DefaultPreset = "Risk";
