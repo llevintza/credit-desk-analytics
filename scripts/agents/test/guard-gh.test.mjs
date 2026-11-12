@@ -111,6 +111,9 @@ test("#638: agents never add or remove the workflows-approved label, by any rout
     "gh api repos/o/r/issues/5 -X PATCH -f 'labels[]=bug'", 'gh api repos/o/r/issues/5/labels -f "labels[]=$L"',
     "gh api repos/o/r/issues/5/labels -F 'labels[]=@l.txt'", "gh api /repos/o/r/issues -f title=t -f 'labels[]=workflows-approved'",
     "gh api https://api.github.com/repos/o/r/issues/5/labels -f 'labels[]=workflows-approved'", "gh api repos/o/r/issues/5/labels --input l.json",
+    // R688-1: the object form of a labels field (`labels[][name]`) counts as a labels key.
+    "gh api repos/o/r/issues/5 -X PATCH -f 'labels[][name]=bug'", "gh api repos/o/r/issues/5/labels -F 'labels[][name]=@l.txt'",
+    'gh api repos/o/r/issues/5/labels -f "labels[][name]=$L"',
     // GraphQL: the label mutations (every mutation blocks, G15).
     `gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelableId: "x", labelIds: ["y"]}) { clientMutationId } }'`,
     `gh api graphql -f query='mutation { removeLabelsFromLabelable(input: {labelableId: "x", labelIds: ["y"]}) { clientMutationId } }'`,
@@ -123,7 +126,7 @@ test("#638: agents never add or remove the workflows-approved label, by any rout
     "gh pr edit 5 --add-label bug", "gh pr edit 5 --remove-label bug", "gh issue edit 5 --add-label 'bug,docs'", "gh pr edit 5 --add-label workflows-approved-later",
     "gh pr create --label bug --body-file b.md", "gh pr create -l bug", "gh pr create -d -t t -b x", "gh pr create -t 'workflows-approved' --body-file b.md",
     "gh pr edit 5 --title workflows-approved", "gh pr view 5 --json labels", "gh pr list --label workflows-approved", "gh issue list -l workflows-approved", "gh label list",
-    "gh api repos/o/r/issues/5/labels -f 'labels[]=bug'", "gh api repos/o/r/issues/5/labels", "gh api repos/o/r/issues/5/labels/workflows-approved",
+    "gh api repos/o/r/issues/5/labels -f 'labels[]=bug'", "gh api repos/o/r/issues/5/labels -f 'labels[][name]=bug'", "gh api repos/o/r/issues/5/labels", "gh api repos/o/r/issues/5/labels/workflows-approved",
     "gh api repos/o/r/issues/5/events", "gh api repos/o/r/issues/5 -X PATCH -f title=t", "gh api repos/o/r/issues/5/comments -f body=x",
     `gh api graphql -f query='query { repository(owner: "o", name: "r") { label(name: "workflows-approved") { id } } }'`,
   ], 0);

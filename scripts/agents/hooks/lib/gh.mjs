@@ -79,7 +79,9 @@ function labelFlags(verb, rest) {
 // any write to `issues/N/labels/<name>`, and the set-replacing forms that drop it unnamed (PUT
 // or DELETE on `issues/N/labels`, a `labels` field in a PATCH of `issues/N`).
 function apiLabels(method, path, fields) {
-  const labelsKey = (k) => /^labels(?:\[\])?$/i.test(k);
+  // Any `labels…` key form counts (`labels`, `labels[]`, `labels[][name]`): the Issues API takes
+  // label objects as well as names (R688-1). Don't narrow it back.
+  const labelsKey = (k) => /^labels(?:\[|$)/i.test(k);
   if (fields.some(([k, v, w, typed]) => namesApproval(v) || (labelsKey(k) && (w.dynamic || (typed && v.startsWith("@")))))) return block(LABEL_BLOCK);
   const p = /^repos\/[^/]+\/[^/]+\/issues\/\d+(\/labels(\/.*)?)?$/.exec(path);
   if (!p) return undefined;
