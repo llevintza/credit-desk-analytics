@@ -23,7 +23,7 @@ const API = 'https://api.example.test';
 const pagesHtml = (csp, referrer = 'same-origin') =>
   `<!doctype html><html><head><meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="${csp}">` +
   `<meta name="referrer" content="${referrer}"></head><body><script src="main-AB12CD34.js" type="module"></script></body></html>`;
-const PAGES_CSP = APP_CSP.replace("connect-src 'self'", `connect-src 'self' ${API}`).replace("; frame-ancestors 'none'", '');
+const PAGES_CSP = APP_CSP.replace("connect-src 'self'", `connect-src 'self' ${API} ${UMAMI}`).replace("; frame-ancestors 'none'", '');
 const failed = (rows) => rows.filter((r) => r.ok === false).map((r) => r.check);
 
 test('parseCsp: directives by lower-cased name, first one wins, blanks ignored', () => {
@@ -103,12 +103,21 @@ test('pagesRows: the Pages copy passes with its meta CSP, referrer and frame gua
 test('pagesRows: no meta CSP, the wrong API origin, no referrer meta or no frame guard fail', () => {
   assert.deepEqual(failed(pagesRows('p', '<html></html>', { apiOrigin: API, bundle: undefined, headers: new Headers() })), [
     'meta CSP present', "CSP default-src 'self'", "CSP script-src 'self' only", "CSP object-src 'none'", "CSP base-uri 'self'",
-    'CSP has no unsafe-eval', "CSP 'unsafe-inline' only in style-src", `CSP connect-src 'self' ${API}`,
+    'CSP has no unsafe-eval', "CSP 'unsafe-inline' only in style-src", `CSP connect-src 'self' ${API} ${UMAMI}`,
     'meta referrer same-origin', 'frame guard in the main bundle',
   ]);
   const other = pagesRows('p', pagesHtml(PAGES_CSP, 'no-referrer'), { apiOrigin: 'https://other.example.test', bundle: 'nothing', headers: new Headers() });
-  assert.deepEqual(failed(other), ["CSP connect-src 'self' https://other.example.test", 'meta referrer same-origin', 'frame guard in the main bundle']);
+  assert.deepEqual(failed(other), [`CSP connect-src 'self' https://other.example.test ${UMAMI}`, 'meta referrer same-origin', 'frame guard in the main bundle']);
   assert.equal(other.find((r) => r.check.startsWith('frame guard')).got, 'absent');
+});
+
+test('pagesRows: connect-src is exactly the API origin plus the Umami gateway (#657)', () => {
+  const opts = { apiOrigin: API, bundle: 'x("Credit Desk Analytics cannot be shown inside a frame.")', headers: new Headers() };
+  const connect = `CSP connect-src 'self' ${API} ${UMAMI}`;
+  const without = PAGES_CSP.replace(` ${UMAMI}`, '');
+  assert.deepEqual(failed(pagesRows('p', pagesHtml(without), opts)), [connect]);
+  const extra = PAGES_CSP.replace(UMAMI, `${UMAMI} https://cdn.example.test`);
+  assert.deepEqual(failed(pagesRows('p', pagesHtml(extra), opts)), [connect]);
 });
 
 test('table: escapes pipes and marks fail, ok and info', () => {
