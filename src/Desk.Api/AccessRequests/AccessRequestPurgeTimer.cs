@@ -14,6 +14,8 @@ namespace Desk.Api.AccessRequests;
 /// due; never at start.</item>
 /// <item>When either is due, both run in the same wake, and the one that wasn't due is claimed anyway. The two 24 h
 /// slots stay in phase, so an idle instance wakes the database at most once a day for both purges (#639, A-632-1).</item>
+/// <item>A check also runs when an anonymous access-request submit nudges the timer
+/// (<see cref="AccessRequestRetention.Nudge"/>), instead of the submit purging inline (#639, A-632-2).</item>
 /// <item>A failure is logged and retried at the next check at most <see cref="MaxQuickRetries"/> times in a row, then
 /// the next day; each purge counts its own failures and one failing never stops the other. Nothing here stops the host.</item>
 /// </list>
@@ -67,8 +69,26 @@ public sealed class AccessRequestPurgeTimer : BackgroundService
     {
         try
         {
-            while (await _timer.WaitForNextTickAsync(stoppingToken))
+            // A check runs on each tick, and when a submit nudges (#639, A-632-2): the submit's answer never waits on
+            // the purge. Each wait is kept until it completes, so neither piles up.
+            Task<bool>? tick = null, nudge = null;
+            while (true)
+            {
+                tick ??= _timer.WaitForNextTickAsync(stoppingToken).AsTask();
+                nudge ??= _retention.Nudges.WaitToReadAsync(stoppingToken).AsTask();
+                if (await Task.WhenAny(tick, nudge) == tick)
+                {
+                    if (!await tick) break; // the service was disposed
+                    tick = null;
+                }
+                else
+                {
+                    await nudge;
+                    nudge = null;
+                    while (_retention.Nudges.TryRead(out _)) { } // nudges that came meanwhile share this check
+                }
                 await CheckAsync(stoppingToken);
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

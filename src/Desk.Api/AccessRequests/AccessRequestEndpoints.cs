@@ -143,9 +143,10 @@ public static class AccessRequestEndpoints
                 await tx.CommitAsync(ct);
         }
 
-        // The database is awake for this request anyway: run the retention purge if it's due (ADR-0029 §4, #542). At
-        // the pending cap too, where old pending rows past retention are exactly what frees room.
-        await retention.PurgeAfterWriteAsync(db, loggers, ct);
+        // The database is awake for this request anyway: nudge the idle timer to run the retention purge if it's due
+        // (ADR-0029 §4, #542). At the pending cap too, where old pending rows past retention are exactly what frees
+        // room. Off this request's path (#639): the 202 and the 503 never wait on the purge, and the nudge never throws.
+        retention.Nudge();
 
         if (full is { } count)
         {

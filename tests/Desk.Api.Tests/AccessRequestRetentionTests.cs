@@ -309,6 +309,37 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task A_nudge_runs_a_check_right_away_and_a_check_that_is_not_due_stays_off_the_database()
+    {
+        // #639, A-632-2: the anonymous submit nudges the timer instead of purging inline. No clock tick here at all.
+        var cs = await IsolatedDatabaseAsync();
+        var time = new FakeTimeProvider(Now);
+        var retention = Retention(time);
+        await PendingAsync(cs, Now - Window - TimeSpan.FromDays(1));
+        var connections = new DbConnectionCounter();
+        await using var sp = Services(cs, connections);
+        var logger = new CapturingLogger<AccessRequestPurgeTimer>();
+        using var timer = Timer(sp, retention, time, logger);
+        await timer.StartAsync(Ct);
+
+        retention.Nudge();
+        await AuditPurgeTimerTests.WaitForAsync(() => timer.Checks >= 1, logger);
+        Assert.Contains(logger.Lines, l => l.Text.StartsWith("Purged 1 access requests"));
+        Assert.Equal(0, await RequestCountAsync(cs));
+
+        // Nudges pile up into at most one pending check, and none of them is due: no connection.
+        await AuditPurgeTimerTests.WaitForAsync(() => !retention.Nudges.TryPeek(out _), logger);
+        var (checks, opened) = (timer.Checks, connections.Opened);
+        for (var i = 0; i < 5; i++) retention.Nudge();
+        await AuditPurgeTimerTests.WaitForAsync(() => timer.Checks > checks, logger);
+        await AuditPurgeTimerTests.WaitForAsync(() => !retention.Nudges.TryPeek(out _), logger);
+        Assert.InRange(timer.Checks - checks, 1, 2);
+        Assert.Equal(opened, connections.Opened);
+        await timer.StopAsync(Ct);
+        Assert.True(timer.ExecuteTask!.IsCompletedSuccessfully);
+    }
+
+    [Fact]
     public async Task A_check_with_both_slots_used_resolves_no_context()
     {
         // No database registered at all: resolving the context factory would throw and be logged. A check with both
@@ -409,6 +440,8 @@ public sealed class AccessRequestRetentionTests(PostgresApiFactory api)
             new AccessRequestBody($"new-{Guid.NewGuid():N}@example.com", null, null, null, Now.AddSeconds(-10)), Ct);
         Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
 
+        // The submit nudged the idle timer (#639): the purge runs off the request path, right after it.
+        for (var i = 0; i < 300 && await RequestCountAsync(cs) > 1; i++) await Task.Delay(100, Ct);
         Assert.Equal(1, await RequestCountAsync(cs)); // the new one; the old pending row is gone
         Assert.False(await AccountExistsAsync(cs, expiredDemo));
         Assert.True(await AccountExistsAsync(cs, cliViewer));
