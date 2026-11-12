@@ -196,6 +196,39 @@ public sealed class RetentionPurgeTimerTests
         Assert.NotNull(forced);
     }
 
+    [Fact]
+    public async Task A_claim_that_is_neither_forced_nor_due_never_blocks_a_forced_one()
+    {
+        // R662-1 / A-662-1: the audit writer asks (not forced) after every batch. Before the early return, that ask took
+        // the in-flight flag for a moment, and a forced claim by the idle timer in that moment got null and skipped the
+        // slot for the wake. Now a not-due ask never touches the flag, so every forced claim here wins.
+        var time = new FakeTimeProvider(Start);
+        var claim = new RetentionClaim(time, TimeSpan.FromHours(24));
+        claim.TryClaim(force: false)!.Dispose(); // claimed: not due for 24 h
+
+        using var stop = new CancellationTokenSource();
+        var askers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            var granted = 0;
+            while (!stop.IsCancellationRequested)
+                if (claim.TryClaim(force: false) is { } lease) { granted++; lease.Dispose(); }
+            return granted;
+        }, Ct)).ToArray();
+
+        var refused = 0;
+        for (var i = 0; i < 20_000; i++)
+        {
+            if (claim.TryClaim(force: true) is { } lease) lease.Dispose();
+            else refused++;
+        }
+        await stop.CancelAsync();
+        var asked = await Task.WhenAll(askers);
+
+        Assert.Equal(0, refused);
+        Assert.All(asked, granted => Assert.Equal(0, granted)); // never due, so never granted
+        Assert.False(claim.InFlight);
+    }
+
     /// <summary>Holds every connection open attempt until <see cref="Open"/> is set; the open then fails (closed port).</summary>
     private sealed class GateInterceptor : DbConnectionInterceptor
     {

@@ -28,6 +28,10 @@ public sealed class RetentionClaim(TimeProvider time, TimeSpan interval)
     /// </summary>
     public Lease? TryClaim(bool force)
     {
+        // R662-1 (#648): a claim that isn't forced and isn't due never takes the in-flight flag, not even for a moment.
+        // The audit writer asks after every batch; holding the flag then could make the idle timer's forced claim in the
+        // same instant find the slot busy and skip it for that wake, putting the slots out of phase.
+        if (!force && !IsDue) return null;
         if (Interlocked.CompareExchange(ref _inFlight, 1, 0) != 0) return null;
         var now = time.GetUtcNow();
         var previous = Interlocked.Read(ref _lastAttemptTicks);
