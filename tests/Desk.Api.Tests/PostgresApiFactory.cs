@@ -323,7 +323,8 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
             var oneShot = dueTime != Timeout.InfiniteTimeSpan && period == Timeout.InfiniteTimeSpan;
             lock (clock._gate)
             {
-                if (!oneShot || generation != _generation || _firedGeneration == generation) return changed;
+                // A disposed inner timer refuses the change (R655-2): then this one is not pending either.
+                if (!changed || !oneShot || generation != _generation || _firedGeneration == generation) return changed;
                 var waiter = clock._waiters.FindIndex(w => w.Due == due);
                 if (waiter >= 0)
                 {

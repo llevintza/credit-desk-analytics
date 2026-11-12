@@ -95,6 +95,18 @@ public sealed class ArmedClockTests
     }
 
     [Fact]
+    public async Task Change_after_dispose_does_not_arm_the_timer()
+    {
+        var clock = new ArmedClock(Start);
+        var timer = clock.CreateTimer(Noop, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Dispose();
+
+        // R655-2: the inner timer refuses the change, so the wrapper must not count itself as pending either.
+        Assert.False(timer.Change(OneSecond, Timeout.InfiniteTimeSpan));
+        Assert.False(await ReleasedAsync(clock.TimerDueAsync(Due, Ct)));
+    }
+
+    [Fact]
     public async Task An_idle_timer_is_not_armed_until_changed()
     {
         var clock = new ArmedClock(Start);
