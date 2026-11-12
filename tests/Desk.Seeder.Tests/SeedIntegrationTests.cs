@@ -268,6 +268,21 @@ public sealed class SeedIntegrationTests(SeededDatabase db) : IClassFixture<Seed
         Assert.Equal(before, await StateAsync());
     }
 
+    [Theory]
+    [InlineData(1, true)]           // the next reseed would be over the cap
+    [InlineData(1_000_000, false)]  // well under it
+    public async Task Size_report_warns_when_the_next_reseed_is_near_the_cap(long capMb, bool warns)
+    {
+        // #640: the next version-bumping reseed starts from the reported size, so its headroom is checked on every run.
+        var before = await StateAsync();
+        var o = new StringWriter();
+        var options = SeededDatabase.Options() with { SizeReportOnly = true, IfChanged = false, CapMegabytes = capMb };
+        Assert.Equal(0, await SeedRunner.RunAsync(options, db.ConnectionString, o, new StringWriter(), TestContext.Current.CancellationToken));
+        Assert.Contains("DB_SIZE_MB=", o.ToString());
+        Assert.Equal(warns, o.ToString().Contains("::warning::Seed-cap headroom: the next reseed", StringComparison.Ordinal));
+        Assert.Equal(before, await StateAsync());
+    }
+
     [Fact]
     public async Task Peak_under_the_cap_reseeds()
     {
