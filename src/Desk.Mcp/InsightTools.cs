@@ -20,6 +20,12 @@ internal sealed record InsightGridInfo(string Source, string Id, string Title, s
 [McpServerToolType]
 internal sealed class InsightTools(IDeskReader api)
 {
+    /// <summary>
+    /// The sources and grids are compiled in (A-633-2): a desk-mcp older than the API refuses a newer grid here, before
+    /// any request. That fails closed; the hint says how to get the new grid.
+    /// </summary>
+    internal const string UpdateHint = "If the desk added it after this desk-mcp build, update desk-mcp (README §8.1).";
+
     private const string Book = "the entitled portfolios' positions on the as-of date";
 
     /// <summary>The five sources in the API's order, and what each one's grids read.</summary>
@@ -108,11 +114,12 @@ internal sealed class InsightTools(IDeskReader api)
     {
         var name = source?.Trim().ToLowerInvariant() ?? "";
         if (!Sources.Any(s => s.Source == name))
-            throw new McpException(Redact.Text($"Unknown source {DeskCatalog.Quote(source ?? "")}. Use one of: {string.Join(", ", Sources.Select(s => s.Source))}."));
+            throw new McpException(Redact.Text($"Unknown source {DeskCatalog.Quote(source ?? "")}. Use one of: {string.Join(", ", Sources.Select(s => s.Source))}. "
+                + UpdateHint));
         var id = string.IsNullOrWhiteSpace(grid) ? null : grid.Trim();
         if (id is not null && !Grids.Any(g => g.Source == name && g.Id == id))
             throw new McpException(Redact.Text($"Source {name} has no grid {DeskCatalog.Quote(id)}. Its grids: "
-                + $"{string.Join(", ", Grids.Where(g => g.Source == name).Select(g => g.Id))}."));
+                + $"{string.Join(", ", Grids.Where(g => g.Source == name).Select(g => g.Id))}. " + UpdateHint));
         var date = ToolArgs.AsOf(as_of);
         var rows = ToolArgs.Limit(limit);
 

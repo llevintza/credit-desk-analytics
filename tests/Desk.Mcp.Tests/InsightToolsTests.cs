@@ -121,6 +121,19 @@ public sealed class InsightToolsTests(DeskApiFixture api)
         Assert.Empty(s.Session.Requests.All);
     }
 
+    /// <summary>A-633-2: the grid list is compiled in, so an unknown source or grid says to update desk-mcp, with no request.</summary>
+    [Theory]
+    [InlineData("""{"source":"lab"}""")]
+    [InlineData("""{"source":"core","grid":"curve_moves"}""")]
+    public async Task An_unknown_source_or_grid_suggests_updating_desk_mcp(string args)
+    {
+        await using var s = await SignedSession.StartAsync(api);
+        var error = await s.Session.ErrorAsync("get_insight", args);
+        Assert.Contains("update desk-mcp", error);
+        Assert.EndsWith(InsightTools.UpdateHint, error);
+        Assert.Empty(s.Session.Requests.All);
+    }
+
     [Fact]
     public async Task An_unknown_as_of_date_is_the_APIs_clean_400()
     {
