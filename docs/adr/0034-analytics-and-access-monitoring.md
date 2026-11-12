@@ -289,3 +289,43 @@ What #649 built for Decision 6, and where it adds detail. Nothing here changes a
 - **Cap:** the evaluator trims the table to `ACCESS_ALERT_MAX_ROWS` as soon as it opens an alert. Acknowledged rows go first. Then open rows go in tiers, oldest first within each, so a spray can't evict the alert on a real account (R673-1): address alerts and H1 on identifiers that never matched an account; then H1 on a real account (one of its sign-in events is known); then H3 and H4, which need a successful sign-in. The cap is therefore also the peak, with no early-purge allowance. The sign-in event retention slot purges alerts whose `last_at` is past the window, then trims to the same cap.
 - **Size (A-668-4):** sized against the measured 342 MB from #666's deploy. `perf/access-alert-cap.sh` (seed scale 1.0, then both tables at their caps) measures `app.access_alert` at 0.52 MB for 2,000 rows (~270 B a row, under §C's 327 B) and `app.sign_in_event` at 4.70 MB for 22,000. Steady projection: 342 + 4.70 + 0.52 ≈ 347.2 MB ≤ 350.
 - **Admin endpoints:** `/api/admin/access-monitor` with `/summary`, `/alerts/{id}/acknowledge`, `/accounts` and `/lookup` (ADR-0021 amendment 2026-11-12). The two resolving endpoints write an `access_lookup` audit row with the admin and the endpoint, and skip the middleware's request row. The lookup takes the email in the body and never writes it anywhere.
+
+## Amendment 1: delivering the DB-IP file in the image (#658)
+
+- **Date:** 2026-11-12. **Scope:** §7 delivery, attribution and the monthly refresh. Decided with Leo via the coordinator on #658 (option A plus fail-soft availability).
+
+### What we measured
+
+- **DB-IP keeps two months.** On 2026-11-12, `dbip-country-lite-2026-11.mmdb.gz` and `-2026-10` downloaded; `-2026-09` and `-2026-08` returned **HTTP 404**. A pinned DB-IP URL therefore stops resolving on the 1st of the second month after its release.
+- **Size.** 2026-11: 4,205,904 bytes gzipped (SHA-256 `75fe4300…cf9758`), 8,515,063 bytes as MMDB (the "8.1 MB" in Options B2 is the MMDB). Built locally with the classic builder, image size as stored: `main` 99,059,762 bytes; this change without the build arg 99,059,503 (only an empty `geoip/` directory); with `dbip` 103,298,843 (+4.24 MB; +8.5 MB unpacked on disk).
+- **Classic builder.** The legacy builder (local compose without buildx) ignores `ADD --checksum` (a wrong checksum built) and runs stages the target doesn't use, so neither `ADD --checksum` nor a skipped stage is enough on its own.
+- **The file works with the reader.** The real 2026-11 file through `CountryLookup`: 8.8.8.8 → US, 1.1.1.1 → AU, 81.2.69.160 → GB, an IPv6 address → DE, 10.0.0.1 → null.
+
+### Decision
+
+- **Pin:** `deploy/geoip/dbip-country-lite.sha256`, one line in `sha256sum` format: the SHA-256 of the `.gz` and the file name, which carries the month. The URL is `https://download.db-ip.com/free/<that file name>`. Nothing else holds the month.
+- **Build:** a `geoip` stage in `deploy/Dockerfile`, from a `node-base` stage that holds the `node:22-alpine` digest once for it and the web stage (ADR-0032; `ci-image-pins.test.mjs` now treats a `FROM` that names an earlier stage as a stage, not an image). The build arg `GEOIP_COUNTRY_DB` defaults to `skip`: no network, and an empty `/app/geoip/`. With `dbip`, `deploy/geoip/download.mjs` downloads the pinned file, `sha256sum -c` checks it (on both builders), and it is unpacked to `/app/geoip/dbip-country-lite.mmdb` (mode 0644) with a `NOTICE` beside it.
+  - **Availability is fail-soft.** A 404, another non-2xx, a network error, a timeout (120 s) or an empty body builds the image **without** the file, with `WARNING: GeoIP: the pinned DB-IP release YYYY-MM is not available …` in the build log. The app then records null countries, as without the file (§7).
+  - **Integrity is fail-closed.** A checksum mismatch, or a pin line that doesn't name a `dbip-country-lite-YYYY-MM.mmdb.gz` file, fails the build.
+- **Who turns it on:** `render.yaml` sets `GEOIP_COUNTRY_DB=dbip`, and Render passes a Docker service's env vars to the build as build args. CI, compose and local builds keep the default, so they never contact DB-IP. To build one locally, run `docker build -f deploy/Dockerfile --build-arg GEOIP_COUNTRY_DB=dbip .`.
+- **Runtime:** `deploy/start.sh` sets `GEOIP_COUNTRY_DB_PATH` to the baked file only when the file exists and the variable is unset. The app never fetches the file; nothing at start or at request time touches the network for it.
+- **Not in git:** `.gitignore` ignores `*.mmdb` and `*.mmdb.gz`. Each month changes one line of the pin file, not 8 MB of history.
+- **Rejected:** `ADD --checksum` alone (ignored by the classic builder, and a 404 fails the build, which turns every deploy red once the pin goes stale); a GitHub release mirror (never goes stale, but adds a monthly manual upload that agents can't do); a scheduled CI check for staleness (CI never calls live sources, ADR-0030).
+
+### Attribution (CC BY 4.0)
+
+DB-IP's licence requires "IP Geolocation by DB-IP", linked to DB-IP.com, where results are displayed or used:
+
+- **`/privacy`** shows "Country data: IP Geolocation by DB-IP (CC BY 4.0)" with the link (§8; shipped by #647).
+- **The Access monitor** shows the link wherever a country appears (§6; #649 owns it).
+- **The image** carries `/app/geoip/NOTICE` beside the file: the source, the release month, the licence and its URL.
+
+### Monthly refresh (#650)
+
+DB-IP publishes on the 1st. The bump is a small governed `[workflows]` PR (one line in `deploy/geoip/dbip-country-lite.sha256`), raised by an agent when Leo's #650 monthly step asks for it. The new `.gz`'s SHA-256 is taken from a local build with `--build-arg GEOIP_COUNTRY_DB=dbip`, never from a value DB-IP serves alongside it. **Deadline:** the end of the month after the pinned release. After that, builds still pass but ship without countries, and the build log says which month to bump. Runbook: README §13.2.
+
+### Consequences
+
+- Countries are up to about two months old in the worst case (a missed bump), and missing until the bump lands if one is missed for longer. That is the fail-soft trade: a stale pin never blocks a deploy.
+- BuildKit caches the `RUN` step by its text and the pin file, so a build that came out without the file because of a network blip stays without it until the pin changes or Render builds without cache. The pin changes every month anyway. Recovery without a bump: Render's "Clear build cache & deploy", run by Leo or Tech Coordinator (README §13.2). Failing the build on everything but a 404 would avoid the cached miss, but it would make a DB-IP outage block deploys, so it was not chosen (R679-2).
+- `deploy/geoip/download.test.mjs` covers the download script with a stubbed fetch (96.5% lines, 85% branches) and runs in the `gate-tests` job at ≥80% line and branch (R679-1).
