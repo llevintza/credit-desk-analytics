@@ -3,9 +3,9 @@ import { adminTest as test, expect } from './session';
 import { watchConsole } from './helpers';
 
 /**
- * #649 (ADR-0034 §6): the admin "Access monitor" page against the local stack, as the run's throwaway admin. CI's
- * stack has no ANALYTICS_KEY_SECRET: the telemetry is off and the page says so. A local run can add one more compose
- * override file (outside the repo) with a generated secret: then the admin's own sign-ins show under its key, and the
+ * #649 (ADR-0034 §6): the admin "Access monitor" page against the local stack, as the run's throwaway admin. The e2e
+ * compose override passes ANALYTICS_KEY_SECRET through from the caller's environment (#676): unset (CI), the telemetry
+ * is off and the page says so; set to a locally generated value, the admin's own sign-ins show under its key, and the
  * audited account map and lookup resolve it. Local stack only; no secret value is ever committed.
  */
 const admin = process.env.DESK_ADMIN_EMAIL ?? '';
@@ -27,6 +27,13 @@ test.describe('Access monitor (#649, ADR-0034 §6)', () => {
     expect(res.headers()['cache-control']).toContain('no-store');
     expect(new URL(res.url()).searchParams.get('days')).toBe('7');
     const { enabled } = (await res.json()) as { enabled: boolean };
+    test.info().annotations.push({
+      type: 'telemetry',
+      description: enabled
+        ? 'ANALYTICS_KEY_SECRET set: checking the admin sees its own sign-ins'
+        : 'ANALYTICS_KEY_SECRET unset (CI): sign-in checks skipped; asserting the telemetry-off state instead',
+    });
+    console.log(`[access-monitor] ${test.info().annotations.at(-1)?.description}`);
 
     await expect(page.getByRole('link', { name: /Access monitor/ })).toHaveAttribute('aria-keyshortcuts', 'Alt+8');
     await expect(page.getByTestId('window-7')).toHaveAttribute('aria-pressed', 'true');
