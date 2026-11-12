@@ -17,7 +17,7 @@ internal sealed record InsightGridInfo(string Source, string Id, string Title, s
 /// API's 5-in-flight insights partition.
 /// </summary>
 [McpServerToolType]
-internal sealed class InsightTools(DeskApiClient api)
+internal sealed class InsightTools(IDeskReader api)
 {
     private const string Book = "the entitled portfolios' positions on the as-of date";
 

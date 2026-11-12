@@ -50,25 +50,16 @@ builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddHostedService<AuditPurgeTimer>();
 builder.Services.AddHostedService<AccessRequestPurgeTimer>();
-builder.Services.AddSingleton<GridRepository>();
-builder.Services.AddSingleton<FundRepository>();
-builder.Services.AddSingleton<DealRepository>();
+// The read side the MCP server's local-DB mode shares (ADR-0031 §3, #558): see DeskReadServices below.
+builder.Services.AddDeskReadServices(builder.Configuration);
 builder.Services.AddSingleton<MarkRepository>();
 builder.Services.AddSingleton<MarkUniverses>();
 builder.Services.AddSingleton<UsageRepository>();
-builder.Services.AddSingleton(InsightsOptions.From(builder.Configuration));
-builder.Services.AddSingleton<InsightsRepository>();
 // README §7.2 (#211): warns at start when the permits and the insights fan-out don't fit DB_MAX_POOL_SIZE.
 builder.Services.AddHostedService<ConnectionBudgetCheck>();
 builder.Services.AddSingleton(InsightsFaults.From(builder.Configuration, builder.Environment));
-builder.Services.AddSingleton<MetaRepository>();
-builder.Services.AddSingleton<PresetRepository>();
-builder.Services.AddSingleton<MetaCache>();
-builder.Services.AddSingleton<PositionsCache>();
-builder.Services.AddSingleton<PresetListCache>();
 // ADR-0021: ENTITLEMENTS_MODE=all (default) | grants. An unknown value throws here, so the app never starts with it.
 builder.Services.AddSingleton(EntitlementsMode.Create(builder.Configuration));
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, DeskJsonContext.Default));
 builder.Services.AddProblemDetails();
 // OpenAPI document (README §8) at /openapi/v1.json, browsable at /swagger (admin only).
 builder.Services.AddOpenApi(o => o.AddOperationTransformer<PipelineResponses>().AddDocumentTransformer((doc, _, _) =>
@@ -148,3 +139,29 @@ app.MapFallbackToFile("index.html").ExcludeFromDescription();
 app.Run();
 
 public partial class Program;
+
+/// <summary>
+/// The read-side services behind the meta, positions, funds, insights and deals endpoints: repositories, the meta
+/// snapshot, the response caches and the JSON context. Desk.Api registers them here, and the MCP server's local-DB mode
+/// (ADR-0031 §3, #558) registers the same list for its in-process host, so the two can't drift. Declared in this file
+/// (DI registration only, the EntitlementArchitectureTests allowlist) so the allowlist does not grow. Entitlements,
+/// limits and fault injection stay with each host.
+/// </summary>
+public static class DeskReadServices
+{
+    public static IServiceCollection AddDeskReadServices(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddSingleton<GridRepository>();
+        services.AddSingleton<FundRepository>();
+        services.AddSingleton<DealRepository>();
+        services.AddSingleton(InsightsOptions.From(config));
+        services.AddSingleton<InsightsRepository>();
+        services.AddSingleton<MetaRepository>();
+        services.AddSingleton<PresetRepository>();
+        services.AddSingleton<MetaCache>();
+        services.AddSingleton<PositionsCache>();
+        services.AddSingleton<PresetListCache>();
+        services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, DeskJsonContext.Default));
+        return services;
+    }
+}
