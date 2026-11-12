@@ -13,9 +13,11 @@ namespace Desk.Api.Audit;
 /// until a full batch, so an active session costs one insert per interval, not one per request.
 /// After an insert, the writer runs the <see cref="AuditRetention"/> purge when it is due (first write after start, then
 /// once every 24 h), and the <see cref="SignInEventRetention"/> purge when sign-in events were written and it is due.
+/// Then the <see cref="AccessAlertEvaluator"/> runs the breach heuristics on the saved events (ADR-0034 §6, #649): on
+/// write, bounded per batch, and a failure there never drops the batch, which is already saved.
 /// </summary>
 public sealed class AuditWriter(AuditQueue queue, IServiceProvider services, IConfiguration config, AuditRetention retention, ILogger<AuditWriter> logger,
-    SignInEventRetention? signInRetention = null) : BackgroundService
+    SignInEventRetention? signInRetention = null, AccessAlertEvaluator? alerts = null) : BackgroundService
 {
     public const int MaxBatch = 500;
     public const string FlushConfigKey = "AUDIT_FLUSH_SECONDS";
@@ -73,6 +75,8 @@ public sealed class AuditWriter(AuditQueue queue, IServiceProvider services, ICo
                 signInRetention.Written(signIns.Count);
                 await PurgeSignInsAsync(signInRetention, db, ct);
             }
+            if (alerts is not null && (signIns.Count > 0 || alerts.PendingKeys > 0))
+                await EvaluateAlertsAsync(alerts, db, signIns, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -104,6 +108,23 @@ public sealed class AuditWriter(AuditQueue queue, IServiceProvider services, ICo
         {
             // The batch is already saved; a failed purge is retried next interval.
             logger.LogWarning(ex, "Audit retention purge failed.");
+        }
+    }
+
+    private async Task EvaluateAlertsAsync(AccessAlertEvaluator evaluator, AppDbContext db, List<SignInEvent> saved, CancellationToken ct)
+    {
+        try
+        {
+            if (await evaluator.EvaluateAsync(db, saved, ct) is > 0 and var fired)
+                logger.LogInformation("Raised or repeated {Count} access alerts.", fired);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Shutting down; the events are saved, and their keys are evaluated again only if they sign in again.
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Access alert evaluation failed; the sign-in events are saved.");
         }
     }
 
