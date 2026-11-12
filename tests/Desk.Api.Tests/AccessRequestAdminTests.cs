@@ -120,6 +120,9 @@ public sealed class AccessRequestAdminTests(PostgresApiFactory api)
         // Earlier tests in the shared collection leave active demo accounts behind, and how many depends on the run
         // order (#659): put the cap one above the current count, so exactly one more approval fits.
         var cap = await ActiveDemoAccountsAsync() + 1;
+        // Above MaxMax the option falls back to the default with a warning, and max == cap would fail unexplained (R674-1).
+        Assert.True(cap <= DemoAccountOptions.MaxMax,
+            $"{cap - 1} active demo accounts left by earlier tests; the cap can't go above {DemoAccountOptions.MaxMax}");
         await using var host = api.WithSettings((DemoAccountOptions.MaxConfigKey, cap.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var (client, _) = await AdminAsync(host);
 

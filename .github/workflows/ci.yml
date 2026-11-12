@@ -154,7 +154,8 @@ jobs:
           docker run --rm -v "$PWD":/repo:ro -w /repo "$shellcheck_image" \
             --severity=warning \
             deploy/start.sh perf/pipefail-demo.sh perf/ci-image-mirrors.sh \
-            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh
+            perf/admin-usage.sh perf/audit-retention.sh perf/snapshot-retention.sh \
+            perf/signin-event-size.sh
 
   api:
     needs: changes
@@ -776,7 +777,8 @@ jobs:
             echo "::warning::Playwright install attempt $attempt failed (exit $rc; 124 = timed out); retrying in 15 s (#580)"
             sleep 15
             # A timeout mid-unpack leaves dpkg interrupted, and attempt 2 would then fail at once (#641).
-            sudo dpkg --configure -a || true
+            # Bounded at 60 s so attempt 2 keeps its 180 s inside the step's 8-minute cap (#660).
+            sudo timeout 60 dpkg --configure -a || true
           done
       - name: Playwright
         working-directory: e2e

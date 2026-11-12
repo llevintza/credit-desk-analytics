@@ -21,7 +21,7 @@ public sealed class ArmedClockTests
     public async Task A_periodic_timer_at_the_same_instant_does_not_release_the_wait()
     {
         var clock = new ArmedClock(Start);
-        using var periodic = new PeriodicTimer(OneSecond, clock); // an AuditPurgeTimer-style tick, also due at Start + 1 s
+        using var periodic = new PeriodicTimer(OneSecond, clock); // a RetentionPurgeTimer-style tick, also due at Start + 1 s
         var wait = clock.TimerDueAsync(Due, Ct);
         Assert.False(await ReleasedAsync(wait));
 
@@ -76,6 +76,34 @@ public sealed class ArmedClockTests
 
         using var second = clock.CreateTimer(Noop, null, OneSecond, Timeout.InfiniteTimeSpan);
         await next; // created after the wait: released on arm
+    }
+
+    [Fact]
+    public async Task A_cancelled_wait_does_not_claim_a_later_timer()
+    {
+        var clock = new ArmedClock(Start);
+        using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+        {
+            var dead = clock.TimerDueAsync(Due, cancelled.Token);
+            await cancelled.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dead);
+        }
+
+        // R655-1: the timer goes to _pending, so the next wait for that instant gets it, not the abandoned one.
+        using var timer = clock.CreateTimer(Noop, null, OneSecond, Timeout.InfiniteTimeSpan);
+        Assert.True(await ReleasedAsync(clock.TimerDueAsync(Due, Ct)));
+    }
+
+    [Fact]
+    public async Task Change_after_dispose_does_not_arm_the_timer()
+    {
+        var clock = new ArmedClock(Start);
+        var timer = clock.CreateTimer(Noop, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Dispose();
+
+        // R655-2: the inner timer refuses the change, so the wrapper must not count itself as pending either.
+        Assert.False(timer.Change(OneSecond, Timeout.InfiniteTimeSpan));
+        Assert.False(await ReleasedAsync(clock.TimerDueAsync(Due, Ct)));
     }
 
     [Fact]
