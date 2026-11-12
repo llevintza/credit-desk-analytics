@@ -19,6 +19,12 @@ export const routes: Routes = [
       { path: 'lab', loadComponent: () => import('./lab/performance-lab').then((m) => m.PerformanceLab), title: 'Performance Lab · Credit Desk Analytics' },
       { path: 'usage', loadComponent: () => import('./usage/usage').then((m) => m.UsagePage), canActivate: [adminGuard], title: 'Usage · Credit Desk Analytics' },
       {
+        path: 'admin/access-monitor',
+        loadComponent: () => import('./admin/access-monitor/access-monitor').then((m) => m.AccessMonitorPage),
+        canActivate: [adminGuard],
+        title: 'Access monitor · Credit Desk Analytics',
+      },
+      {
         path: 'admin/access-requests',
         loadComponent: () => import('./admin/access-requests/access-requests').then((m) => m.AccessRequestsPage),
         canActivate: [adminGuard],
