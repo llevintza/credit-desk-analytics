@@ -265,7 +265,8 @@ public static class SeedRunner
             ? $"over the {capMb} MB cap by {peakMb - capMb} MB, so it would be refused"
             : $"{capMb - peakMb} MB under the {capMb} MB cap";
         return $"::warning::Seed-cap headroom: {which} peaks at about {peakMb} MB, {state}. Before the next SeedVersion bump, " +
-               "read a production --size-report, then trim --history-sessions or raise --cap-mb (README §10, #640).";
+               "read a production --size-report, then trim --history-sessions or raise --cap-mb (at most ~750 MB on Neon Free: the peak plus " +
+               "~270 MB of change history must stay under 1 GB; README §10, #640).";
     }
 
     static double NewDataMegabytesAtScale1(int historySessions) => MeasuredMegabytesAtScale1 + HistoryMegabytesAtScale1(historySessions);

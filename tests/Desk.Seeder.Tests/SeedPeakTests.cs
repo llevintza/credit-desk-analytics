@@ -81,6 +81,8 @@ public sealed class SeedPeakTests
         Assert.Contains("the next reseed peaks at about 677 MB, 23 MB under the 700 MB cap", warning, StringComparison.Ordinal);
         Assert.Contains("--history-sessions", warning, StringComparison.Ordinal);
         Assert.Contains("--cap-mb", warning, StringComparison.Ordinal);
+        // A-672-1: raising the cap has a ceiling on Neon Free, so the warning names it.
+        Assert.Contains("at most ~750 MB on Neon Free", warning, StringComparison.Ordinal);
     }
 
     [Theory]
