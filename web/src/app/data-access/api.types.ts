@@ -6,12 +6,16 @@ export interface Health { status: string; version: string; maintenance?: boolean
 /** `analyticsKey`: the pseudonymous key (ADR-0034 §1, #648), 16 hex characters; absent or null when it's off. */
 export interface Me { email: string; roles: string[]; expiresAt: string; analyticsKey?: string | null; }
 
-export interface AsOf { latest: string; dates: string[]; }
+/** Every as-of date, newest first (#661); `wide` are the dates with every column, the rest are older sessions of the daily window. */
+export interface AsOf { latest: string; dates: string[]; wide?: string[]; }
 
 export type ColumnKind = 'Key' | 'Text' | 'Date' | 'Money' | 'Price' | 'Bp' | 'Pct' | 'Ratio' | 'Count' | 'Flag';
 export type Aggregation = 'None' | 'Sum' | 'WeightedByMarketValue' | 'WeightedByCurrentFace';
 
-export interface CatalogColumn { name: string; group: string; kind: ColumnKind; aggregation: Aggregation; header: string; }
+/** What an older session of the daily window shows for a column (#661): its own value, the latest static value, or nothing. */
+export type ColumnHistory = 'Daily' | 'Static' | 'Latest';
+
+export interface CatalogColumn { name: string; group: string; kind: ColumnKind; aggregation: Aggregation; header: string; history?: ColumnHistory; }
 
 export interface Portfolio { portfolioId: number; name: string; fundId: number; fundName: string; }
 

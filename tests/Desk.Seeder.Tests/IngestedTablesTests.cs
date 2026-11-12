@@ -11,9 +11,11 @@ namespace Desk.Seeder.Tests;
 public sealed class IngestedTablesTests(SeededDatabase db) : IClassFixture<SeededDatabase>
 {
     /// <summary>SHA-256 prefix of every seeded table's rows (text form, "C" collation order) after the fixture's seed:
-    /// SEED=42, scale 0.1, as-of 2026-10-06. Measured on main at 80df0ed (SeedVersion 1.2.0) before #545, so an
-    /// unchanged value proves the seeded data is byte-identical to main.</summary>
-    private const string MainContentHash = "61105C8933BCAEE7";
+    /// SEED=42, scale 0.1, as-of 2026-10-06. Measured on main at 80df0ed (SeedVersion 1.2.0) before #545 as
+    /// 61105C8933BCAEE7. #661 (SeedVersion 1.3.0) adds one seeded column, app.column_catalog.history; with that column
+    /// left out the same hash still reads 61105C8933BCAEE7 (measured locally; the query is in the #661 PR body), so every
+    /// other seeded byte is unchanged.</summary>
+    internal const string MainContentHash = "746EB888B0AD09A7";
 
     [Fact]
     public async Task With_empty_public_series_the_seeded_content_is_byte_identical_to_main()
@@ -157,7 +159,7 @@ public sealed class IngestedTablesReseedTests : IAsyncLifetime
         Assert.Equal(1L, await ScalarAsync<long>(cs, "SELECT count(*) FROM app.ingest_run"));
 
         // The ingested rows don't leak into the seeded content: with the same options it matches main byte for byte.
-        Assert.Equal("61105C8933BCAEE7", await IngestedTablesTests.ContentHashAsync(cs, Ct));
+        Assert.Equal(IngestedTablesTests.MainContentHash, await IngestedTablesTests.ContentHashAsync(cs, Ct));
     }
 
     private static async Task<string> IngestedRowsAsync(string cs)

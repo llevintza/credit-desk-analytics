@@ -43,17 +43,17 @@ public static class DealEndpoints
         var (error, meta, date, portfolios) = await ScopeAsync(asOf, portfolioIds, http, metaCache, entitlements, ct);
         if (error is not null) return error;
 
-        var etag = $"W/\"deals:{PositionsEndpoints.Hash($"{date:yyyy-MM-dd}:{meta!.DataVersion}:{string.Join(',', portfolios)}")}\"";
+        var etag = $"W/\"deals:{PositionsEndpoints.Hash($"{date:yyyy-MM-dd}{meta!.CacheTag(date)}:{meta.DataVersion}:{string.Join(',', portfolios)}")}\"";
         if (CachedResponse.TryHit(http, cache, etag, "application/json", started) is { } hit)
             return hit;
 
         var dbStarted = Stopwatch.GetTimestamp();
-        var rows = await deals.ListAsync(date, portfolios, ct);
+        var rows = await deals.ListAsync(date, portfolios, ct, meta.HistoryFor(date));
         var dbMs = Stopwatch.GetElapsedTime(dbStarted).TotalMilliseconds;
 
         var serStarted = Stopwatch.GetTimestamp();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new DealList(date, rows), DeskJsonContext.Default.DealList);
-        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.BatchEndsAt, dbMs,
+        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.ExpiresFor(date), dbMs,
             Stopwatch.GetElapsedTime(serStarted).TotalMilliseconds, started, rows.Length);
     }
 
@@ -65,12 +65,12 @@ public static class DealEndpoints
         var (error, meta, date, portfolios) = await ScopeAsync(asOf, portfolioIds, http, metaCache, entitlements, ct);
         if (error is not null) return error;
 
-        var etag = $"W/\"deal:{dealId}:{PositionsEndpoints.Hash($"{date:yyyy-MM-dd}:{meta!.DataVersion}:{string.Join(',', portfolios)}")}\"";
+        var etag = $"W/\"deal:{dealId}:{PositionsEndpoints.Hash($"{date:yyyy-MM-dd}{meta!.CacheTag(date)}:{meta.DataVersion}:{string.Join(',', portfolios)}")}\"";
         if (CachedResponse.TryHit(http, cache, etag, "application/json", started) is { } hit)
             return hit;
 
         var dbStarted = Stopwatch.GetTimestamp();
-        var detail = await deals.DetailAsync(dealId, date, portfolios, ct);
+        var detail = await deals.DetailAsync(dealId, date, portfolios, ct, meta.HistoryFor(date));
         var dbMs = Stopwatch.GetElapsedTime(dbStarted).TotalMilliseconds;
         if (detail is null)
         {
@@ -80,7 +80,7 @@ public static class DealEndpoints
 
         var serStarted = Stopwatch.GetTimestamp();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(detail, DeskJsonContext.Default.DealDetail);
-        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.BatchEndsAt, dbMs,
+        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.ExpiresFor(date), dbMs,
             Stopwatch.GetElapsedTime(serStarted).TotalMilliseconds, started, detail.Tranches.Length + detail.Positions.Length);
     }
 

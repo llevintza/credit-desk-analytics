@@ -28,22 +28,25 @@ public sealed class PositionHistoryRepository(IDataSourceRegistry sources)
         SELECT s.position_id AS PositionId, s.portfolio_id AS PortfolioId, p.name AS Portfolio, s.cusip::text AS Cusip,
                s.deal_name AS DealName, s.class AS Class
         FROM core.position_snapshot s JOIN core.portfolio p ON p.portfolio_id = s.portfolio_id
-        WHERE s.as_of_date = @asOf AND s.position_id = @positionId AND s.portfolio_id = ANY(@portfolios);
+        WHERE s.as_of_date = @snapshotAsOf AND s.position_id = @positionId AND s.portfolio_id = ANY(@portfolios);
 
         SELECT h.as_of_date AS AsOfDate, h.market_value AS MarketValue, h.face AS Face, h.price AS Price, h.spread_bp AS SpreadBp,
                h.dv01 AS Dv01, h.cs01 AS Cs01, h.wal AS Wal, h.pnl_mtd AS PnlMtd
         FROM core.position_history h
         WHERE h.position_id = @positionId AND h.as_of_date <= @asOf
           AND EXISTS (SELECT 1 FROM core.position_snapshot s
-                      WHERE s.as_of_date = @asOf AND s.position_id = h.position_id AND s.portfolio_id = ANY(@portfolios))
+                      WHERE s.as_of_date = @snapshotAsOf AND s.position_id = h.position_id AND s.portfolio_id = ANY(@portfolios))
         ORDER BY h.as_of_date;
         """;
 
-    /// <returns>Null when the position does not exist on <paramref name="asOf"/> or is outside <paramref name="portfolios"/>.</returns>
-    public async Task<PositionHistory?> GetAsync(long positionId, DateOnly asOf, int[] portfolios, CancellationToken ct)
+    /// <param name="snapshotAsOf">The wide snapshot date the position and its entitlement are read on: <paramref name="asOf"/>
+    /// itself, or for an older session of the daily window the latest wide date (#661). The points stop at <paramref name="asOf"/>.</param>
+    /// <returns>Null when the position does not exist on that snapshot date or is outside <paramref name="portfolios"/>.</returns>
+    public async Task<PositionHistory?> GetAsync(long positionId, DateOnly asOf, int[] portfolios, CancellationToken ct, DateOnly? snapshotAsOf = null)
     {
         await using var conn = await sources.OpenAsync(ConnectionStrings.Core, ct);
-        await using var multi = await conn.QueryMultipleAsync(new CommandDefinition(Sql, new { positionId, asOf, portfolios }, cancellationToken: ct));
+        await using var multi = await conn.QueryMultipleAsync(new CommandDefinition(Sql,
+            new { positionId, asOf, portfolios, snapshotAsOf = snapshotAsOf ?? asOf }, cancellationToken: ct));
         var header = await multi.ReadSingleOrDefaultAsync<PositionHistoryHeader>();
         PositionHistoryPoint[] points = [.. await multi.ReadAsync<PositionHistoryPoint>()];
         return header is null ? null : new PositionHistory(asOf, header, DailyFrom(points), points);

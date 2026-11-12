@@ -42,12 +42,13 @@ public static class PositionHistoryEndpoints
                 detail: $"No data for {date:yyyy-MM-dd}. See GET /api/meta/as-of.");
         int[] portfolios = [.. entitlements.For(http.User, meta).Distinct().Order()];
 
-        var etag = $"W/\"position-history:{positionId}:{PositionsEndpoints.Hash($"{date:yyyy-MM-dd}:{meta.DataVersion}:{string.Join(',', portfolios)}")}\"";
+        var etag = $"W/\"position-history:{positionId}:{PositionsEndpoints.Hash($"{date:yyyy-MM-dd}{meta.CacheTag(date)}:{meta.DataVersion}:{string.Join(',', portfolios)}")}\"";
         if (CachedResponse.TryHit(http, cache, etag, "application/json", started) is { } hit)
             return hit;
 
         var dbStarted = Stopwatch.GetTimestamp();
-        var result = await history.GetAsync(positionId, date, portfolios, ct);
+        // An older session of the daily window (#661): the position and its entitlement are read on the latest wide date.
+        var result = await history.GetAsync(positionId, date, portfolios, ct, meta.HistoryFor(date)?.WideAsOf);
         var dbMs = Stopwatch.GetElapsedTime(dbStarted).TotalMilliseconds;
         if (result is null)
         {
@@ -58,7 +59,7 @@ public static class PositionHistoryEndpoints
 
         var serStarted = Stopwatch.GetTimestamp();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(result, DeskJsonContext.Default.PositionHistory);
-        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.BatchEndsAt, dbMs,
+        return CachedResponse.Store(http, cache, etag, bytes, "application/json", meta.ExpiresFor(date), dbMs,
             Stopwatch.GetElapsedTime(serStarted).TotalMilliseconds, started, result.Points.Length);
     }
 }

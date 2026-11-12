@@ -16,6 +16,13 @@ export class ScopeService {
   /** Empty means "all entitled portfolios". */
   readonly selected = signal<number[]>([]);
   readonly isLatest = computed(() => this.asOf() !== null && this.asOf() === this.dates()[0]);
+  /** The dates with a wide snapshot (#661): the latest two. Every other listed date is an older session of the daily window. */
+  readonly wide = signal<string[]>([]);
+  /** True on an older session: columns kept for the wide dates only are unavailable there (#661). */
+  readonly isOlderSession = computed(() => {
+    const asOf = this.asOf();
+    return asOf !== null && this.wide().length > 0 && !this.wide().includes(asOf);
+  });
   readonly funds = computed(() => {
     const byFund = new Map<number, { fundId: number; fundName: string; portfolios: Portfolio[] }>();
     for (const p of this.portfolios()) {
@@ -42,6 +49,7 @@ export class ScopeService {
         next: ({ asOf, portfolios }) => {
           this.loading = false;
           this.dates.set(asOf.dates);
+          this.wide.set(asOf.wide ?? asOf.dates);
           this.asOf.set(asOf.latest);
           this.portfolios.set(portfolios);
         },
@@ -60,6 +68,7 @@ export class ScopeService {
     this.loadSub?.unsubscribe();
     this.loading = false;
     this.dates.set([]);
+    this.wide.set([]);
     this.asOf.set(null);
     this.portfolios.set([]);
     this.selected.set([]);

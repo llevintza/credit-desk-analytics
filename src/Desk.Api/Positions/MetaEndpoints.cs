@@ -6,9 +6,13 @@ using Desk.Data.Grid;
 
 namespace Desk.Api.Positions;
 
-public sealed record AsOfResponse(DateOnly Latest, DateOnly[] Dates);
+/// <param name="Wide">The dates with every column (#661); the other dates are older sessions of the daily window, where a
+/// column whose <see cref="CatalogColumn.History"/> is "Latest" is unavailable.</param>
+public sealed record AsOfResponse(DateOnly Latest, DateOnly[] Dates, DateOnly[] Wide);
 
-public sealed record CatalogColumn(string Name, string Group, string Kind, string Aggregation, string Header);
+/// <param name="History">What an older session of the daily window shows (#661): Daily (its own value), Static (from the
+/// latest date) or Latest (unavailable there).</param>
+public sealed record CatalogColumn(string Name, string Group, string Kind, string Aggregation, string Header, string History);
 
 public sealed record PortfolioResponse(int PortfolioId, string Name, int FundId, string FundName);
 
@@ -26,10 +30,10 @@ public static class MetaEndpoints
     {
         var meta = api.MapGroup("/meta").WithTags("Meta");
         meta.MapGet("/as-of", AsOfAsync)
-            .WithName("GetAsOfDates").WithSummary("The snapshot's as-of dates, newest first.")
+            .WithName("GetAsOfDates").WithSummary("Every as-of date, newest first: the wide snapshot's dates and each NYSE session of the trailing daily window.")
             .Produces<AsOfResponse>().ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         meta.MapGet("/columns", ColumnsAsync)
-            .WithName("GetColumnCatalog").WithSummary("The column catalog (name, group, kind, aggregation, header) that drives the grid.")
+            .WithName("GetColumnCatalog").WithSummary("The column catalog (name, group, kind, aggregation, header, history) that drives the grid.")
             .Produces<CatalogColumn[]>();
         meta.MapGet("/portfolios", PortfoliosAsync)
             .WithName("GetPortfolios").WithSummary("The portfolios the current user is entitled to.")
@@ -65,13 +69,13 @@ public static class MetaEndpoints
         var meta = await MetaAsync(http, cache, ct);
         return meta.AsOfDates.Count == 0
             ? Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "No data loaded")
-            : Results.Ok(new AsOfResponse(meta.AsOfDates[0], [.. meta.AsOfDates]));
+            : Results.Ok(new AsOfResponse(meta.AsOfDates[0], [.. meta.AsOfDates], [.. meta.WideAsOfDates ?? meta.AsOfDates]));
     }
 
     internal static async Task<IResult> ColumnsAsync(HttpContext http, MetaCache cache, CancellationToken ct)
     {
         var meta = await MetaAsync(http, cache, ct);
-        return Results.Ok(meta.Catalog.Select(c => new CatalogColumn(c.Name, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header)).ToArray());
+        return Results.Ok(meta.Catalog.Select(c => new CatalogColumn(c.Name, c.Group, c.Kind.ToString(), c.Aggregation.ToString(), c.Header, c.History.ToString())).ToArray());
     }
 
     internal static async Task<IResult> PortfoliosAsync(HttpContext http, MetaCache cache, IPortfolioEntitlements entitlements, CancellationToken ct)

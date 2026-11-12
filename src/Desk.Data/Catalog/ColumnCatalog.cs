@@ -22,7 +22,23 @@ public enum ColumnKind
 /// </remarks>
 public enum Aggregation { None, Sum, WeightedByMarketValue, WeightedByCurrentFace }
 
-public sealed record ColumnDef(string Name, string Group, ColumnKind Kind, Aggregation Aggregation, string Header)
+/// <summary>
+/// What a column holds on an as-of date that is a session of the daily window but not one of the two wide snapshot
+/// dates (#661, ADR-0033 Amendment 2).
+/// </summary>
+public enum ColumnHistory
+{
+    /// <summary>Only on the wide dates: shown as unavailable on an older session, never as another date's value.</summary>
+    Latest,
+    /// <summary>The session's own value: stored in <c>core.position_history</c> or derived exactly from it.</summary>
+    Daily,
+    /// <summary>An identity or static attribute (keys, names, terms, ratings, desk flags), read from the latest snapshot.</summary>
+    Static,
+}
+
+/// <param name="History">What the column holds on an older session of the daily window (#661).</param>
+public sealed record ColumnDef(string Name, string Group, ColumnKind Kind, Aggregation Aggregation, string Header,
+    ColumnHistory History = ColumnHistory.Latest)
 {
     public string SqlType => Kind switch
     {
@@ -61,7 +77,8 @@ public static class ColumnCatalog
     {
         var c = new List<ColumnDef>();
         void Add(string name, string group, ColumnKind kind, Aggregation agg, string header) =>
-            c.Add(new ColumnDef(name, group, kind, agg, header));
+            c.Add(new ColumnDef(name, group, kind, agg, header,
+                Grid.SessionHistory.Expressions.TryGetValue(name, out var h) ? h.History : ColumnHistory.Latest));
 
         const string keys = "Keys";
         Add("as_of_date", keys, ColumnKind.Date, Aggregation.None, "As of");

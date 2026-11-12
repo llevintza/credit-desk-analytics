@@ -79,10 +79,13 @@ public sealed class DealRepository(IDataSourceRegistry sources)
         ORDER BY d.deal_id
         """;
 
-    public async Task<DealRow[]> ListAsync(DateOnly asOf, int[] portfolios, CancellationToken ct)
+    /// <param name="history">Set for an older session of the daily window (#661): held face and MV come from
+    /// <see cref="Grid.SessionHistory.Relation"/>.</param>
+    public async Task<DealRow[]> ListAsync(DateOnly asOf, int[] portfolios, CancellationToken ct, Grid.SessionBase? history = null)
     {
         await using var conn = await sources.OpenAsync(ConnectionStrings.Core, ct);
-        var rows = await conn.QueryAsync<DealRow>(new CommandDefinition(ListSql, new { asOf, portfolios }, cancellationToken: ct));
+        var rows = await conn.QueryAsync<DealRow>(new CommandDefinition(Sql(ListSql, history), Parameters(new { asOf, portfolios }, history),
+            cancellationToken: ct));
         return [.. rows];
     }
 
@@ -90,9 +93,10 @@ public sealed class DealRepository(IDataSourceRegistry sources)
     /// The deal, its tranches and the caller's positions (core) and its surveillance trend (surveillance), each source
     /// on its own connection, in parallel. Null when the deal doesn't exist.
     /// </summary>
-    public async Task<DealDetail?> DetailAsync(int dealId, DateOnly asOf, int[] portfolios, CancellationToken ct)
+    public async Task<DealDetail?> DetailAsync(int dealId, DateOnly asOf, int[] portfolios, CancellationToken ct,
+        Grid.SessionBase? history = null)
     {
-        var core = CoreAsync(dealId, asOf, portfolios, ct);
+        var core = CoreAsync(dealId, asOf, portfolios, history, ct);
         var trend = TrendAsync(dealId, asOf, ct);
         await Task.WhenAll(core, trend);
         var (deal, tranches, positions) = await core;
@@ -100,11 +104,30 @@ public sealed class DealRepository(IDataSourceRegistry sources)
     }
 
     private async Task<(DealInfo? Deal, Tranche[] Tranches, DealPosition[] Positions)> CoreAsync(
-        int dealId, DateOnly asOf, int[] portfolios, CancellationToken ct)
+        int dealId, DateOnly asOf, int[] portfolios, Grid.SessionBase? history, CancellationToken ct)
     {
         await using var conn = await sources.OpenAsync(ConnectionStrings.Core, ct);
-        await using var multi = await conn.QueryMultipleAsync(new CommandDefinition(
-            """
+        await using var multi = await conn.QueryMultipleAsync(new CommandDefinition(Sql(CoreSql, history),
+            Parameters(new { dealId, asOf, portfolios }, history), cancellationToken: ct));
+        var deal = await multi.ReadSingleOrDefaultAsync<DealInfo>();
+        var tranches = await multi.ReadAsync<Tranche>();
+        var positions = await multi.ReadAsync<DealPosition>();
+        return (deal, [.. tranches], [.. positions]);
+    }
+
+    private static string Sql(string sql, Grid.SessionBase? history) => history is null ? sql : Grid.SessionHistory.Rewrite(sql, "asOf");
+
+    private static DynamicParameters Parameters(object values, Grid.SessionBase? history)
+    {
+        var p = new DynamicParameters(values);
+        if (history is not null)
+            foreach (var (name, value) in Grid.SessionHistory.Parameters(history))
+                p.Add(name, value);
+        return p;
+    }
+
+    /// <summary>The deal, its tranches and the caller's positions in it, in one batch.</summary>
+    public const string CoreSql = """
             SELECT deal_id AS DealId, name AS Name, sector AS Sector, sub_sector AS SubSector, vintage AS Vintage,
                    closing_date AS ClosingDate, collateral_type AS CollateralType, original_balance AS OriginalBalance,
                    currency AS Currency, status AS Status
@@ -123,12 +146,7 @@ public sealed class DealRepository(IDataSourceRegistry sources)
             FROM core.position_snapshot s JOIN core.portfolio p ON p.portfolio_id = s.portfolio_id
             WHERE s.as_of_date = @asOf AND s.deal_id = @dealId AND s.portfolio_id = ANY(@portfolios)
             ORDER BY s.portfolio_id, s.position_id;
-            """, new { dealId, asOf, portfolios }, cancellationToken: ct));
-        var deal = await multi.ReadSingleOrDefaultAsync<DealInfo>();
-        var tranches = await multi.ReadAsync<Tranche>();
-        var positions = await multi.ReadAsync<DealPosition>();
-        return (deal, [.. tranches], [.. positions]);
-    }
+            """;
 
     /// <summary>The last <see cref="TrendMonths"/> remittance periods up to the as-of date, oldest first.</summary>
     private async Task<RemitMonth[]> TrendAsync(int dealId, DateOnly asOf, CancellationToken ct)
