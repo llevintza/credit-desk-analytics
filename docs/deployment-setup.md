@@ -208,6 +208,19 @@ From now on, merging a PR into `main` runs all of this automatically. When CI on
 | Pause the site without touching the DB | Render → Environment → `MAINTENANCE_MODE=true` → Save (Render restarts the service). Effective once phase 2 lands. |
 | Always-on for a demo window | Render → Settings → **Instance Type** → Starter (paid); switch back afterwards |
 
+## Search Console: verification file and canonical link (#683, #684)
+
+The app's Search Console property is the URL prefix `https://llevintza.github.io/credit-desk-analytics/` (the analytics guide, #650 §6). It verifies with Google's **HTML file** method: the file goes in the repo, so a normal Pages deploy publishes it. No workflow, variable or secret is involved.
+
+1. In Search Console, add the URL-prefix property, choose **HTML file**, and download the file. It's named `google<token>.html` and holds one line: `google-site-verification: google<token>.html`.
+2. Commit it unchanged as `web/public/google<token>.html` (one file, in a web PR). The token is an ownership token, not a credential, and it's public once served.
+3. After the merge and the Pages deploy, open `https://llevintza.github.io/credit-desk-analytics/google<token>.html`, then click **Verify** in Search Console.
+
+- **Keep the file.** Google re-checks it, and removing it un-verifies the property.
+- `npm run build` runs `web/scripts/site-verification.mjs`. The build fails if the file isn't the one line Search Console offers, or if the build output doesn't carry exactly the files in `web/public/`. With no file, nothing is published and nothing else changes.
+- The Render image gets the same file at `https://credit-desk-analytics.onrender.com/google<token>.html`. Don't add a property for that host.
+- **Canonical link:** every page names its Pages URL as canonical: `web/src/index.html` has the root URL, and `CanonicalLinkService` sets the route's path on each navigation (no query string). On Pages the link points at itself. On Render it points at Pages, so search engines index one copy. It isn't a fetch, so neither CSP restricts it.
+
 ## Rotating credentials
 
 - **Neon password:** Neon → **Roles** → `neondb_owner` → **Reset password**. Then update **both** Render `DATABASE_URL` and GitHub `NEON_DATABASE_URL`, then re-run **Deploy**.
