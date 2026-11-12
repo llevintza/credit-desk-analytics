@@ -138,5 +138,20 @@ describe('columnDefs', () => {
       expect(unavailable(col('deal_name'), null)).toBe(false);
       expect(col('market_value').headerTooltip).not.toContain('latest dates');
     });
+
+    it('says a static column shows the current value only while an older session is shown (#667)', () => {
+      const withDate = (name: string, date: string | null): ColDef =>
+        columnDefs(history, () => 'minus', () => older, () => date).flatMap((g) => g.children as ColDef[]).find((c) => c.colId === name)!;
+      const headerTip = (c: ColDef): unknown =>
+        typeof c.headerTooltip === 'function' ? (c.headerTooltip as (p: unknown) => unknown)({}) : c.headerTooltip;
+      older = true;
+      expect(headerTip(withDate('deal_name', '2026-10-20'))).toBe('Deal (deal_name). Current value, not as of 2026-10-20.');
+      expect(headerTip(withDate('deal_name', null))).toBe('Deal (deal_name). Current value, not as of this session.');
+      expect(headerTip(withDate('market_value', '2026-10-20'))).not.toContain('Current value'); // daily: that day's value
+      expect(headerTip(withDate('oas_bp', '2026-10-20'))).not.toContain('Current value'); // latest-only says n/a instead
+      older = false;
+      expect(headerTip(withDate('deal_name', '2026-10-20'))).toBe('Deal (deal_name)');
+      expect(headerTip(col('deal_name'))).toBe('Deal (deal_name)');
+    });
   });
 });

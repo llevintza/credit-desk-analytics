@@ -118,7 +118,7 @@ export class Positions {
     this.scope.load(); // no-op when the shell already loaded it
     forkJoin({ catalog: this.api.columns(), presets: this.api.presets(page) }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: ({ catalog, presets }) => {
-        this.columns.set(columnDefs(catalog, this.theme.negatives, () => this.scope.isOlderSession()));
+        this.columns.set(columnDefs(catalog, this.theme.negatives, () => this.scope.isOlderSession(), () => this.scope.asOf()));
         this.latestOnlyCount.set(catalog.filter((c) => latestOnly(c)).length);
         this.totalRowLabel.set(totalLabel(catalog));
         this.presets.set(presets);
