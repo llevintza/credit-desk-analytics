@@ -141,9 +141,9 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     /// A separate host on the same database with its own fake clock, starting at <see cref="Start"/>. Tests that
     /// advance time use this, so the shared clock stays put whatever order the tests run in.
     /// </summary>
-    public (WebApplicationFactory<Program> Host, FakeTimeProvider Clock) WithOwnClock()
+    public (WebApplicationFactory<Program> Host, ArmedClock Clock) WithOwnClock()
     {
-        var clock = new FakeTimeProvider(Start);
+        var clock = new ArmedClock(Start);
         var host = WithWebHostBuilder(b => b.ConfigureTestServices(s =>
         {
             s.RemoveAll<TimeProvider>();
@@ -220,4 +220,41 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
 
     public long ConnectionsOpened(WebApplicationFactory<Program> factory) =>
         factory.Services.GetRequiredService<DbConnectionCounter>().Opened;
+}
+
+/// <summary>
+/// A <see cref="FakeTimeProvider"/> that tells a test when the app has armed a timer (#625). <c>Advance</c> fires only
+/// timers that already exist, so a test that advances before the app's <c>Task.Delay</c> has created its timer moves
+/// the clock past a wait that is then armed relative to the new time and never fires. Await
+/// <see cref="TimerDueAsync"/> first, then advance.
+/// </summary>
+public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
+{
+    private readonly Lock _gate = new();
+    private readonly List<DateTimeOffset> _armed = [];
+    private readonly List<(DateTimeOffset Due, TaskCompletionSource Armed)> _waiters = [];
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var due = GetUtcNow() + dueTime;
+        var timer = base.CreateTimer(callback, state, dueTime, period); // registered before anyone hears of it
+        lock (_gate)
+        {
+            _armed.Add(due);
+            foreach (var w in _waiters.Where(w => w.Due == due).ToList()) { w.Armed.TrySetResult(); _waiters.Remove(w); }
+        }
+        return timer;
+    }
+
+    /// <summary>Completes once a timer due exactly at <paramref name="due"/> has been created (before or after this call).</summary>
+    public Task TimerDueAsync(DateTimeOffset due, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (_armed.Contains(due)) return Task.CompletedTask;
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.Add((due, tcs));
+            return tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct); // same bound as a stream read: a missing timer fails, not hangs
+        }
+    }
 }
