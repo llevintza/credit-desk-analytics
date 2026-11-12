@@ -480,7 +480,9 @@ describe('Positions page', () => {
   it('opens a position\'s history on double-click or Enter, never for the Total row, and closes it on Esc (#629)', async () => {
     const { fixture, el, http, grid, ready } = await render();
     const gridEl = el.querySelector('ag-grid-angular')!;
-    const press = (init: KeyboardEventInit) => gridEl.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true }));
+    // Enter comes from the focused cell (#640); Esc may come from anywhere in the grid.
+    const cell = gridEl.appendChild(Object.assign(document.createElement('div'), { className: 'ag-cell' }));
+    const press = (init: KeyboardEventInit) => cell.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true }));
     const options = fixture.componentInstance['gridOptions'];
     const panel = () => el.querySelector('app-position-history');
 
@@ -522,6 +524,29 @@ describe('Positions page', () => {
     (el.querySelector('[data-testid="history-close"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(panel()).toBeNull();
+  });
+
+  it('ignores an Enter that bubbles out of a column-filter popup, but still opens history from a cell (#640)', async () => {
+    const { fixture, el, http, grid, ready } = await render();
+    const gridEl = el.querySelector('ag-grid-angular')!;
+    const panel = () => el.querySelector('app-position-history');
+    const popup = gridEl.appendChild(Object.assign(document.createElement('div'), { className: 'ag-popup' }));
+    const filterInput = popup.appendChild(Object.assign(document.createElement('input'), { className: 'ag-input-field-input' }));
+    const cell = gridEl.appendChild(Object.assign(document.createElement('div'), { className: 'ag-cell' }));
+    const enter = (target: Element) => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    await ready();
+    grid.getDisplayedRowAtIndex.mockReturnValue({ data: { position_id: 7 } }); // the last focused cell is still a body row
+    enter(filterInput);
+    enter(gridEl); // nor from the grid element itself (a header, the grid's own controls)
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    http.expectNone('/api/positions/7/history?asOf=2026-10-06');
+
+    enter(cell);
+    await fixture.whenStable();
+    expect(panel()).not.toBeNull();
+    http.expectOne('/api/positions/7/history?asOf=2026-10-06');
   });
 
   it('copies the focused cell on Ctrl+C (Community has no range copy)', async () => {

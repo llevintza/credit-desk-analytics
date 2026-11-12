@@ -328,7 +328,9 @@ export class Positions {
       this.historyId.set(null);
       return;
     }
-    if (event.key === 'Enter' && this.grid && !event.ctrlKey && !event.metaKey) {
+    // #640: only an Enter on a cell. The column-filter popup sits inside the grid and applies a typed value on Enter;
+    // that keystroke bubbles here and must not open the history of the last focused cell.
+    if (event.key === 'Enter' && this.grid && !event.ctrlKey && !event.metaKey && fromCell(event)) {
       const focused = this.grid.getFocusedCell();
       if (focused && !focused.rowPinned) this.openHistory(this.grid.getDisplayedRowAtIndex(focused.rowIndex)?.data);
       return;
@@ -375,4 +377,9 @@ export class Positions {
       /* not persisted */
     }
   }
+}
+
+/** True when the keystroke comes from a grid cell, not a filter popup, a header or the grid's other controls (#640). */
+function fromCell(event: Event): boolean {
+  return event.target instanceof Element && event.target.closest('.ag-cell') !== null;
 }
