@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage: Angular build -> .NET publish (SPA copied into wwwroot) -> slim runtime (README §13.2).
 
-FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS web
+# The node pin, once (ADR-0032): the web build and the geoip download both start from it.
+FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS node-base
+
+FROM node-base AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -25,8 +28,8 @@ COPY --from=web /web/dist/web/browser /out/wwwroot
 # Availability is fail-soft: DB-IP keeps only the current and previous month, so a pin left too long 404s and the
 # image builds WITHOUT the file, with a warning (the app then records null countries). Integrity is fail-closed: a
 # checksum mismatch fails the build. sha256sum runs here, not ADD --checksum, because the classic builder ignores that
-# flag. Same pinned node image as the web stage; nothing from this stage but /geoip reaches the runtime image.
-FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS geoip
+# flag. Nothing from this stage but /geoip reaches the runtime image.
+FROM node-base AS geoip
 ARG GEOIP_COUNTRY_DB=skip
 WORKDIR /pin
 COPY deploy/geoip/download.mjs deploy/geoip/dbip-country-lite.sha256 deploy/geoip/NOTICE.in ./
