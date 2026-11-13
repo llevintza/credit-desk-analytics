@@ -114,3 +114,31 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubClientOptions option
             throw new GitHubException($"GitHub answered {(int)response.StatusCode} for {what}.");
     }
 
+    private static async Task<T?> ReadAsync<T>(HttpResponseMessage response, string what, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            throw new GitHubException($"GitHub answered unreadable JSON for {what}.");
+        }
+    }
+
+    private sealed record RevokeRequest([property: JsonPropertyName("access_token")] string AccessToken);
+
+    private sealed record TokenResponse([property: JsonPropertyName("access_token")] string? AccessToken);
+
+    private sealed record UserResponse(
+        [property: JsonPropertyName("login")] string? Login,
+        [property: JsonPropertyName("id")] long Id);
+
+    private sealed record IssueResponse(
+        [property: JsonPropertyName("number")] int Number,
+        [property: JsonPropertyName("state")] string? State,
+        [property: JsonPropertyName("labels")] List<LabelResponse>? Labels,
+        [property: JsonPropertyName("pull_request")] object? PullRequest);
+
+    private sealed record LabelResponse([property: JsonPropertyName("name")] string? Name);
+}
