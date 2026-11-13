@@ -129,3 +129,27 @@ public class GitHubHttpClientTests
     {
         var handler = new StubHandler(_ => new HttpResponseMessage(status));
 
+        var error = await Record.ExceptionAsync(() => Client(handler).RevokeTokenAsync("t", CancellationToken.None));
+
+        Assert.Equal(throws, error is GitHubException);
+    }
+
+    [Fact]
+    public async Task Configured_base_URLs_replace_GitHub_s_own()
+    {
+        var handler = new StubHandler(request => request.Method == HttpMethod.Post
+            ? Json("""{"access_token":"t"}""")
+            : Json("""{"login":"ada","id":1}"""));
+        var client = new GitHubHttpClient(new HttpClient(handler), Options with
+        {
+            WebBase = new Uri("http://localhost:9/gh/"),
+            ApiBase = new Uri("http://localhost:9/gh/api/"),
+        });
+
+        await client.ExchangeCodeAsync("c", "cb", CancellationToken.None);
+        await client.GetUserAsync("t", CancellationToken.None);
+
+        Assert.Equal("http://localhost:9/gh/login/oauth/access_token", handler.Requests[0].Uri.ToString());
+        Assert.Equal("http://localhost:9/gh/api/user", handler.Requests[1].Uri.ToString());
+    }
+
