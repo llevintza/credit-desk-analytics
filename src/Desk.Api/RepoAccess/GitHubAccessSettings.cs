@@ -22,3 +22,31 @@ public sealed partial class GitHubAccessSettings
     public string Repository { get; init; } = "";
     public string IntakeRepository { get; init; } = "";
 
+    /// <summary>Front-end URLs the callback may send the browser back to. Exact match only (no open redirect).</summary>
+    public string[] ReturnUrls { get; init; } = [];
+
+    /// <summary>GitHub itself unless set. Only tests change them, to a fake GitHub on localhost.</summary>
+    public string WebBaseUrl { get; init; } = "https://github.com/";
+    public string ApiBaseUrl { get; init; } = "https://api.github.com/";
+
+    public Uri WebBase => WithTrailingSlash(WebBaseUrl);
+    public Uri ApiBase => WithTrailingSlash(ApiBaseUrl);
+
+    public static GitHubAccessSettings Read(IConfiguration configuration) =>
+        configuration.GetSection(Section).Get<GitHubAccessSettings>() ?? new GitHubAccessSettings();
+
+    public void Validate()
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(ClientId)) errors.Add("ClientId is empty");
+        if (string.IsNullOrWhiteSpace(ClientSecret)) errors.Add("ClientSecret is empty");
+        if (!IsAbsoluteHttpUrl(CallbackUrl)) errors.Add("CallbackUrl must be an absolute http(s) URL");
+        if (!RepositoryName().IsMatch(Repository)) errors.Add("Repository must be owner/name");
+        if (!RepositoryName().IsMatch(IntakeRepository)) errors.Add("IntakeRepository must be owner/name");
+        if (ReturnUrls.Length == 0) errors.Add("ReturnUrls is empty");
+        if (!IsHttpsOrLoopback(WebBaseUrl)) errors.Add("WebBaseUrl must be an absolute https URL (http only on loopback)");
+        if (!IsHttpsOrLoopback(ApiBaseUrl)) errors.Add("ApiBaseUrl must be an absolute https URL (http only on loopback)");
+        errors.AddRange(ReturnUrls
+            .Where(url => !IsAbsoluteHttpUrl(url) || url.Contains('#'))
+            .Select(url => $"ReturnUrls entry '{url}' must be an absolute http(s) URL without a fragment"));
+
