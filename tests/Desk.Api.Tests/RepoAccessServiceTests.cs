@@ -1,0 +1,26 @@
+using Desk.Api.RepoAccess;
+
+namespace Desk.Api.Tests;
+
+/// <summary>ADR-0035: the visitor's state comes from GitHub, in the order collaborator → open request → granted → none.</summary>
+public class RepoAccessServiceTests
+{
+    private static readonly RepoAccessOptions Options = new("labs/private-repo", "me/intake");
+    private static readonly GitHubUser Ada = new("ada", 42);
+
+    [Fact]
+    public async Task A_refused_code_gives_no_verdict_and_asks_GitHub_nothing_else()
+    {
+        var gitHub = new FakeGitHubClient { Token = null };
+
+        var verdict = await new RepoAccessService(gitHub, Options).CheckAsync("bad", "https://api/cb", CancellationToken.None);
+
+        Assert.Null(verdict);
+        Assert.Equal(["exchange:bad:https://api/cb"], gitHub.Calls);
+    }
+
+    [Fact]
+    public async Task A_user_who_can_see_the_repo_is_a_collaborator_and_the_intake_is_not_read()
+    {
+        var gitHub = new FakeGitHubClient { CanSee = true };
+
