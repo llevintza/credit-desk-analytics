@@ -24,3 +24,25 @@ public class RepoAccessServiceTests
     {
         var gitHub = new FakeGitHubClient { CanSee = true };
 
+        var verdict = await new RepoAccessService(gitHub, Options).CheckAsync("code", "cb", CancellationToken.None);
+
+        Assert.Equal(new RepoAccessVerdict("ada", 42, RepoAccessState.Collaborator), verdict);
+        Assert.Equal(["exchange:code:cb", "user:tok", "repo:tok:labs/private-repo", "revoke:tok"], gitHub.Calls);
+    }
+
+    [Fact]
+    public async Task A_user_who_cannot_see_the_repo_is_classified_from_their_intake_issues()
+    {
+        var gitHub = new FakeGitHubClient { Requests = [new AccessRequestIssue(7, true, ["access-request"])] };
+
+        var verdict = await new RepoAccessService(gitHub, Options).CheckAsync("code", "cb", CancellationToken.None);
+
+        Assert.Equal(new RepoAccessVerdict("ada", 42, RepoAccessState.Requested, 7), verdict);
+        Assert.Equal(["issues:tok:me/intake:ada", "revoke:tok"], gitHub.Calls[^2..]);
+    }
+
+    [Fact]
+    public async Task The_token_is_revoked_even_when_a_GitHub_call_fails()
+    {
+        var gitHub = new FakeGitHubClient { UserFailure = new GitHubException("boom") };
+
