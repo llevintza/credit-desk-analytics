@@ -48,3 +48,26 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubClientOptions option
         if (user is not { Login.Length: > 0 })
             throw new GitHubException("/user answered without a login.");
 
+        return new GitHubUser(user.Login, user.Id);
+    }
+
+    public async Task<bool> CanSeeRepositoryAsync(string userToken, string repository, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync($"repos/{repository}", userToken, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return false;
+
+        EnsureSuccess(response, "the repository");
+        return true;
+    }
+
+    public async Task<IReadOnlyList<AccessRequestIssue>> ListAccessRequestsAsync(
+        string userToken, string intakeRepository, string login, CancellationToken cancellationToken)
+    {
+        // Plain REST, not the Search API: its own limit is 30 requests a minute (ADR-0035). Newest first.
+        var path = $"repos/{intakeRepository}/issues?creator={Uri.EscapeDataString(login)}"
+            + "&labels=access-request&state=all&sort=created&direction=desc&per_page=10";
+        using var response = await SendAsync(path, userToken, cancellationToken);
+        EnsureSuccess(response, "the intake issues");
+        var issues = await ReadAsync<List<IssueResponse>>(response, "the intake issues", cancellationToken) ?? [];
+
