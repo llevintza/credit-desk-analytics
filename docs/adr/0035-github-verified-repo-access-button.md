@@ -23,3 +23,31 @@ This design ports [instrument-price-dashboard ADR 0026](https://github.com/llevi
 3. **App-side flag on `/api/me`.** Anonymous visitors on the login page have no flag; the flag drifts from GitHub.
 4. **GitHub App OAuth check (this ADR).** One pill; label and destination come from a live Metadata-read check.
 
+## Evaluation
+
+| Criterion | Plain repo link | Plain intake link | `/me` flag | GitHub App check |
+|---|---|---|---|---|
+| Correct label for collaborators | yes | no | drifts | yes (after one consent) |
+| Correct path for outsiders | no (404) | yes | no (anonymous) | yes |
+| Privilege of the check | none | none | none | Metadata: read only |
+| Local / secret-free default | yes | yes | yes | yes (flag off) |
+| Confusion with ADR-0029 | low if labelled | high if "Request access" | high | low (every label says "GitHub") |
+
+No payload or latency budget is affected: the check is top-level navigation on click, not a grid call. Cold-start cost on Render is accepted; the badge fires one `/health` warm-up per page load when the check is on.
+
+## Decision
+
+1. **A public GitHub App ("CDA repo access") with Metadata: read**, installed only on `llevintza/credit-desk-analytics`, answers whether the visitor can see the private repo via `GET /repos/{owner}/{repo}` (200 vs 404). The App must be **public** so non-owner accounts can see the consent screen.
+2. **Two anonymous routes**, mapped only when `GitHubAccess:Enabled=true` (off by default): `GET /api/repo-access/github/start` and `/callback`. Top-level navigation only (no CORS). Allowlisted `return` URLs; HttpOnly Secure SameSite=Lax state cookie (`desk_gh_state`); answer in the URL fragment; user token revoked after the check.
+3. **Four states** (`collaborator`, `requested`, `invited`, `none`) plus `unknown`. Labels always include "GitHub". Collaborators open the repo directly; every other click re-checks. The front end remembers the answer in `localStorage` for 7 days as a label hint only.
+4. **Intake is a separate public repo** (`llevintza/credit-desk-analytics-access`), content mirrored from `tools/access-intake/`. The app never creates issues or invites collaborators. Grants are owner-approved (manual until `REPO_ACCESS_TOKEN` exists; then the intake workflow).
+5. **SPA build defines:** `DESK_REPO_URL`, `DESK_REPO_ACCESS_REQUEST_URL`, `DESK_GITHUB_ACCESS_ENABLED` (with a non-empty request URL). Without both enable flags, the badge is a plain repo link.
+6. **Placement:** login footer and shell topbar.
+
+## Consequences
+
+- Owner creates the App, the intake repo, and Render / Pages settings ([`docs/runbooks/access-intake.md`](../runbooks/access-intake.md)). Flags stay off in this PR.
+- One new secret (`GitHubAccess__ClientSecret`) lives only in Render.
+- Enabling the Pages check later needs a `[workflows]` change to pass the build defines (or equivalent), separate from this feature PR.
+- `localStorage` holds the visitor's GitHub login; "Not @login?" clears it.
+- ADR-0029 demo access is unchanged and remains the only in-app account request path.
