@@ -66,3 +66,32 @@ public class RepoAccessServiceTests
     public void No_request_is_none() =>
         Assert.Equal(RepoAccessState.None, RepoAccessService.Classify(Ada, []).State);
 
+    [Fact]
+    public void An_open_request_anywhere_in_the_list_is_requested_with_its_number()
+    {
+        var verdict = RepoAccessService.Classify(Ada,
+        [
+            new AccessRequestIssue(9, false, ["status:declined"]),
+            new AccessRequestIssue(5, true, ["status:pending"]),
+        ]);
+
+        Assert.Equal(new RepoAccessVerdict("ada", 42, RepoAccessState.Requested, 5), verdict);
+    }
+
+    [Fact]
+    public void A_granted_newest_request_with_the_repo_still_hidden_is_invited()
+    {
+        var verdict = RepoAccessService.Classify(Ada, [new AccessRequestIssue(3, false, ["access-request", "Status:Granted"])]);
+
+        Assert.Equal(new RepoAccessVerdict("ada", 42, RepoAccessState.Invited, 3), verdict);
+    }
+
+    [Fact]
+    public void A_decline_after_an_older_grant_is_none()
+    {
+        var verdict = RepoAccessService.Classify(Ada,
+        [
+            new AccessRequestIssue(8, false, ["status:declined"]),
+            new AccessRequestIssue(2, false, ["status:granted"]),
+        ]);
+
