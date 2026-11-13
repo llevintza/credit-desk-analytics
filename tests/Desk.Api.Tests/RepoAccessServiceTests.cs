@@ -95,3 +95,22 @@ public class RepoAccessServiceTests
             new AccessRequestIssue(2, false, ["status:granted"]),
         ]);
 
+        Assert.Equal(RepoAccessState.None, verdict.State);
+        Assert.Null(verdict.IssueNumber);
+    }
+
+    private sealed class FakeGitHubClient : IGitHubClient
+    {
+        public string? Token { get; init; } = "tok";
+        public bool CanSee { get; init; }
+        public IReadOnlyList<AccessRequestIssue> Requests { get; init; } = [];
+        public Exception? UserFailure { get; init; }
+        public Exception? RevokeFailure { get; init; }
+        public List<string> Calls { get; } = [];
+
+        public Task<string?> ExchangeCodeAsync(string code, string redirectUri, CancellationToken cancellationToken)
+        {
+            Calls.Add($"exchange:{code}:{redirectUri}");
+            return Task.FromResult(Token);
+        }
+
