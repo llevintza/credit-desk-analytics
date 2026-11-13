@@ -71,3 +71,25 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubClientOptions option
         EnsureSuccess(response, "the intake issues");
         var issues = await ReadAsync<List<IssueResponse>>(response, "the intake issues", cancellationToken) ?? [];
 
+        return issues
+            .Where(issue => issue.PullRequest is null)
+            .Select(issue => new AccessRequestIssue(
+                issue.Number,
+                string.Equals(issue.State, "open", StringComparison.OrdinalIgnoreCase),
+                issue.Labels?.Select(label => label.Name ?? "").ToList() ?? []))
+            .ToList();
+    }
+
+    public async Task RevokeTokenAsync(string userToken, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Delete, new Uri(options.ApiBase, $"applications/{Uri.EscapeDataString(options.ClientId)}/token"))
+        {
+            Content = JsonContent.Create(new RevokeRequest(userToken)),
+        };
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{options.ClientId}:{options.ClientSecret}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.UserAgent.ParseAdd(UserAgent);
+        request.Headers.Add("X-GitHub-Api-Version", ApiVersion);
+
