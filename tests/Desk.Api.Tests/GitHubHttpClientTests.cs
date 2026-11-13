@@ -26,3 +26,27 @@ public class GitHubHttpClientTests
             request.Body);
     }
 
+    [Fact]
+    public async Task ExchangeCode_returns_null_for_a_refused_code()
+    {
+        var handler = new StubHandler(_ => Json("""{"error":"bad_verification_code"}"""));
+
+        Assert.Null(await Client(handler).ExchangeCodeAsync("old", "cb", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetUser_sends_the_user_token_and_reads_login_and_id()
+    {
+        var handler = new StubHandler(_ => Json("""{"login":"ada","id":42,"name":"Ada"}"""));
+
+        var user = await Client(handler).GetUserAsync("ghu_x", CancellationToken.None);
+
+        Assert.Equal(new GitHubUser("ada", 42), user);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("https://api.github.com/user", request.Uri.ToString());
+        Assert.Equal("Bearer ghu_x", request.Authorization);
+        Assert.Equal("application/vnd.github+json", request.Accept);
+        Assert.Equal(GitHubHttpClient.ApiVersion, request.ApiVersion);
+        Assert.StartsWith(GitHubHttpClient.UserAgent, request.UserAgent);
+    }
+
