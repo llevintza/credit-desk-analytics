@@ -153,3 +153,29 @@ public class GitHubHttpClientTests
         Assert.Equal("http://localhost:9/gh/api/user", handler.Requests[1].Uri.ToString());
     }
 
+    private static GitHubHttpClient Client(StubHandler handler) => new(new HttpClient(handler), Options);
+
+    private static HttpResponseMessage Json(string body) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed record SeenRequest(
+        HttpMethod Method, Uri Uri, string? Body, string? Accept, string? Authorization, string? ApiVersion, string UserAgent);
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<SeenRequest> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(new SeenRequest(
+                request.Method,
+                request.RequestUri!,
+                request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken),
+                request.Headers.Accept.FirstOrDefault()?.MediaType,
+                request.Headers.Authorization?.ToString(),
+                request.Headers.TryGetValues("X-GitHub-Api-Version", out var versions) ? versions.Single() : null,
+                request.Headers.UserAgent.ToString()));
+            return respond(request);
+        }
+    }
+}
