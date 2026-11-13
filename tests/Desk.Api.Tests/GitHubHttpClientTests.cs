@@ -73,3 +73,30 @@ public class GitHubHttpClientTests
         await Assert.ThrowsAsync<GitHubException>(() => Client(handler).GetUserAsync("t", CancellationToken.None));
     }
 
+    [Fact]
+    public async Task ListAccessRequests_filters_by_creator_and_label_and_drops_pull_requests()
+    {
+        var handler = new StubHandler(_ => Json("""
+            [
+              {"number":5,"state":"open","labels":[{"name":"access-request"},{"name":"status:pending"}]},
+              {"number":4,"state":"closed","labels":[{"name":"status:granted"}],"pull_request":{"url":"x"}},
+              {"number":2,"state":"closed","labels":[{"name":"status:granted"}]}
+            ]
+            """));
+
+        var issues = await Client(handler).ListAccessRequestsAsync("t", "me/intake", "ada-l", CancellationToken.None);
+
+        Assert.Equal(
+            "https://api.github.com/repos/me/intake/issues?creator=ada-l&labels=access-request&state=all&sort=created&direction=desc&per_page=10",
+            handler.Requests[0].Uri.ToString());
+        Assert.Equal([5, 2], issues.Select(i => i.Number));
+        Assert.True(issues[0].Open);
+        Assert.False(issues[1].Open);
+        Assert.Equal(["access-request", "status:pending"], issues[0].Labels);
+    }
+
+    [Fact]
+    public async Task An_unreadable_body_is_a_GitHubException_not_a_JsonException()
+    {
+        var handler = new StubHandler(_ => Json("<html>not json</html>"));
+
