@@ -93,3 +93,24 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubClientOptions option
         request.Headers.UserAgent.ParseAdd(UserAgent);
         request.Headers.Add("X-GitHub-Api-Version", ApiVersion);
 
+        using var response = await http.SendAsync(request, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.NotFound)
+            EnsureSuccess(response, "the token revocation");
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(string path, string userToken, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(options.ApiBase, path));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", userToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.UserAgent.ParseAdd(UserAgent);
+        request.Headers.Add("X-GitHub-Api-Version", ApiVersion);
+        return await http.SendAsync(request, cancellationToken);
+    }
+
+    private static void EnsureSuccess(HttpResponseMessage response, string what)
+    {
+        if (!response.IsSuccessStatusCode)
+            throw new GitHubException($"GitHub answered {(int)response.StatusCode} for {what}.");
+    }
+
