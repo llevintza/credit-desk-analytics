@@ -46,3 +46,23 @@ public class RepoAccessServiceTests
     {
         var gitHub = new FakeGitHubClient { UserFailure = new GitHubException("boom") };
 
+        await Assert.ThrowsAsync<GitHubException>(() =>
+            new RepoAccessService(gitHub, Options).CheckAsync("code", "cb", CancellationToken.None));
+
+        Assert.Equal("revoke:tok", gitHub.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task A_failed_revocation_does_not_change_the_answer()
+    {
+        var gitHub = new FakeGitHubClient { CanSee = true, RevokeFailure = new HttpRequestException("down") };
+
+        var verdict = await new RepoAccessService(gitHub, Options).CheckAsync("code", "cb", CancellationToken.None);
+
+        Assert.Equal(RepoAccessState.Collaborator, verdict!.State);
+    }
+
+    [Fact]
+    public void No_request_is_none() =>
+        Assert.Equal(RepoAccessState.None, RepoAccessService.Classify(Ada, []).State);
+
