@@ -50,3 +50,22 @@ public sealed partial class GitHubAccessSettings
             .Where(url => !IsAbsoluteHttpUrl(url) || url.Contains('#'))
             .Select(url => $"ReturnUrls entry '{url}' must be an absolute http(s) URL without a fragment"));
 
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"{Section}:Enabled is true, but the section is incomplete: {string.Join("; ", errors)}.");
+        }
+    }
+
+    private static Uri WithTrailingSlash(string url) => new(url.EndsWith('/') ? url : url + "/");
+
+    private static bool IsAbsoluteHttpUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+
+    private static bool IsHttpsOrLoopback(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback));
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")]
+    private static partial System.Text.RegularExpressions.Regex RepositoryName();
+}
