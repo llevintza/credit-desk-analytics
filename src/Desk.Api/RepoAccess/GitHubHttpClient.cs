@@ -16,3 +16,35 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubClientOptions option
     public const string UserAgent = "credit-desk-analytics";
     public const string ApiVersion = "2022-11-28";
 
+    public async Task<string?> ExchangeCodeAsync(string code, string redirectUri, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(options.WebBase, "login/oauth/access_token"))
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = options.ClientId,
+                ["client_secret"] = options.ClientSecret,
+                ["code"] = code,
+                ["redirect_uri"] = redirectUri,
+            }),
+        };
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.UserAgent.ParseAdd(UserAgent);
+
+        using var response = await http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new GitHubException($"The code exchange answered {(int)response.StatusCode}.");
+
+        // A refused code is a 200 with an `error` field (bad_verification_code), not an HTTP error.
+        var body = await ReadAsync<TokenResponse>(response, "the code exchange", cancellationToken);
+        return string.IsNullOrEmpty(body?.AccessToken) ? null : body.AccessToken;
+    }
+
+    public async Task<GitHubUser> GetUserAsync(string userToken, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync("user", userToken, cancellationToken);
+        EnsureSuccess(response, "/user");
+        var user = await ReadAsync<UserResponse>(response, "/user", cancellationToken);
+        if (user is not { Login.Length: > 0 })
+            throw new GitHubException("/user answered without a login.");
+
