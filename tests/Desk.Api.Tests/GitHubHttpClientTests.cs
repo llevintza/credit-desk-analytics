@@ -50,3 +50,26 @@ public class GitHubHttpClientTests
         Assert.StartsWith(GitHubHttpClient.UserAgent, request.UserAgent);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task CanSeeRepository_maps_200_and_404(HttpStatusCode status, bool expected)
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(status) { Content = new StringContent("{}") });
+
+        Assert.Equal(expected, await Client(handler).CanSeeRepositoryAsync("t", "labs/repo", CancellationToken.None));
+        Assert.Equal("https://api.github.com/repos/labs/repo", handler.Requests[0].Uri.ToString());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task Any_other_answer_throws_GitHubException(HttpStatusCode status)
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(status));
+
+        await Assert.ThrowsAsync<GitHubException>(() => Client(handler).CanSeeRepositoryAsync("t", "o/r", CancellationToken.None));
+        await Assert.ThrowsAsync<GitHubException>(() => Client(handler).GetUserAsync("t", CancellationToken.None));
+    }
+
