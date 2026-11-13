@@ -100,3 +100,32 @@ public class GitHubHttpClientTests
     {
         var handler = new StubHandler(_ => Json("<html>not json</html>"));
 
+        await Assert.ThrowsAsync<GitHubException>(() => Client(handler).GetUserAsync("t", CancellationToken.None));
+        await Assert.ThrowsAsync<GitHubException>(() => Client(handler).ExchangeCodeAsync("c", "cb", CancellationToken.None));
+        await Assert.ThrowsAsync<GitHubException>(() =>
+            Client(handler).ListAccessRequestsAsync("t", "me/intake", "ada", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RevokeToken_deletes_the_token_as_the_app()
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        await Client(handler).RevokeTokenAsync("ghu_x", CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Delete, request.Method);
+        Assert.Equal("https://api.github.com/applications/client-id/token", request.Uri.ToString());
+        Assert.Equal($"Basic {Convert.ToBase64String(Encoding.UTF8.GetBytes("client-id:client-secret"))}", request.Authorization);
+        Assert.Equal("""{"access_token":"ghu_x"}""", request.Body);
+        Assert.Equal(GitHubHttpClient.ApiVersion, request.ApiVersion);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, false)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.UnprocessableEntity, true)]
+    public async Task RevokeToken_treats_an_already_dead_token_as_done(HttpStatusCode status, bool throws)
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(status));
+
