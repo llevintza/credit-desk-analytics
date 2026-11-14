@@ -81,3 +81,22 @@ export function setGitHubAccess(value: GitHubAccess | null): void {
   notify();
 }
 
+export const forgetGitHubAccess = (): void => setGitHubAccess(null);
+
+export const getCheckError = (): string | null => checkError;
+
+function onStorage(event: StorageEvent): void {
+  if (event.key !== storageKey && event.key !== null) return;
+  load(event.newValue ?? readStored());
+  notify();
+}
+
+export function subscribeGitHubAccess(listener: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+  };
+}
+
