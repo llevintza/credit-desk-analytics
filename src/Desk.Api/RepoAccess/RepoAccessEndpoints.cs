@@ -144,3 +144,23 @@ public static class RepoAccessEndpoints
             return false;
         }
 
+        nonce = cookieNonce;
+        returnUrl = settings.ReturnUrls[index];
+        return true;
+    }
+
+    private static bool SameNonce(string expected, string? actual) =>
+        actual is not null
+        && expected.Length > 0
+        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(actual));
+
+    private static CookieOptions StateCookieOptions(TimeSpan maxAge) => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax,
+        Path = BasePath,
+        MaxAge = maxAge,
+        IsEssential = true,
+    };
+}
