@@ -145,3 +145,34 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.Equal($"{ReturnUrl}#gh_error=failed", response.Headers.Location!.OriginalString);
     }
 
+    [Fact]
+    public async Task Callback_returns_failed_when_GitHub_errors()
+    {
+        var gitHub = new FakeGitHub { Failure = new GitHubException("boom") };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.Equal($"{ReturnUrl}#gh_error=failed", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Enabled_operations_are_in_OpenAPI_with_302_400_429_503()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+        var user = await api.CreateUserAsync(Roles.Admin);
+        await PostgresApiFactory.LoginAsync(client, user.Email!);
+        using var openapi = await client.GetAsync("/openapi/v1.json", Ct);
+        openapi.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await openapi.Content.ReadAsStringAsync(Ct));
+        var paths = doc.RootElement.GetProperty("paths");
+        foreach (var path in new[] { "/api/repo-access/github/start", "/api/repo-access/github/callback" })
+        {
+            var responses = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
+            Assert.Equal(["302", "400", "429", "503"], responses.EnumerateObject().Select(r => r.Name).Order());
+        }
+    }
+
