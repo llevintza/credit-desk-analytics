@@ -18,3 +18,32 @@ public static class RepoAccessEndpoints
     public const string StateCookie = "desk_gh_state";
     public static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
 
+    public static RouteGroupBuilder MapRepoAccessEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup(BasePath)
+            .WithTags("Repo access")
+            .AllowAnonymous()
+            .WithMetadata(SkipRequestAudit.Instance)
+            .AddEndpointFilter(async (context, next) =>
+            {
+                var headers = context.HttpContext.Response.Headers;
+                headers[HeaderNames.CacheControl] = "no-store";
+                // The callback URL carries the OAuth code; keep it out of any Referer.
+                headers["Referrer-Policy"] = "no-referrer";
+                return await next(context);
+            });
+
+        group.MapGet("/start", Start)
+            .WithName("StartRepoAccessCheck")
+            .WithSummary("Start the GitHub access check")
+            .WithDescription("Redirects to GitHub's authorization page for the repo access GitHub App. `return` must be one of the configured front-end URLs.")
+            .Produces(StatusCodes.Status302Found)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/callback", Callback)
+            .WithName("RepoAccessCallback")
+            .WithSummary("Finish the GitHub access check")
+            .WithDescription("GitHub redirects here. Redirects back to the front end with the result in the URL fragment: gh_access, gh_login, gh_id and gh_issue, or gh_error.")
+            .Produces(StatusCodes.Status302Found)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
