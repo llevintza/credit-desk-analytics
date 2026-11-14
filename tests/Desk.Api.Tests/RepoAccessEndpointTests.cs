@@ -214,3 +214,29 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         b.UseSetting("GitHubAccess:ReturnUrls:0", ReturnUrl);
     }
 
+    private static HttpClient Client(WebApplicationFactory<Program> host) =>
+        host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = false,
+        });
+
+    private static string StartPath(string returnUrl) =>
+        $"{RepoAccessEndpoints.BasePath}/start?return={Uri.EscapeDataString(returnUrl)}";
+
+    private static async Task<(string State, string Cookie)> StartAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync(StartPath(ReturnUrl), Ct);
+        var state = QueryHelpers.ParseQuery(response.Headers.Location!.Query)["state"].ToString();
+        var cookie = response.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        return (state, cookie);
+    }
+
+    private static async Task<HttpResponseMessage> CallbackAsync(HttpClient client, string cookie, string query)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{RepoAccessEndpoints.BasePath}/callback?{query}");
+        request.Headers.Add("Cookie", cookie);
+        return await client.SendAsync(request, Ct);
+    }
+
