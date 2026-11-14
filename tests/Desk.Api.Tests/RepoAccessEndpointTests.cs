@@ -98,3 +98,25 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         using var client = Client(host);
         var (state, cookie) = await StartAsync(client);
 
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal($"{ReturnUrl}#gh_access=collaborator&gh_login=ada&gh_id=42", response.Headers.Location!.OriginalString);
+        Assert.Equal(CallbackUrl, gitHub.LastRedirectUri);
+        Assert.Contains(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith($"{RepoAccessEndpoints.StateCookie}=;", StringComparison.Ordinal));
+        Assert.Equal("no-referrer", response.Headers.GetValues("Referrer-Policy").Single());
+    }
+
+    [Fact]
+    public async Task Callback_for_an_open_request_carries_the_issue_number()
+    {
+        var gitHub = new FakeGitHub { Requests = [new AccessRequestIssue(12, true, ["access-request"])] };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.EndsWith("#gh_access=requested&gh_login=ada&gh_id=42&gh_issue=12", response.Headers.Location!.OriginalString);
+    }
+
