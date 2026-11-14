@@ -192,3 +192,25 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.Contains("ClientSecret", error.Message, StringComparison.Ordinal);
     }
 
+    private WebApplicationFactory<Program> EnabledHost(FakeGitHub gitHub) =>
+        api.WithWebHostBuilder(b =>
+        {
+            ApplyEnabledSettings(b);
+            b.ConfigureTestServices(s =>
+            {
+                s.RemoveAll<IGitHubClient>();
+                s.AddSingleton<IGitHubClient>(gitHub);
+            });
+        });
+
+    private static void ApplyEnabledSettings(Microsoft.AspNetCore.Hosting.IWebHostBuilder b)
+    {
+        b.UseSetting("GitHubAccess:Enabled", "true");
+        b.UseSetting("GitHubAccess:ClientId", "Iv1.test");
+        b.UseSetting("GitHubAccess:ClientSecret", "not-a-real-secret");
+        b.UseSetting("GitHubAccess:CallbackUrl", CallbackUrl);
+        b.UseSetting("GitHubAccess:Repository", "labs/private-repo");
+        b.UseSetting("GitHubAccess:IntakeRepository", "me/intake");
+        b.UseSetting("GitHubAccess:ReturnUrls:0", ReturnUrl);
+    }
+
