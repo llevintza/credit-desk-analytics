@@ -73,3 +73,28 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         await using var host = EnabledHost(new FakeGitHub());
         using var client = Client(host);
 
+        using var response = await client.GetAsync($"{RepoAccessEndpoints.BasePath}/callback?code=c&state=s", Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_with_a_state_that_does_not_match_the_cookie_is_refused()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+        var (_, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, "code=c&state=someone-else");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_for_a_collaborator_returns_to_the_front_end_with_the_verdict_and_clears_the_cookie()
+    {
+        var gitHub = new FakeGitHub { CanSee = true };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
