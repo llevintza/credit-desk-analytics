@@ -25,3 +25,18 @@ public static class GitHubAccessServiceCollectionExtensions
         return builder;
     }
 
+    public static WebApplication MapGitHubAccess(this WebApplication app)
+    {
+        if (app.Services.GetService<GitHubAccessSettings>() is not null)
+            app.MapRepoAccessEndpoints();
+        else
+            // Off (the default): 404 for both, out of the OpenAPI document. Anonymous, so the auth-required
+            // /api group's fallback never turns the miss into a 401 (same pattern as ADR-0029 access requests).
+            app.MapMethods($"{RepoAccessEndpoints.BasePath}/{{**rest}}", [HttpMethods.Get, HttpMethods.Head], () => Results.NotFound())
+                .AllowAnonymous()
+                .WithMetadata(Audit.SkipRequestAudit.Instance)
+                .ExcludeFromDescription();
+
+        return app;
+    }
+}
