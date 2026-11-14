@@ -55,3 +55,29 @@ function writeStored(value: GitHubAccess | null): void {
   }
 }
 
+let raw: string | null | undefined;
+let current: GitHubAccess | null = null;
+let checkError: string | null = null;
+const listeners = new Set<() => void>();
+const notify = (): void => {
+  for (const listener of listeners) listener();
+};
+
+function load(next: string | null): void {
+  raw = next;
+  current = parse(next);
+}
+
+export function getGitHubAccess(): GitHubAccess | null {
+  if (raw === undefined) load(readStored());
+  if (current && current.expiresAt <= Date.now()) current = null;
+  return current;
+}
+
+export function setGitHubAccess(value: GitHubAccess | null): void {
+  writeStored(value);
+  load(value === null ? null : JSON.stringify(value));
+  checkError = null;
+  notify();
+}
+
