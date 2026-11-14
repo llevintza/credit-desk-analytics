@@ -176,3 +176,19 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         }
     }
 
+    [Fact]
+    public void Half_configured_Enabled_fails_start_up()
+    {
+        var settings = new GitHubAccessSettings
+        {
+            Enabled = true,
+            ClientId = "x",
+            CallbackUrl = "https://api.example/api/repo-access/github/callback",
+            Repository = "o/r",
+            IntakeRepository = "o/i",
+            ReturnUrls = ["https://web.example/"],
+        };
+        var error = Assert.Throws<InvalidOperationException>(settings.Validate);
+        Assert.Contains("ClientSecret", error.Message, StringComparison.Ordinal);
+    }
+
