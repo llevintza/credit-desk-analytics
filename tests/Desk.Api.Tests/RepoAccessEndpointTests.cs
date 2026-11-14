@@ -43,3 +43,33 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.Equal("Iv1.test", query["client_id"]);
         Assert.Equal(CallbackUrl, query["redirect_uri"]);
 
+        var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith($"{RepoAccessEndpoints.StateCookie}={query["state"]}.0;", cookie);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"path={RepoAccessEndpoints.BasePath}", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/")]
+    [InlineData("https://web.example/app")]
+    [InlineData("")]
+    public async Task Start_refuses_a_return_URL_outside_the_allowlist(string returnUrl)
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+
+        using var response = await client.GetAsync(StartPath(returnUrl), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Callback_without_the_state_cookie_is_refused()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+
