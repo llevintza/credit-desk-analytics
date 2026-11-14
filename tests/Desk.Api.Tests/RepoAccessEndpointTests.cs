@@ -240,3 +240,30 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         return await client.SendAsync(request, Ct);
     }
 
+    private sealed class FakeGitHub : IGitHubClient
+    {
+        public string? Token { get; set; } = "tok";
+        public bool CanSee { get; set; }
+        public IReadOnlyList<AccessRequestIssue> Requests { get; set; } = [];
+        public Exception? Failure { get; set; }
+        public string? LastRedirectUri { get; private set; }
+
+        public Task<string?> ExchangeCodeAsync(string code, string redirectUri, CancellationToken cancellationToken)
+        {
+            LastRedirectUri = redirectUri;
+            return Failure is null ? Task.FromResult(Token) : Task.FromException<string?>(Failure);
+        }
+
+        public Task<GitHubUser> GetUserAsync(string userToken, CancellationToken cancellationToken) =>
+            Task.FromResult(new GitHubUser("ada", 42));
+
+        public Task<bool> CanSeeRepositoryAsync(string userToken, string repository, CancellationToken cancellationToken) =>
+            Task.FromResult(CanSee);
+
+        public Task<IReadOnlyList<AccessRequestIssue>> ListAccessRequestsAsync(
+            string userToken, string intakeRepository, string login, CancellationToken cancellationToken) =>
+            Task.FromResult(Requests);
+
+        public Task RevokeTokenAsync(string userToken, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}
