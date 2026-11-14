@@ -120,3 +120,28 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.EndsWith("#gh_access=requested&gh_login=ada&gh_id=42&gh_issue=12", response.Headers.Location!.OriginalString);
     }
 
+    [Fact]
+    public async Task Callback_after_Cancel_on_GitHub_returns_denied()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"error=access_denied&state={state}");
+
+        Assert.Equal($"{ReturnUrl}#gh_error=denied", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Callback_returns_failed_when_GitHub_refuses_the_code()
+    {
+        var gitHub = new FakeGitHub { Token = null };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.Equal($"{ReturnUrl}#gh_error=failed", response.Headers.Location!.OriginalString);
+    }
+
