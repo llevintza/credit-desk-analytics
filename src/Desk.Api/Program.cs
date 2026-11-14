@@ -17,6 +17,7 @@ using Desk.Api.Limits;
 using Desk.Api.Marks;
 using Desk.Data.Marks;
 using Desk.Api.Positions;
+using Desk.Api.RepoAccess;
 using Desk.Api.Retention;
 using Desk.Data.Grid;
 using Desk.Data;
@@ -66,6 +67,8 @@ builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddRetentionPurgeTimer(); // the one idle purge timer: every slot above, at most one DB wake a day (#639, #654)
 // The read side the MCP server's local-DB mode shares (ADR-0031 §3, #558): see DeskReadServices below.
 builder.Services.AddDeskReadServices(builder.Configuration);
+// ADR-0035: GitHub-verified repo access check. Off by default; half-configured Enabled=true fails start-up.
+builder.AddGitHubAccess();
 builder.Services.AddSingleton<MarkRepository>();
 builder.Services.AddSingleton<MarkUniverses>();
 builder.Services.AddSingleton<UsageRepository>();
@@ -140,6 +143,7 @@ app.UseDeskSwagger();
 var api = app.MapGroup("/api")
     .RequireAuthorization();
 app.MapHealthEndpoints();
+app.MapGitHubAccess();
 api.MapAuthEndpoints();
 api.MapGaRelayEndpoints();
 api.MapMetaEndpoints();
