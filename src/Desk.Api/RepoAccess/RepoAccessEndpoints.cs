@@ -67,3 +67,25 @@ public static class RepoAccessEndpoints
         var nonce = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         context.Response.Cookies.Append(StateCookie, $"{nonce}.{index}", StateCookieOptions(StateLifetime));
 
+        var authorize = QueryHelpers.AddQueryString(new Uri(settings.WebBase, "login/oauth/authorize").ToString(), new Dictionary<string, string?>
+        {
+            ["client_id"] = settings.ClientId,
+            ["redirect_uri"] = settings.CallbackUrl,
+            ["state"] = nonce,
+        });
+        return TypedResults.Redirect(authorize);
+    }
+
+    private static async Task<Results<RedirectHttpResult, ProblemHttpResult>> Callback(
+        string? code,
+        string? state,
+        string? error,
+        HttpContext context,
+        GitHubAccessSettings settings,
+        IRepoAccessService access,
+        ILoggerFactory loggers,
+        CancellationToken cancellationToken)
+    {
+        var cookie = context.Request.Cookies[StateCookie];
+        context.Response.Cookies.Append(StateCookie, "", StateCookieOptions(TimeSpan.Zero));
+
