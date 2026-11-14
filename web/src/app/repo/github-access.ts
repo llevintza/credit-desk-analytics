@@ -21,3 +21,37 @@ declare const DESK_API_BASE_URL: string;
 export const githubAccessEnabled = (): boolean =>
   repoConfig.githubAccessEnabled && repoConfig.repoAccessRequestUrl !== '';
 
+function parse(raw: string | null): GitHubAccess | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<GitHubAccess>;
+    if (typeof value.login !== 'string' || !states.includes(value.access as string)) return null;
+    if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
+    return {
+      login: value.login,
+      access: value.access as GitHubAccessState,
+      issue: typeof value.issue === 'number' ? value.issue : undefined,
+      expiresAt: value.expiresAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function readStored(): string | null {
+  try {
+    return localStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(value: GitHubAccess | null): void {
+  try {
+    if (value === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, JSON.stringify(value));
+  } catch {
+    // Memory only.
+  }
+}
+
