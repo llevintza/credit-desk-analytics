@@ -114,3 +114,29 @@ public class RepoAccessServiceTests
             return Task.FromResult(Token);
         }
 
+        public Task<GitHubUser> GetUserAsync(string userToken, CancellationToken cancellationToken)
+        {
+            Calls.Add($"user:{userToken}");
+            return UserFailure is null ? Task.FromResult(Ada) : Task.FromException<GitHubUser>(UserFailure);
+        }
+
+        public Task<bool> CanSeeRepositoryAsync(string userToken, string repository, CancellationToken cancellationToken)
+        {
+            Calls.Add($"repo:{userToken}:{repository}");
+            return Task.FromResult(CanSee);
+        }
+
+        public Task<IReadOnlyList<AccessRequestIssue>> ListAccessRequestsAsync(
+            string userToken, string intakeRepository, string login, CancellationToken cancellationToken)
+        {
+            Calls.Add($"issues:{userToken}:{intakeRepository}:{login}");
+            return Task.FromResult(Requests);
+        }
+
+        public Task RevokeTokenAsync(string userToken, CancellationToken cancellationToken)
+        {
+            Calls.Add($"revoke:{userToken}");
+            return RevokeFailure is null ? Task.CompletedTask : Task.FromException(RevokeFailure);
+        }
+    }
+}
