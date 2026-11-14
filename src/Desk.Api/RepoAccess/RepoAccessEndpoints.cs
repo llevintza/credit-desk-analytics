@@ -115,3 +115,32 @@ public static class RepoAccessEndpoints
         if (verdict is null)
             return Back(returnUrl, new() { ["gh_error"] = "failed" });
 
+        var fragment = new Dictionary<string, string?>
+        {
+            ["gh_access"] = verdict.State.ToString().ToLowerInvariant(),
+            ["gh_login"] = verdict.Login,
+            ["gh_id"] = verdict.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        if (verdict.IssueNumber is { } issue)
+            fragment["gh_issue"] = issue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        return Back(returnUrl, fragment);
+    }
+
+    private static RedirectHttpResult Back(string returnUrl, Dictionary<string, string?> fragment)
+    {
+        var parts = fragment.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value ?? "")}");
+        return TypedResults.Redirect($"{returnUrl}#{string.Join('&', parts)}");
+    }
+
+    private static bool TryReadState(string? cookie, GitHubAccessSettings settings, out string nonce, out string returnUrl)
+    {
+        nonce = "";
+        returnUrl = "";
+        if (cookie?.Split('.') is not [var cookieNonce, var indexText]
+            || !int.TryParse(indexText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index)
+            || index >= settings.ReturnUrls.Length)
+        {
+            return false;
+        }
+
