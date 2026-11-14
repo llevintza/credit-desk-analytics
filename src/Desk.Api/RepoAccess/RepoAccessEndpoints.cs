@@ -47,3 +47,23 @@ public static class RepoAccessEndpoints
             .Produces(StatusCodes.Status302Found)
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
+        return group;
+    }
+
+    private static Results<RedirectHttpResult, ProblemHttpResult> Start(
+        string? @return, HttpContext context, GitHubAccessSettings settings)
+    {
+        var index = Array.IndexOf(settings.ReturnUrls, @return);
+        if (index < 0)
+        {
+            return TypedResults.Problem(
+                title: "Unknown return URL",
+                detail: "The return URL is not one of the front-end URLs this API serves.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // The nonce goes to GitHub as `state` and stays here in an HttpOnly cookie on the API's own origin. A Lax
+        // cookie is sent on GitHub's top-level redirect back, and a callback without it is refused (login CSRF).
+        var nonce = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        context.Response.Cookies.Append(StateCookie, $"{nonce}.{index}", StateCookieOptions(StateLifetime));
+
