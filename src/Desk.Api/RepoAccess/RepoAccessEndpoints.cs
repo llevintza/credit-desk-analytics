@@ -89,3 +89,29 @@ public static class RepoAccessEndpoints
         var cookie = context.Request.Cookies[StateCookie];
         context.Response.Cookies.Append(StateCookie, "", StateCookieOptions(TimeSpan.Zero));
 
+        if (!TryReadState(cookie, settings, out var nonce, out var returnUrl) || !SameNonce(nonce, state))
+        {
+            return TypedResults.Problem(
+                title: "GitHub sign-in expired",
+                detail: "The GitHub check expired or was started in another browser. Start it again from the app.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (error is not null || string.IsNullOrEmpty(code))
+            return Back(returnUrl, new() { ["gh_error"] = error == "access_denied" ? "denied" : "failed" });
+
+        RepoAccessVerdict? verdict;
+        try
+        {
+            verdict = await access.CheckAsync(code, settings.CallbackUrl, cancellationToken);
+        }
+        catch (Exception exception) when (exception is GitHubException or HttpRequestException
+            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            loggers.CreateLogger(typeof(RepoAccessEndpoints)).LogWarning(exception, "The GitHub access check failed.");
+            verdict = null;
+        }
+
+        if (verdict is null)
+            return Back(returnUrl, new() { ["gh_error"] = "failed" });
+
