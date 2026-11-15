@@ -53,3 +53,19 @@ services:
       # (null countries). The Dockerfile default is skip, so CI and compose never contact DB-IP.
       - key: GEOIP_COUNTRY_DB
         value: dbip
+      # ADR-0035: GitHub-verified repo access check. Off until the App and intake repo exist
+      # (docs/runbooks/access-intake.md). ClientSecret is dashboard-only (sync: false); never put it in git.
+      - key: GitHubAccess__Enabled
+        value: "false"
+      - key: GitHubAccess__ClientId
+        sync: false
+      - key: GitHubAccess__ClientSecret
+        sync: false
+      - key: GitHubAccess__CallbackUrl
+        sync: false
+      - key: GitHubAccess__Repository
+        value: llevintza/credit-desk-analytics
+      - key: GitHubAccess__IntakeRepository
+        value: llevintza/credit-desk-analytics-access
+      - key: GitHubAccess__ReturnUrls__0
+        value: https://llevintza.github.io/credit-desk-analytics/
