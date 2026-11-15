@@ -47,3 +47,31 @@ export class RepoBadge implements OnInit {
   private readonly access = signal<GitHubAccess | null>(getGitHubAccess());
   protected readonly error = signal<string | null>(getCheckError());
 
+  protected readonly state = computed(() => this.access()?.access ?? 'unknown');
+  protected readonly href = computed(() => (this.state() === 'collaborator' ? this.repoUrl : startUrl()));
+  protected readonly label = computed(() => labels[this.state()]);
+  protected readonly hint = computed(() => this.error() ?? hints[this.state()]);
+  protected readonly emphasis = computed(() => this.state() === 'none' || this.state() === 'invited');
+  protected readonly login = computed(() => this.access()?.login ?? null);
+  protected readonly repoName = computed(() => {
+    try {
+      return new URL(this.repoUrl).pathname.replace(/^\/+|\/+$/g, '') || this.repoUrl;
+    } catch {
+      return this.repoUrl;
+    }
+  });
+
+  ngOnInit(): void {
+    if (!this.repoUrl) return;
+    if (this.checked) warmUpApi();
+    const unsub = subscribeGitHubAccess(() => {
+      this.access.set(getGitHubAccess());
+      this.error.set(getCheckError());
+    });
+    this.destroyRef.onDestroy(unsub);
+  }
+
+  protected forget(): void {
+    forgetGitHubAccess();
+  }
+}
