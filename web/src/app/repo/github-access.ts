@@ -132,3 +132,26 @@ export function startUrl(location: Pick<Location, 'origin' | 'pathname'> = windo
   return `${base}/api/repo-access/github/start?return=${encodeURIComponent(back)}`;
 }
 
+/**
+ * The API's callback lands here with the answer in the fragment. Called once at boot before the Angular
+ * router claims the URL: stores the answer, strips the fragment and, for an answer, moves this tab on.
+ */
+export function consumeCallbackFragment(
+  location: Pick<Location, 'hash' | 'pathname' | 'search' | 'replace'> = window.location,
+  history: Pick<History, 'replaceState'> = window.history,
+): boolean {
+  if (!/^#gh_(access|error)=/.test(location.hash)) return false;
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', `${location.pathname}${location.search}`);
+
+  const access = params.get('gh_access');
+  const login = params.get('gh_login');
+  if (access === null || login === null || !states.includes(access)) {
+    checkError =
+      params.get('gh_error') === 'denied'
+        ? 'GitHub access check cancelled.'
+        : "Couldn't check your GitHub access. Try again.";
+    notify();
+    return false;
+  }
+
