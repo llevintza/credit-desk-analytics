@@ -25,3 +25,19 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+afterEach(() => {
+  Object.assign(repoConfig, original);
+  resetGitHubAccessForTests();
+  localStorage.clear();
+  vi.useRealTimers();
+});
+
+describe('githubAccess: the callback fragment (ADR-0035)', () => {
+  it('ignores any other fragment', () => {
+    const location = fakeLocation('#/login');
+    const history = { replaceState: vi.fn() };
+    expect(consumeCallbackFragment(location, history)).toBe(false);
+    expect(history.replaceState).not.toHaveBeenCalled();
+    expect(location.replace).not.toHaveBeenCalled();
+  });
+
