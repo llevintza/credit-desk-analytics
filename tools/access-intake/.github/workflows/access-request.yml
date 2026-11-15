@@ -25,3 +25,35 @@ concurrency:
   group: access-request-${{ github.event.issue.number }}
   cancel-in-progress: false
 
+env:
+  GH_REPO: ${{ github.repository }}
+  ISSUE: ${{ github.event.issue.number }}
+  AUTHOR: ${{ github.event.issue.user.login }}
+
+jobs:
+  grant:
+    if: >-
+      github.event.label.name == 'status:approved'
+      && github.event.issue.state == 'open'
+      && contains(github.event.issue.labels.*.name, 'access-request')
+      && github.event.sender.login == (vars.APPROVER_LOGIN || github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: repo-access
+    permissions:
+      issues: write
+    env:
+      AUTHOR_TYPE: ${{ github.event.issue.user.type }}
+      TARGET_REPO: ${{ vars.TARGET_REPO }}
+    steps:
+      - name: Validate the request
+        run: |
+          if [[ ! "$TARGET_REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::The TARGET_REPO variable must be set to owner/repo."
+            exit 1
+          fi
+          if [[ "$AUTHOR_TYPE" != "User" || ! "$AUTHOR" =~ ^[A-Za-z0-9-]+$ ]]; then
+            echo "::error::The issue author is not a GitHub user account."
+            exit 1
+          fi
+
