@@ -100,3 +100,35 @@ export function subscribeGitHubAccess(listener: () => void): () => void {
   };
 }
 
+/** Where a click goes for a known answer. The API's check runs first for everything but a collaborator. */
+export function destinationFor(access: GitHubAccess): string {
+  switch (access.access) {
+    case 'collaborator':
+      return repoConfig.repoUrl;
+    case 'invited':
+      return `${repoConfig.repoUrl.replace(/\/+$/, '')}/invitations`;
+    case 'requested':
+      return issueUrl(access.issue) ?? repoConfig.repoAccessRequestUrl;
+    case 'none':
+      return repoConfig.repoAccessRequestUrl;
+  }
+}
+
+function issueUrl(issue: number | undefined): string | null {
+  if (issue === undefined) return null;
+  try {
+    const form = new URL(repoConfig.repoAccessRequestUrl);
+    if (!form.pathname.endsWith('/issues/new')) return null;
+    return new URL(`./${issue}`, `${form.origin}${form.pathname}`).toString();
+  } catch {
+    return null;
+  }
+}
+
+/** The API's sign-in route. `return` must match a GitHubAccess:ReturnUrls entry exactly. */
+export function startUrl(location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
+  const back = `${location.origin}${location.pathname}`;
+  const base = apiBase(typeof DESK_API_BASE_URL !== 'undefined' ? DESK_API_BASE_URL : '');
+  return `${base}/api/repo-access/github/start?return=${encodeURIComponent(back)}`;
+}
+
