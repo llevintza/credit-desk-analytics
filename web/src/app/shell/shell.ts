@@ -11,6 +11,7 @@ import { KeyboardService } from '../core/keyboard.service';
 import { ScopeService } from '../core/scope.service';
 import { StatusService } from '../core/status.service';
 import { ThemeService } from '../core/theme.service';
+import { RepoBadge } from '../repo/repo-badge';
 
 /** `path` may hold several segments (`admin/access-requests`). */
 export interface NavItem { path: string; label: string; key: number; admin?: boolean; }
@@ -30,7 +31,7 @@ export const navItems: NavItem[] = [
 /** The application shell (README §9.2): top bar, left nav, status bar and the global shortcuts (§9.3). */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, ConsentBanner],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ConsentBanner, RepoBadge],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
