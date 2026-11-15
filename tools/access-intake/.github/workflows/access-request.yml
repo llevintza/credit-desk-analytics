@@ -57,3 +57,19 @@ jobs:
             exit 1
           fi
 
+      # The run can wait hours for the environment approval, so re-read the issue as it is now:
+      # approving a stale run must not grant after the owner changed their mind. Only a stale
+      # request sets stale=true; if `gh issue view` itself fails, the step fails without it, so
+      # the failure report below still explains the failed grant to the requester.
+      - name: Check the current request
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current="$(gh issue view "$ISSUE" --json state,labels --jq '[.state, ([.labels[].name] | index("status:approved") != null)] | @tsv')"
+          if [[ "$current" != $'OPEN\ttrue' ]]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Issue #$ISSUE is no longer open with status:approved, so nothing is granted."
+            exit 1
+          fi
+
