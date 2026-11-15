@@ -95,3 +95,35 @@ jobs:
           gh issue edit "$ISSUE" --add-label "status:granted" --remove-label "status:pending,status:approved"
           gh issue close "$ISSUE" --reason completed
 
+      - name: Report a failed grant
+        # A stale request was closed or relabelled by the owner on purpose, so it gets no comment.
+        if: failure() && steps.current.outputs.stale != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INVITED: ${{ steps.invite.outcome == 'success' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ "$INVITED" == "true" ]]; then
+            gh issue comment "$ISSUE" --body "The invitation was sent, but updating this issue failed. The owner finishes the issue by hand: $RUN_URL"
+          else
+            gh issue comment "$ISSUE" --body "The grant failed, so no invitation was sent. The request stays open with \`status:approved\`; the owner re-runs the job once it's fixed: $RUN_URL"
+          fi
+
+  decline:
+    if: >-
+      github.event.label.name == 'status:declined'
+      && github.event.issue.state == 'open'
+      && contains(github.event.issue.labels.*.name, 'access-request')
+      && github.event.sender.login == (vars.APPROVER_LOGIN || github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Comment and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment "$ISSUE" --body "Declined by the owner, so no access was granted. Thanks for asking, @$AUTHOR."
+          gh issue edit "$ISSUE" --remove-label "status:pending,status:approved"
+          gh issue close "$ISSUE" --reason "not planned"
