@@ -35,3 +35,32 @@ describe('RepoBadge (ADR-0035)', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Request GitHub repo access');
   });
 
+  it('labels none as Request GitHub repo access when the check is on', () => {
+    repoConfig.githubAccessEnabled = true;
+    setGitHubAccess({
+      login: 'ada',
+      access: 'none',
+      expiresAt: Date.now() + 60_000,
+    });
+    fixture = TestBed.createComponent(RepoBadge);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('[data-testid="repo-badge"]') as HTMLAnchorElement;
+    expect(link.textContent).toContain('Request GitHub repo access');
+    expect(link.href).toContain('/api/repo-access/github/start?return=');
+    expect(fixture.nativeElement.textContent).toContain('Not @ada?');
+  });
+
+  it('sends a remembered collaborator straight to the repo', () => {
+    repoConfig.githubAccessEnabled = true;
+    setGitHubAccess({
+      login: 'ada',
+      access: 'collaborator',
+      expiresAt: Date.now() + 60_000,
+    });
+    fixture = TestBed.createComponent(RepoBadge);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('[data-testid="repo-badge"]') as HTMLAnchorElement;
+    expect(link.textContent).toContain('View on GitHub');
+    expect(link.href).toBe('https://github.com/labs/private-repo');
+  });
+});
