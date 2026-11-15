@@ -69,3 +69,27 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
 
     expect(consumeCallbackFragment(location, history)).toBe(false);
 
+    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/app/?x=1');
+    expect(location.replace).not.toHaveBeenCalled();
+    expect(getCheckError()).toBe(message);
+    expect(getGitHubAccess()).toBeNull();
+  });
+});
+
+describe('githubAccess: destinations and the start URL', () => {
+  it('falls back to the intake form for a request when the form is not an issues/new URL', () => {
+    repoConfig.repoAccessRequestUrl = 'https://example.com/request';
+    expect(destinationFor({ login: 'ada', access: 'requested', issue: 4, expiresAt: 0 })).toBe('https://example.com/request');
+  });
+
+  it('sends the page itself, without route or query, as the return URL', () => {
+    expect(startUrl({ origin: 'https://web.example', pathname: '/app/' })).toBe(
+      '/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F',
+    );
+  });
+
+  it('ignores a stored value that is malformed', () => {
+    localStorage.setItem('desk.githubAccess', '{"login":1}');
+    expect(getGitHubAccess()).toBeNull();
+  });
+});
