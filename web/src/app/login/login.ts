@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AnalyticsService } from '../core/analytics/analytics.service';
 import { AuthService } from '../core/auth.service';
 import { HealthService } from '../core/health.service';
+import { RepoBadge } from '../repo/repo-badge';
 import { AccessRequestService } from './access-request.service';
 import { RequestDemo } from './request-demo';
 
@@ -18,7 +19,7 @@ import { RequestDemo } from './request-demo';
   selector: 'app-login',
   templateUrl: './login.html',
   styleUrl: './login.scss',
-  imports: [RequestDemo, RouterLink],
+  imports: [RequestDemo, RouterLink, RepoBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Login {
