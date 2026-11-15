@@ -1,0 +1,27 @@
+name: access-request
+
+# Grants or declines a repo access request (ADR-0035).
+#
+# - `status:approved` runs `grant`, which waits in the `repo-access` environment until the owner
+#   approves the run. Only that job can read the REPO_ACCESS_TOKEN environment secret, and only its
+#   one API step gets it. The step adds the issue's author as a collaborator on TARGET_REPO with
+#   permission=pull, then the job comments, labels `status:granted` and closes the issue. GitHub
+#   emails the invitation. On a personal-account TARGET_REPO GitHub ignores `permission` and grants
+#   push; once the repo is in an organization the same call grants read.
+# - `status:declined` runs `decline`, which comments and closes the issue with no token.
+#
+# Both jobs run only on an open `access-request` issue labeled by the approver: APPROVER_LOGIN if
+# that variable is set, otherwise the repo owner. Every other label event skips both jobs, so it
+# never asks for an environment approval. Event data reaches the scripts through env, never through
+# `${{ }}` inside `run:`, so an issue body or title can't inject a command. No third-party actions.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: access-request-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
