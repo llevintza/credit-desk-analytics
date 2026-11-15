@@ -73,3 +73,25 @@ jobs:
             exit 1
           fi
 
+      # The only step that sees the token. gh never prints it, and Actions masks secrets anyway.
+      - name: Add the requester as a collaborator
+        id: invite
+        env:
+          GH_TOKEN: ${{ secrets.REPO_ACCESS_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::REPO_ACCESS_TOKEN is not set in the repo-access environment."
+            exit 1
+          fi
+          # 201 sends an invitation; 204 means the account is already a collaborator, which changes nothing.
+          gh api --silent -X PUT "repos/$TARGET_REPO/collaborators/$AUTHOR" -f permission=pull
+          echo "Invited $AUTHOR to $TARGET_REPO."
+
+      - name: Comment, label and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment "$ISSUE" --body "Approved. GitHub has emailed @$AUTHOR an invitation to \`$TARGET_REPO\`. Accept it from the email or at https://github.com/$TARGET_REPO/invitations while signed in as @$AUTHOR. If you were already a collaborator, nothing changed."
+          gh issue edit "$ISSUE" --add-label "status:granted" --remove-label "status:pending,status:approved"
+          gh issue close "$ISSUE" --reason completed
+
