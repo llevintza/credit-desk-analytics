@@ -20,3 +20,30 @@ const labels: Record<GitHubAccessState | 'unknown', string> = {
   invited: 'Accept GitHub invitation',
 };
 
+const hints: Record<GitHubAccessState | 'unknown', string> = {
+  unknown: 'The repo is private: GitHub checks your access first, then opens it or the access request form.',
+  collaborator: '',
+  none: 'Asks the owner to add your GitHub account as a collaborator. GitHub checks your access again first.',
+  requested: 'Opens your access request on GitHub.',
+  invited: 'Your request was granted. Accept the invitation GitHub emailed you.',
+};
+
+/**
+ * One GitHub pill on the login page and in the shell (ADR-0035). With the check off it's a plain repo link;
+ * with it on, the label comes from what GitHub last said about this visitor. Every label says "GitHub" so it
+ * is never confused with the in-app "Request a demo account" flow (ADR-0029).
+ */
+@Component({
+  selector: 'app-repo-badge',
+  templateUrl: './repo-badge.html',
+  styleUrl: './repo-badge.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class RepoBadge implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly repoUrl = repoConfig.repoUrl;
+  protected readonly checked = githubAccessEnabled();
+  private readonly access = signal<GitHubAccess | null>(getGitHubAccess());
+  protected readonly error = signal<string | null>(getCheckError());
+
