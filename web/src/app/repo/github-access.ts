@@ -155,3 +155,33 @@ export function consumeCallbackFragment(
     return false;
   }
 
+  const issue = Number(params.get('gh_issue'));
+  const answer: GitHubAccess = {
+    login,
+    access: access as GitHubAccessState,
+    issue: Number.isInteger(issue) && issue > 0 ? issue : undefined,
+    expiresAt: Date.now() + rememberFor,
+  };
+  setGitHubAccess(answer);
+  location.replace(destinationFor(answer));
+  return true;
+}
+
+let warmed = false;
+/** Wake a sleeping free-tier API while the visitor reads the page (ADR-0035). Once per page load. */
+export function warmUpApi(): void {
+  if (warmed) return;
+  warmed = true;
+  const base = apiBase(typeof DESK_API_BASE_URL !== 'undefined' ? DESK_API_BASE_URL : '');
+  fetch(`${base}/health`).catch(() => {
+    // Only a warm-up; the click still works, just slower.
+  });
+}
+
+/** Tests only: forget the in-memory state between cases. */
+export function resetGitHubAccessForTests(): void {
+  raw = undefined;
+  current = null;
+  checkError = null;
+  warmed = false;
+}
