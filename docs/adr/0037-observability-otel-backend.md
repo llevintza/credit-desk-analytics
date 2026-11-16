@@ -42,7 +42,17 @@ The forces:
 | Frontend RUM for #697 | Frontend Observability, 50k sessions/month free | no | browser agent | no | Faro receiver to host |
 | Always-on host needed | no | no | no | no | **yes** (ruled out) |
 
-Honeycomb's and New Relic's pages were read with the web fetch tool. Grafana's two pages and Axiom's could not be resolved by this machine's DNS on the day, so they were read with Node's `fetch` from a container with a public resolver, stripped to plain text and searched. The numbers above are quoted from the pages as read.
+**How each page was read (A-705-7), all on 2026-11-16:**
+
+| Page | URL | Route |
+|---|---|---|
+| Honeycomb pricing | https://www.honeycomb.io/pricing | the web fetch tool |
+| New Relic pricing | https://newrelic.com/pricing | the web fetch tool |
+| Grafana Cloud pricing | https://grafana.com/pricing/ | Node `fetch` in a container with a public resolver |
+| Grafana Cloud OTLP setup | https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/ | Node `fetch` in a container with a public resolver |
+| Axiom pricing | https://axiom.co/pricing | Node `fetch` in a container with a public resolver |
+
+The fetch tool failed on Grafana's and Axiom's hosts with a DNS error (`getaddrinfo ENOTFOUND`): the local resolver could not resolve them that day, though it resolved others. Nothing blocked the request; the name lookup failed. Each page was fetched once over HTTPS, read-only, its HTML stripped to plain text and searched for the free-tier lines. The numbers above are quoted from the pages as read. Whether that route is acceptable for docs is Helms's call (A-705-7). If not, the three rows can be re-read with the fetch tool once DNS resolves, or with a vendor-domain-restricted search as ADR-0038 did.
 
 **Over a free limit:** Grafana, New Relic and Axiom state that no card is needed (Honeycomb's page doesn't say), so going over loses data for the rest of the month; it never costs money. New Relic says ingest stops until the next month. That bounds the worst case of a mistake in the budgets below to missing telemetry.
 
@@ -130,6 +140,14 @@ node perf/otel-overhead.mjs sink --port 4318     # the "on" runs: OTEL_EXPORTER_
 ### 1. Packages (all stable, pinned)
 
 `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http` and `OpenTelemetry.Instrumentation.Runtime` at 1.21.0, and `Npgsql.OpenTelemetry` 10.0.3 (matching Npgsql 10.0.3). No AOT or trimming settings exist, and none are added.
+
+| Package | Version | Licence (from its nuspec) |
+|---|---|---|
+| `OpenTelemetry` (transitive), `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http`, `OpenTelemetry.Instrumentation.Runtime` | 1.21.0 | Apache-2.0 |
+| `Npgsql.OpenTelemetry` | 10.0.3 | PostgreSQL |
+| `OpenTelemetry.Exporter.InMemory` (tests only) | 1.21.0 | Apache-2.0 |
+
+Dependabot's NuGet updates track them with the other packages.
 
 **Npgsql instrumentation, not EF Core's.** `OpenTelemetry.Instrumentation.EntityFrameworkCore` is still prerelease (1.21.0-beta.1 on 2026-11-16). Npgsql's own `ActivitySource` already traces every command the app sends, through EF Core, Dapper and raw `NpgsqlCommand` alike (the grid, insights and export reads don't go through EF Core at all), so EF Core spans would only add a duplicate parent span per query. Npgsql records the SQL text but never parameter values, and all client input is a parameter (the SQL-safety rule), so no client value reaches a span.
 
