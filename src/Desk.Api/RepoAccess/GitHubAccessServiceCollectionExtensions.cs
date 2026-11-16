@@ -16,7 +16,9 @@ public static class GitHubAccessServiceCollectionExtensions
         // The one settings object every consumer reads, so GitHub's default URLs and the credentials live in one place.
         builder.Services.AddSingleton(settings);
         builder.Services.AddHttpClient<IGitHubClient, GitHubHttpClient>(http => http.Timeout = TimeSpan.FromSeconds(15));
-        builder.Services.AddSingleton<IRepoAccessService, RepoAccessService>();
+        // Transient like the typed client it holds: a singleton would capture one HttpClient for the process's
+        // life, so its handler would never be recycled and github.com's DNS never refreshed (no captive dependencies).
+        builder.Services.AddTransient<IRepoAccessService, RepoAccessService>();
         return builder;
     }
 

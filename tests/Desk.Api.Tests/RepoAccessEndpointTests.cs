@@ -302,6 +302,17 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.Contains("ClientSecret", error.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task The_access_service_is_resolved_per_use_so_it_never_captures_the_typed_HttpClient()
+    {
+        await using var host = api.WithWebHostBuilder(ApplyEnabledSettings);
+
+        var first = host.Services.GetRequiredService<IRepoAccessService>();
+        var second = host.Services.GetRequiredService<IRepoAccessService>();
+
+        Assert.NotSame(first, second);
+    }
+
     private WebApplicationFactory<Program> EnabledHost(FakeGitHub gitHub) =>
         api.WithWebHostBuilder(b =>
         {
