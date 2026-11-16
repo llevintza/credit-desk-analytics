@@ -133,11 +133,17 @@ function issueUrl(issue: number | undefined): string | null {
  * The API's sign-in route. `return` is the app's base URL (`<base href>`, e.g. `https://<pages host>/<repo>/`),
  * never the current route: GitHubAccess:ReturnUrls lists base URLs and Start matches them exactly. The SPA routes
  * on from the base once it has read the answer. `apiBase` is the API_BASE_URL token (ADR-0024), "" for same origin.
+ * `selectAccount` (after "Not @login?") asks GitHub for its account picker instead of silently re-approving the
+ * account that is signed in.
  */
-export function startUrl(apiBase: string, baseUri: string = document.baseURI): string {
+export function startUrl(
+  apiBase: string,
+  { baseUri = document.baseURI, selectAccount = false }: { baseUri?: string; selectAccount?: boolean } = {},
+): string {
   const page = new URL(baseUri);
   const back = `${page.origin}${page.pathname}`;
-  return `${apiBase}/api/repo-access/github/start?return=${encodeURIComponent(back)}`;
+  const account = selectAccount ? '&account=select' : '';
+  return `${apiBase}/api/repo-access/github/start?return=${encodeURIComponent(back)}${account}`;
 }
 
 /**

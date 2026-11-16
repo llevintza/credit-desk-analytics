@@ -40,7 +40,7 @@ public static class RepoAccessEndpoints
         group.MapGet("/start", Start)
             .WithName("StartRepoAccessCheck")
             .WithSummary("Start the GitHub access check")
-            .WithDescription("Redirects to GitHub's authorization page for the repo access GitHub App. `return` must be one of the configured front-end URLs; any other value redirects to the first one with gh_error=failed.")
+            .WithDescription("Redirects to GitHub's authorization page for the repo access GitHub App. `return` must be one of the configured front-end URLs; any other value redirects to the first one with gh_error=failed. `account=select` makes GitHub show its account picker (\"Not @login?\" in the app).")
             .Produces(StatusCodes.Status302Found);
 
         group.MapGet("/callback", Callback)
@@ -56,7 +56,7 @@ public static class RepoAccessEndpoints
     // (never one the request names) with the answer or the error in the fragment, not a problem+json page on the
     // API's origin with no way back.
     private static RedirectHttpResult Start(
-        string? @return, HttpContext context, GitHubAccessSettings settings)
+        string? @return, string? account, HttpContext context, GitHubAccessSettings settings)
     {
         var index = Array.IndexOf(settings.ReturnUrls, @return);
         if (index < 0)
@@ -72,6 +72,8 @@ public static class RepoAccessEndpoints
             ["client_id"] = settings.ClientId,
             ["redirect_uri"] = settings.CallbackUrl,
             ["state"] = nonce,
+            // GitHub silently re-approves an app the visitor already authorized, so switching accounts needs its picker.
+            ["prompt"] = account == "select" ? "select_account" : null,
         });
         return TypedResults.Redirect(authorize);
     }

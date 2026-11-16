@@ -138,13 +138,19 @@ describe('githubAccess: destinations and the start URL', () => {
   });
 
   it('prefixes the configured API origin', () => {
-    expect(startUrl('https://api.example', 'https://web.example/app/')).toBe(
+    expect(startUrl('https://api.example', { baseUri: 'https://web.example/app/' })).toBe(
       'https://api.example/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F',
     );
   });
 
+  it('asks for the account picker after Not @login?', () => {
+    expect(startUrl('', { baseUri: 'https://web.example/app/', selectAccount: true })).toBe(
+      '/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F&account=select',
+    );
+  });
+
   it('sends the base URL, without route, query or fragment, as the return URL', () => {
-    expect(startUrl('', 'https://web.example/app/?x=1#y')).toBe(
+    expect(startUrl('', { baseUri: 'https://web.example/app/?x=1#y' })).toBe(
       '/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F',
     );
   });

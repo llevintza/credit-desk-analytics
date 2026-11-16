@@ -42,6 +42,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         var query = QueryHelpers.ParseQuery(location.Query);
         Assert.Equal("Iv1.test", query["client_id"]);
         Assert.Equal(CallbackUrl, query["redirect_uri"]);
+        Assert.False(query.ContainsKey("prompt")); // GitHub may re-approve the signed-in account silently
 
         var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
         Assert.StartsWith($"{RepoAccessEndpoints.StateCookie}={query["state"]}.0;", cookie);
@@ -52,6 +53,18 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         // An hour, so a visitor who creates a GitHub account mid-flow (email check, 2FA) still gets back.
         Assert.Contains("max-age=3600", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    [Fact]
+    public async Task Start_with_account_select_asks_GitHub_for_its_account_picker()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+
+        using var response = await client.GetAsync($"{StartPath(ReturnUrl)}&account=select", Ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("select_account", QueryHelpers.ParseQuery(response.Headers.Location!.Query)["prompt"]);
     }
 
     [Theory]

@@ -134,6 +134,10 @@ describe('RepoBadge (ADR-0035)', () => {
     forget.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="repo-badge-forget"]')).toBeNull();
+    // The next check asks GitHub which account to use instead of re-approving the same one.
+    expect(
+      (fixture.nativeElement.querySelector('[data-testid="repo-badge"]') as HTMLAnchorElement).href,
+    ).toContain('&account=select');
     expect(
       fixture.nativeElement.querySelector('[data-testid="repo-badge"]')?.textContent,
     ).toContain('View on GitHub');

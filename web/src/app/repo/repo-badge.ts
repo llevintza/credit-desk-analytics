@@ -49,7 +49,13 @@ export class RepoBadge implements OnInit {
   protected readonly error = signal<string | null>(getCheckError());
 
   protected readonly state = computed(() => this.access()?.access ?? 'unknown');
-  protected readonly href = computed(() => (this.state() === 'collaborator' ? this.repoUrl : startUrl(this.apiBase)));
+  /** Set by "Not @login?": the next check asks GitHub which account to use (GitHub re-approves silently otherwise). */
+  private readonly switchingAccount = signal(false);
+  protected readonly href = computed(() =>
+    this.state() === 'collaborator'
+      ? this.repoUrl
+      : startUrl(this.apiBase, { selectAccount: this.switchingAccount() }),
+  );
   protected readonly label = computed(() => labels[this.state()]);
   protected readonly hint = computed(() => this.error() ?? hints[this.state()]);
   protected readonly emphasis = computed(() => this.state() === 'none' || this.state() === 'invited');
@@ -72,6 +78,7 @@ export class RepoBadge implements OnInit {
   }
 
   protected forget(): void {
+    this.switchingAccount.set(true);
     forgetGitHubAccess();
   }
 }
