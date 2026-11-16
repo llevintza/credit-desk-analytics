@@ -204,7 +204,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
     {
         var gitHub = new FakeGitHub
         {
-            Requests = [new AccessRequestIssue(3, false, ["access-request", "status:granted"])],
+            Requests = [new AccessRequestIssue(3, false, ["access-request", "status:granted"], api.Services.GetRequiredService<TimeProvider>().GetUtcNow().AddDays(-1))],
         };
         await using var host = EnabledHost(gitHub);
         using var client = Client(host);

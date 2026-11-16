@@ -15,7 +15,10 @@ public enum RepoAccessState
     /// <summary>An open <c>access-request</c> issue by the visitor waits for the owner.</summary>
     Requested,
 
-    /// <summary>The newest request was granted, but the repo is still hidden: the invitation hasn't been accepted.</summary>
+    /// <summary>
+    /// The newest request was granted less than 7 days ago (GitHub's invitation lifetime), but the repo is still hidden:
+    /// the invitation is waiting to be accepted. Older grants count as None.
+    /// </summary>
     Invited,
 }
 
@@ -24,6 +27,7 @@ public sealed record RepoAccessVerdict(string Login, long Id, RepoAccessState St
 
 public sealed record GitHubUser(string Login, long Id);
 
-public sealed record AccessRequestIssue(int Number, bool Open, IReadOnlyList<string> Labels);
+/// <summary>ClosedAt is GitHub's <c>closed_at</c>: when the owner granted (or declined) a closed request.</summary>
+public sealed record AccessRequestIssue(int Number, bool Open, IReadOnlyList<string> Labels, DateTimeOffset? ClosedAt = null);
 
 public sealed class GitHubException(string message) : Exception(message);

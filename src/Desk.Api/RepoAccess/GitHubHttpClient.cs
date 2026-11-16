@@ -101,7 +101,8 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubAccessSettings optio
             .Select(issue => new AccessRequestIssue(
                 issue.Number,
                 string.Equals(issue.State, "open", StringComparison.OrdinalIgnoreCase),
-                issue.Labels?.Select(label => label.Name ?? "").ToList() ?? []))
+                issue.Labels?.Select(label => label.Name ?? "").ToList() ?? [],
+                issue.ClosedAt))
             .ToList();
     }
 
@@ -173,7 +174,8 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubAccessSettings optio
         [property: JsonPropertyName("number")] int Number,
         [property: JsonPropertyName("state")] string? State,
         [property: JsonPropertyName("labels")] List<LabelResponse>? Labels,
-        [property: JsonPropertyName("pull_request")] object? PullRequest);
+        [property: JsonPropertyName("pull_request")] object? PullRequest,
+        [property: JsonPropertyName("closed_at")] DateTimeOffset? ClosedAt);
 
     private sealed record LabelResponse([property: JsonPropertyName("name")] string? Name);
 }

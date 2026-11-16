@@ -10,8 +10,11 @@ public interface IRepoAccessService
 }
 
 /// <summary>Classifies a visitor's GitHub identity against the private repo and the intake issues (ADR-0035).</summary>
-public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings options) : IRepoAccessService
+public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings options, TimeProvider? time = null)
+    : IRepoAccessService
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     public const string GrantedLabel = "status:granted";
 
     public async Task<RepoAccessVerdict?> CheckAsync(string code, string redirectUri, CancellationToken cancellationToken)
@@ -31,7 +34,7 @@ public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings
                 return new RepoAccessVerdict(user.Login, user.Id, RepoAccessState.Collaborator);
 
             var requests = await gitHub.ListAccessRequestsAsync(token, options.IntakeRepository, user.Login, cancellationToken);
-            return Classify(user, requests);
+            return Classify(user, requests, _time.GetUtcNow());
         }
         finally
         {
@@ -61,15 +64,26 @@ public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings
         }
     }
 
+    /// <summary>GitHub's repository invitations expire after 7 days.</summary>
+    public static readonly TimeSpan InvitationLifetime = TimeSpan.FromDays(7);
+
     /// <summary>Pure, so the mapping is tested without GitHub. <paramref name="requests"/> is newest first.</summary>
-    public static RepoAccessVerdict Classify(GitHubUser user, IReadOnlyList<AccessRequestIssue> requests)
+    public static RepoAccessVerdict Classify(GitHubUser user, IReadOnlyList<AccessRequestIssue> requests, DateTimeOffset now)
     {
         if (requests.FirstOrDefault(r => r.Open) is { } open)
             return new RepoAccessVerdict(user.Login, user.Id, RepoAccessState.Requested, open.Number);
 
-        // Only the newest request counts: a decline after an old grant (and a revoke) means no access now.
-        if (requests is [var newest, ..] && newest.Labels.Contains(GrantedLabel, StringComparer.OrdinalIgnoreCase))
+        // Only the newest request counts: a decline after an old grant (and a revoke) means no access now. A grant
+        // with the repo still hidden is a pending invitation only while one can be: once it is older than GitHub's
+        // invitation lifetime, the invitation expired or was declined, or the owner removed the collaborator when the
+        // review ended. Then the visitor is None again and can file a new request.
+        if (requests is [var newest, ..]
+            && newest.Labels.Contains(GrantedLabel, StringComparer.OrdinalIgnoreCase)
+            && newest.ClosedAt is { } granted
+            && now - granted < InvitationLifetime)
+        {
             return new RepoAccessVerdict(user.Login, user.Id, RepoAccessState.Invited, newest.Number);
+        }
 
         return new RepoAccessVerdict(user.Login, user.Id, RepoAccessState.None);
     }

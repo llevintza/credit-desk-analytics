@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using Desk.Api.RepoAccess;
 
 namespace Desk.Api.Tests;
@@ -7,6 +8,7 @@ public class RepoAccessServiceTests
 {
     private static readonly GitHubAccessSettings Options = new() { Repository = "labs/private-repo", IntakeRepository = "me/intake" };
     private static readonly GitHubUser Ada = new("ada", 42);
+    private static readonly DateTimeOffset Now = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task A_refused_code_gives_no_verdict_and_asks_GitHub_nothing_else()
@@ -108,7 +110,7 @@ public class RepoAccessServiceTests
 
     [Fact]
     public void No_request_is_none() =>
-        Assert.Equal(RepoAccessState.None, RepoAccessService.Classify(Ada, []).State);
+        Assert.Equal(RepoAccessState.None, RepoAccessService.Classify(Ada, [], Now).State);
 
     [Fact]
     public void An_open_request_anywhere_in_the_list_is_requested_with_its_number()
@@ -117,7 +119,7 @@ public class RepoAccessServiceTests
         [
             new AccessRequestIssue(9, false, ["status:declined"]),
             new AccessRequestIssue(5, true, ["status:pending"]),
-        ]);
+        ], Now);
 
         Assert.Equal(new RepoAccessVerdict("ada", 42, RepoAccessState.Requested, 5), verdict);
     }
@@ -125,9 +127,42 @@ public class RepoAccessServiceTests
     [Fact]
     public void A_granted_newest_request_with_the_repo_still_hidden_is_invited()
     {
-        var verdict = RepoAccessService.Classify(Ada, [new AccessRequestIssue(3, false, ["access-request", "Status:Granted"])]);
+        var verdict = RepoAccessService.Classify(Ada,
+            [new AccessRequestIssue(3, false, ["access-request", "Status:Granted"], Now.AddDays(-6))], Now);
 
         Assert.Equal(new RepoAccessVerdict("ada", 42, RepoAccessState.Invited, 3), verdict);
+    }
+
+    [Theory]
+    [InlineData(7)]   // the invitation expired unaccepted, or was declined
+    [InlineData(90)]  // the owner removed the collaborator when the review ended
+    public void A_grant_older_than_the_invitation_lifetime_is_none_so_the_visitor_can_ask_again(int daysAgo)
+    {
+        var verdict = RepoAccessService.Classify(Ada,
+            [new AccessRequestIssue(3, false, ["status:granted"], Now.AddDays(-daysAgo))], Now);
+
+        Assert.Equal(RepoAccessState.None, verdict.State);
+        Assert.Null(verdict.IssueNumber);
+    }
+
+    [Fact]
+    public void A_grant_without_a_closed_at_is_none()
+    {
+        var verdict = RepoAccessService.Classify(Ada, [new AccessRequestIssue(3, false, ["status:granted"])], Now);
+
+        Assert.Equal(RepoAccessState.None, verdict.State);
+    }
+
+    [Fact]
+    public async Task The_check_classifies_against_the_injected_clock()
+    {
+        var gitHub = new FakeGitHubClient { Requests = [new AccessRequestIssue(3, false, ["status:granted"], Now.AddDays(-8))] };
+
+        var stale = await new RepoAccessService(gitHub, Options, new FakeTimeProvider(Now)).CheckAsync("c", "cb", CancellationToken.None);
+        var fresh = await new RepoAccessService(gitHub, Options, new FakeTimeProvider(Now.AddDays(-2))).CheckAsync("c", "cb", CancellationToken.None);
+
+        Assert.Equal(RepoAccessState.None, stale!.State);
+        Assert.Equal(RepoAccessState.Invited, fresh!.State);
     }
 
     [Fact]
@@ -135,9 +170,9 @@ public class RepoAccessServiceTests
     {
         var verdict = RepoAccessService.Classify(Ada,
         [
-            new AccessRequestIssue(8, false, ["status:declined"]),
-            new AccessRequestIssue(2, false, ["status:granted"]),
-        ]);
+            new AccessRequestIssue(8, false, ["status:declined"], Now.AddDays(-1)),
+            new AccessRequestIssue(2, false, ["status:granted"], Now.AddDays(-2)),
+        ], Now);
 
         Assert.Equal(RepoAccessState.None, verdict.State);
         Assert.Null(verdict.IssueNumber);

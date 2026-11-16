@@ -64,7 +64,7 @@ public class GitHubHttpClientTests
         var handler = new StubHandler(_ => Json("""
             [
               {"number":9,"state":"OPEN","labels":null},
-              {"number":8,"state":"closed","labels":[{"name":null},{"name":"status:granted"}]}
+              {"number":8,"state":"closed","labels":[{"name":null},{"name":"status:granted"}],"closed_at":"2026-11-10T09:30:00Z"}
             ]
             """));
 
@@ -75,6 +75,8 @@ public class GitHubHttpClientTests
         Assert.Empty(issues[0].Labels);
         Assert.False(issues[1].Open);
         Assert.Equal(["", "status:granted"], issues[1].Labels);
+        Assert.Null(issues[0].ClosedAt);
+        Assert.Equal(new DateTimeOffset(2026, 11, 10, 9, 30, 0, TimeSpan.Zero), issues[1].ClosedAt);
     }
 
     [Fact]
