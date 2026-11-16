@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ADR-0036 point 3 (#692): per-request overhead and allocations of (a) direct DI handlers, (b) the MIT
+       source-generated mediator, (c) Wolverine and (d) MediatR. Local only; deliberately NOT in CreditDesk.slnx,
+       so the CI build, tests and coverage never see it. Run:
+       dotnet run -c Release -(-)project perf/MediatorBenchmark -(-) -(-)filter '*'   (drop the parentheses) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <StartupObject>MediatorBenchmark.Bench</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageReference Include="Mediator.Abstractions" Version="3.0.2" />
+    <PackageReference Include="Mediator.SourceGenerator" Version="3.0.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="MediatR" Version="15.0.0" />
+    <PackageReference Include="WolverineFx" Version="6.64.2" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+  </ItemGroup>
+</Project>
