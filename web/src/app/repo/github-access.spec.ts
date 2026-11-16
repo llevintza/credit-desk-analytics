@@ -11,7 +11,6 @@ import {
   setGitHubAccess,
   startUrl,
   subscribeGitHubAccess,
-  warmUpApi,
 } from './github-access';
 import { repoConfig } from './repo-config';
 
@@ -136,8 +135,14 @@ describe('githubAccess: destinations and the start URL', () => {
     );
   });
 
+  it('prefixes the configured API origin', () => {
+    expect(startUrl('https://api.example', 'https://web.example/app/')).toBe(
+      'https://api.example/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F',
+    );
+  });
+
   it('sends the base URL, without route, query or fragment, as the return URL', () => {
-    expect(startUrl('https://web.example/app/?x=1#y')).toBe(
+    expect(startUrl('', 'https://web.example/app/?x=1#y')).toBe(
       '/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F',
     );
   });
@@ -148,7 +153,7 @@ describe('githubAccess: destinations and the start URL', () => {
     document.head.appendChild(base);
     window.history.pushState(null, '', '/credit-desk-analytics/positions');
     try {
-      const back = new URL(startUrl(), 'https://api.example').searchParams.get('return');
+      const back = new URL(startUrl('https://api.example')).searchParams.get('return');
       expect(back).toBe(`${window.location.origin}/credit-desk-analytics/`);
     } finally {
       base.remove();
@@ -191,7 +196,7 @@ describe('githubAccess: destinations and the start URL', () => {
   });
 });
 
-describe('githubAccess: enablement, storage listeners and warm-up', () => {
+describe('githubAccess: enablement and storage listeners', () => {
   it.each([
     [true, requestUrl, true],
     [true, '', false],
@@ -274,26 +279,5 @@ describe('githubAccess: enablement, storage listeners and warm-up', () => {
     expect(getGitHubAccess()).toBeNull();
     expect(listener).toHaveBeenCalled();
     stop();
-  });
-
-  it('warms the API once and swallows a rejected fetch', async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error('asleep'));
-    vi.stubGlobal('fetch', fetchMock);
-
-    warmUpApi();
-    warmUpApi();
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith('/health');
-    await Promise.resolve();
-  });
-
-  it('warms with a resolved fetch as well', async () => {
-    resetGitHubAccessForTests();
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
-    vi.stubGlobal('fetch', fetchMock);
-    warmUpApi();
-    expect(fetchMock).toHaveBeenCalledWith('/health');
-    await Promise.resolve();
   });
 });

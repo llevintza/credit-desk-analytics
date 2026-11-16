@@ -6,10 +6,10 @@ import {
   githubAccessEnabled,
   startUrl,
   subscribeGitHubAccess,
-  warmUpApi,
   type GitHubAccess,
   type GitHubAccessState,
 } from './github-access';
+import { API_BASE_URL } from '../core/api-base';
 import { repoConfig } from './repo-config';
 
 const labels: Record<GitHubAccessState | 'unknown', string> = {
@@ -41,6 +41,7 @@ const hints: Record<GitHubAccessState | 'unknown', string> = {
 })
 export class RepoBadge implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly apiBase = inject(API_BASE_URL);
 
   protected readonly repoUrl = repoConfig.repoUrl;
   protected readonly checked = githubAccessEnabled();
@@ -48,7 +49,7 @@ export class RepoBadge implements OnInit {
   protected readonly error = signal<string | null>(getCheckError());
 
   protected readonly state = computed(() => this.access()?.access ?? 'unknown');
-  protected readonly href = computed(() => (this.state() === 'collaborator' ? this.repoUrl : startUrl()));
+  protected readonly href = computed(() => (this.state() === 'collaborator' ? this.repoUrl : startUrl(this.apiBase)));
   protected readonly label = computed(() => labels[this.state()]);
   protected readonly hint = computed(() => this.error() ?? hints[this.state()]);
   protected readonly emphasis = computed(() => this.state() === 'none' || this.state() === 'invited');
@@ -63,7 +64,6 @@ export class RepoBadge implements OnInit {
 
   ngOnInit(): void {
     if (!this.repoUrl) return;
-    if (this.checked) warmUpApi();
     const unsub = subscribeGitHubAccess(() => {
       this.access.set(getGitHubAccess());
       this.error.set(getCheckError());
