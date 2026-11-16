@@ -44,3 +44,27 @@ While the private repo belongs to a personal account, GitHub ignores `permission
 
 Everything except the token is scripted, and the script never touches a secret:
 
+```bash
+GH_TOKEN="$(gh auth token --user llevintza)" scripts/access-intake-setup.sh
+```
+
+Then, by hand:
+
+1. **Create the token.** GitHub → Settings → Developer settings → Fine-grained tokens → Generate.
+   - Resource owner: the owner of `TARGET_REPO`.
+   - Repository access: only `TARGET_REPO`.
+   - Permissions: **Administration: read and write** (Metadata: read comes with it), and nothing else.
+   - Set an expiry, and rotate the token.
+2. **Store it** as the environment secret, from a prompt so it stays out of shell history: `gh secret set REPO_ACCESS_TOKEN --env repo-access -R llevintza/credit-desk-analytics-access`. Never store it as a repository secret.
+3. **Check the environment** (Settings → Environments → `repo-access`): you are the required reviewer, and only `main` can deploy.
+
+## Dry run
+
+1. From a test GitHub account, open the form and submit it. The issue gets `access-request` and `status:pending`.
+2. As the owner, add `status:approved`. The `grant` run waits for review; approve it under Actions.
+3. Check the result: invitation email, issue comment + `status:granted` + closed, run log shows no token.
+4. Revoke: `gh api -X DELETE repos/llevintza/credit-desk-analytics/collaborators/<login>`, or cancel a pending invitation in Settings → Collaborators.
+5. Open a second request and add `status:declined`. It's commented on and closed, and no environment approval is asked for.
+
+## The GitHub access check (ADR-0035)
+
