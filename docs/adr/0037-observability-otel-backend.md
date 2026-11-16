@@ -154,6 +154,12 @@ The standard meters listed in the budget (ASP.NET Core hosting, diagnostics and 
 
 **Labels are route templates and enum outcomes only, never a user, portfolio, email or request value.** A unit test scans the access-request handlers for outcome literals, so a new outcome must join the allow-list or it is counted as `other`.
 
+**Where this lands under ADR-0036 (A-705-5, for #694/#695).** `DeskMetrics` is one class today because the API has no slices yet. It references feature types (`PositionsEndpoints.Representation`, `AccessMonitorEndpoints.OutcomeName`, `SignInOutcome`), so it must not move into Infrastructure as is: Infrastructure would then reference Features. The split when the slices land:
+
+- **Infrastructure:** `TelemetrySetup`, `TraceScope`, `SpanScrubber`, `LogRedaction`, `ThirdPartyHttp` and the shared meter and `ActivitySource` name `Levisoft.CreditDesk`. Nothing feature-specific.
+- **Each bounded context:** its own counter on that meter, created from `IMeterFactory`, with its label mapping (the closed set) kept beside the slice that records it. For example, the grid-query counter lives with the positions query slice, and the access-request counter and its allow-list live with AccessRequests (#694, the pilot).
+- The counter names, labels and the series budget above don't change in the move. `TelemetryTests` and the allow-list scan move with their counters.
+
 ### 5. Traces
 
 ASP.NET Core (server spans named `METHOD /route/{template}` with `http.route`), HttpClient and Npgsql, behind a parent-based sampler whose root **and remote-parent** decisions are all `TraceIdRatio(OTEL_TRACES_SAMPLER_ARG)`, with the path scope of the evaluation above. **Nothing a caller sends decides what is recorded** (A-705-1): an inbound `traceparent` flag of `-00` does not hide a request from the traces, and `-01` does not force one in past a lowered ratio. The inbound trace id is kept, so a browser trace (#697) joins the API's. Local parents (HttpClient and Npgsql under a server span) follow their parent. A test sends both flags at ratios 1 and 0. Query strings are redacted by both instrumentations (the SDK default since 1.11), so the GA relay's `api_secret` and the GitHub check's `creator=<login>` never reach a span. Exceptions are not recorded on spans.
