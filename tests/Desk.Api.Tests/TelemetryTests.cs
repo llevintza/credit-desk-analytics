@@ -566,6 +566,44 @@ public sealed class TelemetryUnitTests
         Assert.All(exported, l => Assert.Null(l.FormattedMessage));
     }
 
+    [Fact]
+    public void The_scrubber_drops_only_what_is_there_and_keeps_clean_urls()
+    {
+        using var npgsql = new ActivitySource("Npgsql");
+        using var other = new ActivitySource("Other");
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s == npgsql || s == other,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var scrubber = new SpanScrubber();
+
+        // A database span with a host but no port, and no URL at all.
+        using (var db = npgsql.StartActivity("SELECT")!)
+        {
+            db.SetTag("server.address", "db.internal").SetTag("db.user", "desk").SetTag("db.query.text", "SELECT 1");
+            scrubber.OnEnd(db);
+            Assert.Null(db.GetTagItem("server.address"));
+            Assert.Null(db.GetTagItem("db.user"));
+            Assert.Null(db.GetTagItem("url.full"));
+            Assert.Equal("SELECT 1", db.GetTagItem("db.query.text"));
+        }
+
+        // A client span outside Npgsql: its server host stays, and a URL with no query is left exactly as it was.
+        using var client = other.StartActivity("GET")!;
+        client.SetTag("server.address", "api.github.com").SetTag("url.full", "https://api.github.com/app");
+        scrubber.OnEnd(client);
+        Assert.Equal("api.github.com", client.GetTagItem("server.address"));
+        Assert.Equal("https://api.github.com/app", client.GetTagItem("url.full"));
+
+        // One with a query loses it.
+        using var withQuery = other.StartActivity("GET")!;
+        withQuery.SetTag("url.full", "https://api.github.com/search?q=login");
+        scrubber.OnEnd(withQuery);
+        Assert.Equal("https://api.github.com/search", withQuery.GetTagItem("url.full"));
+    }
+
     [Theory]
     [InlineData("https://api.github.com/repos/me/intake/issues?creator=x&state=all", "https://api.github.com/repos/me/intake/issues")]
     [InlineData("https://example.net/a#frag", "https://example.net/a")]
