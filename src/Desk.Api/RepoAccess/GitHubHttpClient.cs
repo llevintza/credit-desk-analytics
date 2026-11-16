@@ -36,7 +36,7 @@ public interface IGitHubClient
 /// <see cref="IGitHubClient"/> over GitHub's REST API (ADR-0035). Absolute URLs, because the code exchange lives on
 /// github.com and the REST API on api.github.com.
 /// </summary>
-public sealed class GitHubHttpClient(HttpClient http, GitHubClientOptions options) : IGitHubClient
+public sealed class GitHubHttpClient(HttpClient http, GitHubAccessSettings options) : IGitHubClient
 {
     public const string UserAgent = "credit-desk-analytics";
     public const string ApiVersion = "2022-11-28";

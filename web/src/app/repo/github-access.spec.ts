@@ -53,7 +53,7 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
   ] as const)('ignores a callback fragment when %s', (_, enabled, form) => {
     repoConfig.githubAccessEnabled = enabled;
     repoConfig.repoAccessRequestUrl = form;
-    const location = fakeLocation('#gh_access=collaborator&gh_login=mallory&gh_id=1');
+    const location = fakeLocation('#gh_access=collaborator&gh_login=mallory');
     const history = { replaceState: vi.fn() };
 
     expect(consumeCallbackFragment(location, history)).toBe(false);
@@ -73,7 +73,7 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
     'stores %s for 7 days, strips the fragment and moves on',
     (access, extra, destination) => {
       vi.useFakeTimers({ now: 1_000_000 });
-      const location = fakeLocation(`#gh_access=${access}&gh_login=ada&gh_id=42${extra}`);
+      const location = fakeLocation(`#gh_access=${access}&gh_login=ada${extra}`);
       const history = { replaceState: vi.fn() };
 
       expect(consumeCallbackFragment(location, history)).toBe(true);

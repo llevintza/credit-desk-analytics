@@ -10,7 +10,7 @@ public interface IRepoAccessService
 }
 
 /// <summary>Classifies a visitor's GitHub identity against the private repo and the intake issues (ADR-0035).</summary>
-public sealed class RepoAccessService(IGitHubClient gitHub, RepoAccessOptions options) : IRepoAccessService
+public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings options) : IRepoAccessService
 {
     public const string GrantedLabel = "status:granted";
 

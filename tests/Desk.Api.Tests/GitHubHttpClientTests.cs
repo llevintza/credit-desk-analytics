@@ -7,7 +7,7 @@ namespace Desk.Api.Tests;
 /// <summary>The REST calls behind the access check (ADR-0035), against a stub handler.</summary>
 public class GitHubHttpClientTests
 {
-    private static readonly GitHubClientOptions Options = new("client-id", "client-secret");
+    private static readonly GitHubAccessSettings Options = new() { ClientId = "client-id", ClientSecret = "client-secret" };
 
     [Fact]
     public async Task ExchangeCode_posts_the_app_credentials_and_returns_the_token()
@@ -191,10 +191,12 @@ public class GitHubHttpClientTests
         var handler = new StubHandler(request => request.Method == HttpMethod.Post
             ? Json("""{"access_token":"t"}""")
             : Json("""{"login":"ada","id":1}"""));
-        var client = new GitHubHttpClient(new HttpClient(handler), Options with
+        var client = new GitHubHttpClient(new HttpClient(handler), new GitHubAccessSettings
         {
-            WebBase = new Uri("http://localhost:9/gh/"),
-            ApiBase = new Uri("http://localhost:9/gh/api/"),
+            ClientId = "client-id",
+            ClientSecret = "client-secret",
+            WebBaseUrl = "http://localhost:9/gh",
+            ApiBaseUrl = "http://localhost:9/gh/api/",
         });
 
         await client.ExchangeCodeAsync("c", "cb", CancellationToken.None);

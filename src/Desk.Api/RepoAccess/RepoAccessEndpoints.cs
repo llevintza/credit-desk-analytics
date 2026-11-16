@@ -43,7 +43,7 @@ public static class RepoAccessEndpoints
         group.MapGet("/callback", Callback)
             .WithName("RepoAccessCallback")
             .WithSummary("Finish the GitHub access check")
-            .WithDescription("GitHub redirects here. Redirects back to the front end with the result in the URL fragment: gh_access, gh_login, gh_id and gh_issue, or gh_error.")
+            .WithDescription("GitHub redirects here. Redirects back to the front end with the result in the URL fragment: gh_access, gh_login and gh_issue, or gh_error.")
             .Produces(StatusCodes.Status302Found)
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
@@ -119,7 +119,6 @@ public static class RepoAccessEndpoints
         {
             ["gh_access"] = verdict.State.ToString().ToLowerInvariant(),
             ["gh_login"] = verdict.Login,
-            ["gh_id"] = verdict.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         if (verdict.IssueNumber is { } issue)
             fragment["gh_issue"] = issue.ToString(System.Globalization.CultureInfo.InvariantCulture);

@@ -5,7 +5,7 @@ namespace Desk.Api.Tests;
 /// <summary>ADR-0035: the visitor's state comes from GitHub, in the order collaborator → open request → granted → none.</summary>
 public class RepoAccessServiceTests
 {
-    private static readonly RepoAccessOptions Options = new("labs/private-repo", "me/intake");
+    private static readonly GitHubAccessSettings Options = new() { Repository = "labs/private-repo", IntakeRepository = "me/intake" };
     private static readonly GitHubUser Ada = new("ada", 42);
 
     [Fact]

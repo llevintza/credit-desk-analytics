@@ -13,14 +13,9 @@ public static class GitHubAccessServiceCollectionExtensions
             return builder;
 
         settings.Validate();
+        // The one settings object every consumer reads, so GitHub's default URLs and the credentials live in one place.
         builder.Services.AddSingleton(settings);
-        builder.Services.AddSingleton(new GitHubClientOptions(settings.ClientId, settings.ClientSecret)
-        {
-            WebBase = settings.WebBase,
-            ApiBase = settings.ApiBase,
-        });
         builder.Services.AddHttpClient<IGitHubClient, GitHubHttpClient>(http => http.Timeout = TimeSpan.FromSeconds(15));
-        builder.Services.AddSingleton(new RepoAccessOptions(settings.Repository, settings.IntakeRepository));
         builder.Services.AddSingleton<IRepoAccessService, RepoAccessService>();
         return builder;
     }

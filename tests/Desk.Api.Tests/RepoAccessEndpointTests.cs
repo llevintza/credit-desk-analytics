@@ -101,7 +101,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal($"{ReturnUrl}#gh_access=collaborator&gh_login=ada&gh_id=42", response.Headers.Location!.OriginalString);
+        Assert.Equal($"{ReturnUrl}#gh_access=collaborator&gh_login=ada", response.Headers.Location!.OriginalString);
         Assert.Equal(CallbackUrl, gitHub.LastRedirectUri);
         Assert.Contains(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith($"{RepoAccessEndpoints.StateCookie}=;", StringComparison.Ordinal));
         Assert.Equal("no-referrer", response.Headers.GetValues("Referrer-Policy").Single());
@@ -117,7 +117,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
 
-        Assert.EndsWith("#gh_access=requested&gh_login=ada&gh_id=42&gh_issue=12", response.Headers.Location!.OriginalString);
+        Assert.EndsWith("#gh_access=requested&gh_login=ada&gh_issue=12", response.Headers.Location!.OriginalString);
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
 
-        Assert.EndsWith("#gh_access=invited&gh_login=ada&gh_id=42&gh_issue=3", response.Headers.Location!.OriginalString);
+        Assert.EndsWith("#gh_access=invited&gh_login=ada&gh_issue=3", response.Headers.Location!.OriginalString);
     }
 
     [Theory]
@@ -264,7 +264,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
 
-        Assert.Equal($"{ReturnUrl}#gh_access=none&gh_login=ada&gh_id=42", response.Headers.Location!.OriginalString);
+        Assert.Equal($"{ReturnUrl}#gh_access=none&gh_login=ada", response.Headers.Location!.OriginalString);
         Assert.DoesNotContain("gh_issue", response.Headers.Location!.OriginalString, StringComparison.Ordinal);
     }
 
