@@ -33,4 +33,4 @@ tests/Levisoft.CreditDesk.Features.Tests/<Context>/<UseCase>/<UseCase>Tests.cs
 
 Then add the handler to the context's `<Context>Module.Add<Context>()`, add the endpoint to `Map<Context>()`, and pin its statuses in `OpenApiResponsesTests`. The generated handler test fails on purpose until you write it. Never mark it `Skip`.
 
-Nothing in this folder is part of `CreditDesk.slnx`, so CI never builds it.
+Nothing in this folder is part of `CreditDesk.slnx`. From #694, `SliceTemplateTests` (ADR-0036 §6) generates both kinds and builds them in CI, so the template cannot drift from the conventions.
