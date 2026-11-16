@@ -18,7 +18,7 @@ describe('DeskApi', () => {
 
   it('knows every URL so components never build one', async () => {
     const calls: [Promise<unknown>, string, string][] = [
-      [firstValueFrom(api.health()), 'GET', '/health'],
+      [firstValueFrom(api.health()), 'GET', '/api/health'],
       [firstValueFrom(api.me()), 'GET', '/api/me'],
       [firstValueFrom(api.asOf()), 'GET', '/api/meta/as-of'],
       [firstValueFrom(api.portfolios()), 'GET', '/api/meta/portfolios'],
