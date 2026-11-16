@@ -1,5 +1,6 @@
 using System.Net;
 using Desk.Api.RepoAccess;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
@@ -234,6 +235,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
     [InlineData("nonce-only")]
     [InlineData("nonce.not-a-number")]
     [InlineData("nonce.99")]
+    [InlineData(".0")] // a cookie with an empty nonce
     public async Task Callback_with_a_corrupt_state_cookie_is_refused(string cookieValue)
     {
         await using var host = EnabledHost(new FakeGitHub());
@@ -242,6 +244,20 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         using var response = await CallbackAsync(client, $"{RepoAccessEndpoints.StateCookie}={cookieValue}", "code=c&state=nonce");
 
         AssertBackWith(response, "expired");
+    }
+
+    [Fact]
+    public async Task Callback_without_a_state_query_is_refused()
+    {
+        var gitHub = new FakeGitHub();
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (_, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, "code=c");
+
+        AssertBackWith(response, "expired");
+        Assert.Null(gitHub.LastRedirectUri);
     }
 
     [Fact]
@@ -342,6 +358,22 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         Assert.Equal($"{ReturnUrl}#gh_access=collaborator&gh_login=ada", done.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public void Only_a_routed_endpoint_with_the_marker_skips_the_database_permit()
+    {
+        var unrouted = new DefaultHttpContext();
+        unrouted.Request.Path = $"{RepoAccessEndpoints.BasePath}/callback";
+        Assert.False(Desk.Api.Limits.RateLimiting.HoldsNoDatabasePermit(unrouted)); // the path alone exempts nothing
+
+        var plain = new DefaultHttpContext();
+        plain.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(), "plain"));
+        Assert.False(Desk.Api.Limits.RateLimiting.HoldsNoDatabasePermit(plain));
+
+        var marked = new DefaultHttpContext();
+        marked.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(Desk.Api.Limits.NoDatabaseEndpoint.Instance), "marked"));
+        Assert.True(Desk.Api.Limits.RateLimiting.HoldsNoDatabasePermit(marked));
     }
 
     [Fact]

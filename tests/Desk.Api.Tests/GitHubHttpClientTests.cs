@@ -35,6 +35,14 @@ public class GitHubHttpClientTests
     }
 
     [Fact]
+    public async Task ExchangeCode_returns_null_for_a_JSON_null_body()
+    {
+        var handler = new StubHandler(_ => Json("null"));
+
+        Assert.Null(await Client(handler).ExchangeCodeAsync("old", "cb", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ExchangeCode_returns_null_when_access_token_is_null()
     {
         var handler = new StubHandler(_ => Json("""{"access_token":null}"""));

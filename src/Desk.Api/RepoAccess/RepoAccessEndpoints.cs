@@ -114,7 +114,7 @@ public static class RepoAccessEndpoints
         if (verdict is null)
             return Back(returnUrl, new() { ["gh_error"] = "failed" });
 
-        var fragment = new Dictionary<string, string?>
+        var fragment = new Dictionary<string, string>
         {
             ["gh_access"] = verdict.State.ToString().ToLowerInvariant(),
             ["gh_login"] = verdict.Login,
@@ -125,9 +125,9 @@ public static class RepoAccessEndpoints
         return Back(returnUrl, fragment);
     }
 
-    private static RedirectHttpResult Back(string returnUrl, Dictionary<string, string?> fragment)
+    private static RedirectHttpResult Back(string returnUrl, Dictionary<string, string> fragment)
     {
-        var parts = fragment.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value ?? "")}");
+        var parts = fragment.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}");
         return TypedResults.Redirect($"{returnUrl}#{string.Join('&', parts)}");
     }
 
