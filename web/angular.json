@@ -22,7 +22,12 @@
           "builder": "@angular/build:application",
           "options": {
             "browser": "src/main.ts",
-            "define": { "DESK_API_BASE_URL": "\"\"" },
+            "define": {
+              "DESK_API_BASE_URL": "\"\"",
+              "DESK_REPO_URL": "\"https://github.com/llevintza/credit-desk-analytics\"",
+              "DESK_REPO_ACCESS_REQUEST_URL": "\"\"",
+              "DESK_GITHUB_ACCESS_ENABLED": "\"false\""
+            },
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
             "assets": [

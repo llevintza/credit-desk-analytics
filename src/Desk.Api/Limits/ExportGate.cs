@@ -71,3 +71,17 @@ public sealed class MarkStreamEndpoint
 
     private MarkStreamEndpoint() { }
 }
+
+/// <summary>
+/// Marks an /api endpoint that never touches the database, so the shared <c>database</c> partition
+/// (<c>RATE_LIMIT_GLOBAL_CONCURRENCY</c> permits) skips it: the GA relay (ADR-0034 §2) and the GitHub repo access
+/// check (ADR-0035), whose callback waits on several GitHub round trips. Holding a permit through those would queue
+/// or 429 the grid, meta and insights reads for as long as GitHub is slow. Matched on the routed endpoint, like
+/// <see cref="ExportEndpoint"/>.
+/// </summary>
+public sealed class NoDatabaseEndpoint
+{
+    public static readonly NoDatabaseEndpoint Instance = new();
+
+    private NoDatabaseEndpoint() { }
+}

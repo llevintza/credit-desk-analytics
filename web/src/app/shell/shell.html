@@ -30,6 +30,8 @@
 
   <span class="spacer"></span>
 
+  <app-repo-badge />
+
   <button type="button" class="icon" data-testid="theme-toggle" (click)="theme.toggleTheme()"
           [attr.aria-label]="theme.theme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
     {{ theme.theme() === 'dark' ? '☀' : '☾' }}

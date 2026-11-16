@@ -93,9 +93,10 @@ public static class RateLimiting
             // One limiter instance for the partition and for handlers that take another permit (DatabasePermits). A mark
             // stream holds no database permit while it streams (it reads nothing then): it takes one from DatabasePermits
             // for its start-up read only, and its slot here is a cap on open streams instead.
-            // The GA relay (ADR-0034 §2) never touches the database, so it holds no database permit either.
+            // Endpoints marked NoDatabaseEndpoint (the GA relay, ADR-0034 §2; the GitHub repo access check, ADR-0035) never
+            // touch the database, so they hold no database permit either.
             var database = PartitionedRateLimiter.Create<HttpContext, string>(http =>
-                !IsApi(http) || IsGaRelay(http)
+                !IsApi(http) || HoldsNoDatabasePermit(http)
                     ? RateLimitPartition.GetNoLimiter("static")
                     : IsMarkStream(http)
                         ? RateLimitPartition.GetConcurrencyLimiter("marks", _ => new ConcurrencyLimiterOptions
@@ -192,6 +193,8 @@ public static class RateLimiting
 
     /// <summary>The routed sign-in endpoint (ADR-0034 §4): its 429s are recorded as sampled sign-in events.</summary>
     internal static bool IsSignIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<SignInEndpoint>() is not null;
+
+    internal static bool HoldsNoDatabasePermit(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<NoDatabaseEndpoint>() is not null;
 
     internal static bool IsMarkStream(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<MarkStreamEndpoint>() is not null;
 

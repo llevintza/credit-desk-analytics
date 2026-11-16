@@ -521,7 +521,7 @@ How it's built (ADR-0015, #71/#72):
 
 ## 7. Security, accounts and resource protection
 
-The **website is public** (anyone can reach the login page). The **data is not**: everything under `/api` except `/api/auth/login`, `/api/auth/refresh` and, when it is switched on, `/api/access-requests` (§7.1) requires a bearer access token (`/health` is outside `/api` and public).
+The **website is public** (anyone can reach the login page). The **data is not**: everything under `/api` except `/api/auth/login`, `/api/auth/refresh`, when switched on `/api/access-requests` (§7.1), and when switched on `/api/repo-access/github/*` (§7.1a) requires a bearer access token (`/health` is outside `/api` and public).
 
 ### 7.1 Accounts (invite-only, or a demo request Leo approves)
 
@@ -533,6 +533,16 @@ The **website is public** (anyone can reach the login page). The **data is not**
   - **Retention:** `ACCESS_REQUEST_RETENTION_DAYS` (30): pending and rejected requests are deleted 30 days after they were made or decided, approved ones 30 days after the account expires, and demo accounts 30 days after they expire (with their sessions, grants and presets; CLI-created accounts are never purged). The purge follows ADR-0022: after a request is stored or an admin approves, rejects or deletes one, plus an idle check every `AUDIT_PURGE_CHECK_MINUTES` (60) that touches the database only when a purge is due; at most once a day per process, in batches that each commit, never at start-up. Deletion keys on the demo marker set at approval, never on the role. A failed purge is logged and retried per ADR-0022. Leo deletes a request on request with the admin page.
   - **Personal data:** emails and names never go into logs, `app.audit` or OpenAPI examples; the request's audit row has the endpoint, status and ms only.
   - **Off by default:** `ACCESS_REQUESTS_ENABLED` must be exactly `true`; otherwise the endpoint returns 404 and is left out of the OpenAPI document. It stays off in production until the retention purge (#542) has merged.
+
+### 7.1a GitHub repo access (optional verified button)
+
+- **Not** the demo-account queue above. This path asks for **GitHub collaborator** access to the private source repo ([ADR-0035](docs/adr/0035-github-verified-repo-access-button.md)).
+- **UI:** one pill on the login footer and in the shell topbar. Labels always say "GitHub" (`View on GitHub`, `Request GitHub repo access`, `GitHub access request pending`, `Accept GitHub invitation`).
+- **Default (local / until configured):** plain link to `https://github.com/llevintza/credit-desk-analytics` (`DESK_REPO_URL`).
+- **When on:** `GitHubAccess__Enabled=true` on Render (with ClientId, ClientSecret, CallbackUrl, Repository, IntakeRepository, ReturnUrls) and `DESK_GITHUB_ACCESS_ENABLED=true` plus a non-empty `DESK_REPO_ACCESS_REQUEST_URL` in the SPA build. A click (except a remembered collaborator) runs `GET /api/repo-access/github/start` → GitHub App consent → `/callback`, which classifies the visitor and returns the answer in the URL fragment. The app never creates issues or invites collaborators.
+- **Intake:** public repo `llevintza/credit-desk-analytics-access`, content mirrored from `tools/access-intake/`. Owner steps: [`docs/runbooks/access-intake.md`](docs/runbooks/access-intake.md).
+- **Off by default** in `render.yaml` and `angular.json`. Turn on only after the App and intake form exist.
+
 - **Roles:** `viewer` (all pages, read-only) and `admin` (plus the usage page, cache controls, naive-mode toggles).
 - **Each account has an `ExpiresAt`;** login is refused after it. Reviewer accounts get short expiries.
 - **Lockout:** 5 failed attempts gives a 15-minute lockout. Password policy is Identity defaults with a minimum length of 14.
@@ -1267,3 +1277,4 @@ Per-area CI ([ADR-0023](docs/adr/0023-per-area-ci-jobs.md)): a heavy job skipped
 | Sign-in telemetry hardening (#669, epic #645, ADR-0034; fixes #680) | this PR | In review: the 429 sampling map is hard-capped at 10,000 addresses, pruned at most once per minute, with new addresses past a full map counted and not sampled (R668-1, A-668-2); the GA relay forwards only the param names the SPA sends (`page_location`, `page_title`, `page_referrer`, `utm_source/medium/campaign`, `session_id`, `engagement_time_msec`) and drops string values with `@` or `?` (R668-2); `AuditWriter` requires `SignInEventRetention` and `AccessAlertEvaluator`, so a host missing either fails at start-up (R668-4); the GA secret-log test stops the host before reading its log sink (#680) |
 | Search Console verification and canonical link (#683, #684, epic #645) | this PR | In review: the Search Console HTML file goes in `web/public/` unchanged (`docs/deployment-setup.md`), and `npm run build` checks the output carries exactly that file, well-formed, or none; `<link rel="canonical">` names the Pages URL of each route (no query string), so the Render copy isn't indexed separately |
 | Pages CSP allows the Umami gateway (`[workflows]`, #657, epic #645, ADR-0034 §3) | this PR | In review (Helms signs off): the Pages meta CSP that `pages.yml` writes into `index.html` and `404.html` gains one exact host, `connect-src 'self' <API origin> https://gateway.umami.is`, so the SPA's own Umami sender works on Pages; `script-src` stays `'self'`, no script host, the #355 allowlist unchanged; `pages-good` fixtures and `perf/security-headers.mjs --pages` expect the same policy. After it is live, `ANALYTICS_UMAMI_WEBSITE_ID` may be set on Render (R664-1) |
+| GitHub-verified repo access button (ADR-0035) | this PR | In review: one pill on login + shell; opt-in GitHub App Metadata check (`/api/repo-access/github/start|callback`); public intake scaffolding in `tools/access-intake/`; flags off until owner runbook (`docs/runbooks/access-intake.md`); distinct from ADR-0029 demo accounts |

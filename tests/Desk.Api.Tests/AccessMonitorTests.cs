@@ -23,6 +23,38 @@ public sealed class AccessMonitorTests(PostgresApiFactory api)
 
     private static readonly AnalyticsKeys Keys = AnalyticsUnitTests.Keys(PostgresApiFactory.AnalyticsSecret);
 
+    [Fact]
+    public void An_alert_view_is_scoped_to_its_subject_or_its_address()
+    {
+        var at = PostgresApiFactory.Start;
+        var subject = AccessMonitorEndpoints.View(new AccessAlert
+        {
+            Id = 1,
+            Kind = AccessAlertKind.AccountFailures,
+            SubjectKey = 0x1234,
+            At = at,
+            LastAt = at,
+            Hits = 2,
+            Detail = """{"n":2}""",
+        });
+        var address = AccessMonitorEndpoints.View(new AccessAlert
+        {
+            Id = 2,
+            Kind = AccessAlertKind.AddressFailures,
+            AddressKey = 0x5678,
+            At = at,
+            LastAt = at,
+            Hits = 3,
+        });
+
+        Assert.Equal("subject", subject.Scope);
+        Assert.Equal(AnalyticsKeys.Label(0x1234), subject.Label);
+        Assert.Equal(2, subject.Detail.GetProperty("n").GetInt32());
+        Assert.Equal("address", address.Scope);
+        Assert.Equal(AnalyticsKeys.Hex(0x5678), address.Key);
+        Assert.Equal(AccessMonitorEndpoints.AddressLabel(0x5678), address.Label);
+    }
+
     public static TheoryData<string, string> Endpoints => new()
     {
         { "GET", Base },
