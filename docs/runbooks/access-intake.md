@@ -26,7 +26,7 @@ A request is an issue in the intake repo with `access-request` and `status:pendi
 0. **Before any grant on a personal-account target repo**, confirm there are no repository-level deploy secrets on `credit-desk-analytics` (they belong in the `production` environment), and that open PR branches are contained. A personal-account collaborator gets **push**; `main` still accepts changes only through reviewed PRs.
 1. Check the requester.
 2. Add them as a collaborator on the private repo: Settings → Collaborators → Add people.
-3. Close their issue with `status:granted`. Until they accept GitHub's invitation, and for at most 7 days after the issue closed (GitHub's invitation lifetime), the site's button offers them **Accept GitHub invitation**. After that an unaccepted, declined or expired invitation, or a collaborator you removed, reads as no access, and the button sends them to the request form again.
+3. Close their issue with `status:granted`. Until they accept GitHub's invitation, and for at most 7 days after the issue closed (GitHub's invitation lifetime), the site's button offers them **Accept GitHub invitation**. After that an unaccepted, declined or expired invitation, or a collaborator you removed, reads as no access, and the button sends them to the request form again. A collaborator you remove within those 7 days still sees **Accept GitHub invitation** until the window ends: with only their token, the API can't tell a pending invitation from a removed collaborator.
 
 To decline a request, add `status:declined`. The `decline` job comments and closes the issue, and it needs no token.
 
