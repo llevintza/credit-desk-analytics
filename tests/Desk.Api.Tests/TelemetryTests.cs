@@ -489,7 +489,8 @@ public sealed class TelemetryUnitTests
         Assert.Equal("abc123", resource["service.version"]);
         Assert.Equal("production", resource["deployment.environment"]);
         Assert.Equal("production", resource["deployment.environment.name"]);
-        Assert.DoesNotContain("service.instance.id", resource.Keys);
+        // Per build, not per start (A-705-6): a deploy's old and new instance differ, a cold start of one build doesn't.
+        Assert.Equal("levisoft.creditdesk.api-abc123", resource["service.instance.id"]);
         Assert.Equal("dev", TelemetrySettings.From(Config(), new Env("Development")).Version); // /health's own fallback
     }
 

@@ -48,7 +48,7 @@ Honeycomb's and New Relic's pages were read with the web fetch tool. Grafana's t
 
 ### Series budget (Grafana's binding limit: 10k active series)
 
-A series is one label set of one metric: one per counter or gauge point, and for a histogram one per bucket (with `+Inf`) plus `_sum` and `_count`. The API's resource has no `service.instance.id` (§3), so a cold start on Render does not start a fresh set of series.
+A series is one label set of one metric: one per counter or gauge point, and for a histogram one per bucket (with `+Inf`) plus `_sum` and `_count`. The API's `service.instance.id` is per build, not per start (§3), so a cold start on Render does not start a fresh set of series. A deploy does, and for its overlap and the backend's active-series window both builds' series count: up to twice the API's set, briefly, once per deploy.
 
 **Measured.** `TelemetryTests.The_metric_series_fit_the_free_tier_budget` drives a pass over the API through the real pipeline (an in-memory exporter next to OTLP) and counts the exported points: **264 to 276 series** over two runs (276: `Microsoft.AspNetCore.Hosting` 170, `Microsoft.AspNetCore.RateLimiting` 38, `System.Net.Http` 35, `System.Runtime` 31, `Levisoft.CreditDesk` 2; 12 route-status label sets reached × 14 series is most of the hosting count).
 
@@ -139,7 +139,7 @@ Only the standard variables. `OTEL_EXPORTER_OTLP_ENDPOINT` unset or blank means 
 
 ### 3. Resource
 
-`service.name=levisoft.creditdesk.api`, `service.namespace=levisoft`, `service.version` = `APP_VERSION` (the value `/health` reports, `dev` when unset), and `deployment.environment` plus its current semantic-convention name `deployment.environment.name` (the ASP.NET Core environment, lower case: `production`). No `service.instance.id`: one instance runs, and a new id per cold start would multiply the series.
+`service.name=levisoft.creditdesk.api`, `service.namespace=levisoft`, `service.version` = `APP_VERSION` (the value `/health` reports, `dev` when unset), and `deployment.environment` plus its current semantic-convention name `deployment.environment.name` (the ASP.NET Core environment, lower case: `production`). `service.instance.id` = `levisoft.creditdesk.api-<APP_VERSION>`, **per build, not per start** (A-705-6). A zero-downtime deploy runs the old and new instance side by side for a short time. Each pushes its own series, instead of both writing one series with two independent cumulative counters (counter resets, and out-of-order samples rejected at the gateway). A cold start of the same build keeps its series, whereas the SDK's default random id per start would begin a new set every time the free instance wakes. One instance runs per build; a second one (scaling out) would need a per-instance id.
 
 ### 4. Metrics
 
@@ -185,5 +185,5 @@ What stays: the route template, method, status, our own host on server spans, th
 - The API depends on six more packages (+1,084 KB in the image, measured above); OpenTelemetry's .NET packages are stable and Dependabot bumps them with the rest.
 - A new structured-log key that carries personal data must be added to `LogRedaction.PersonalKeys`, or its value is exported (only values with an `@` are caught without it). Reviewers check new log templates for that.
 - The 50 GB trace and log quotas are far above the API's traffic; the series budget is the one to watch, and the test pins it.
-- Revisit when: the series count nears 4,000 (drop a histogram's label or bounds), a second instance runs (add `service.instance.id`), the free tier changes, or Render becomes always-on (a collector becomes possible).
+- Revisit when: the series count nears 4,000 (drop a histogram's label or bounds), a second instance runs per build (make `service.instance.id` per instance), the free tier changes, or Render becomes always-on (a collector becomes possible).
 - **Owner step (Leo):** create the Grafana Cloud stack and an OTLP token (Connections → OpenTelemetry), set `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` in the Render dashboard, then confirm API traces, metrics and logs in Grafana. Agents never touch production.

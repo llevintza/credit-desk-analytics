@@ -141,14 +141,17 @@ public sealed record TelemetrySettings(bool Enabled, double SampleRatio, string 
     }
 
     /// <summary>
-    /// No <c>service.instance.id</c>: one instance runs, and a new id per cold start would start a new set of series
-    /// each time the free instance wakes (ADR-0037 §4).
+    /// <c>service.instance.id</c> is the deployed build (A-705-6, ADR-0037 §3): during a deploy's overlap the old and
+    /// new instance push separate series instead of one series with two independent cumulative counters, and a cold
+    /// start of the same build keeps its series (a random id per start would begin a new set each time the free
+    /// instance wakes). One instance runs per build; a second one would need its own id.
     /// </summary>
     public IEnumerable<KeyValuePair<string, object>> ResourceAttributes() =>
     [
         new("service.name", TelemetrySetup.ServiceName),
         new("service.namespace", TelemetrySetup.ServiceNamespace),
         new("service.version", Version),
+        new("service.instance.id", $"{TelemetrySetup.ServiceName}-{Version}"),
         new("deployment.environment", Environment),
         new("deployment.environment.name", Environment),
     ];
