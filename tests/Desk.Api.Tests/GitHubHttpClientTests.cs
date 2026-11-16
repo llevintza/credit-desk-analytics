@@ -35,6 +35,14 @@ public class GitHubHttpClientTests
     }
 
     [Fact]
+    public async Task ExchangeCode_returns_null_when_access_token_is_null()
+    {
+        var handler = new StubHandler(_ => Json("""{"access_token":null}"""));
+
+        Assert.Null(await Client(handler).ExchangeCodeAsync("old", "cb", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ExchangeCode_throws_when_GitHub_answers_with_an_HTTP_error()
     {
         var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
@@ -67,6 +75,14 @@ public class GitHubHttpClientTests
         Assert.Empty(issues[0].Labels);
         Assert.False(issues[1].Open);
         Assert.Equal(["", "status:granted"], issues[1].Labels);
+    }
+
+    [Fact]
+    public async Task ListAccessRequests_treats_a_null_JSON_array_as_empty()
+    {
+        var handler = new StubHandler(_ => Json("null"));
+
+        Assert.Empty(await Client(handler).ListAccessRequestsAsync("t", "me/intake", "ada", CancellationToken.None));
     }
 
     [Fact]

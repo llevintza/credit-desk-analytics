@@ -113,6 +113,16 @@ describe('RepoBadge (ADR-0035)', () => {
     expect(link.getAttribute('aria-label')).toContain('not-a-url');
   });
 
+  it('falls back to the host URL when the path is only slashes', () => {
+    repoConfig.repoUrl = 'https://github.com/';
+    fixture = TestBed.createComponent(RepoBadge);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector(
+      '[data-testid="repo-badge"]',
+    ) as HTMLAnchorElement;
+    expect(link.getAttribute('aria-label')).toContain('https://github.com/');
+  });
+
   it('forget clears the remembered login from the badge', () => {
     repoConfig.githubAccessEnabled = true;
     setGitHubAccess({ login: 'ada', access: 'none', expiresAt: Date.now() + 60_000 });

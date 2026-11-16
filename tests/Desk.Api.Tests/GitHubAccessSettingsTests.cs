@@ -97,4 +97,19 @@ public class GitHubAccessSettingsTests
     [Fact]
     public void Loopback_http_is_allowed_for_the_fake_GitHub_bases() =>
         Valid(webBaseUrl: "http://localhost:9/gh/", apiBaseUrl: "http://127.0.0.1:9/api/").Validate();
+
+    [Fact]
+    public void A_non_absolute_WebBaseUrl_fails()
+    {
+        var error = Assert.Throws<InvalidOperationException>(Valid(webBaseUrl: "not a uri").Validate);
+        Assert.Contains("WebBaseUrl", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Http_on_a_non_loopback_host_fails_for_ApiBaseUrl()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            Valid(apiBaseUrl: "http://api.example/").Validate);
+        Assert.Contains("ApiBaseUrl", error.Message, StringComparison.Ordinal);
+    }
 }

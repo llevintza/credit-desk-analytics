@@ -230,6 +230,45 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task Callback_with_an_empty_state_query_is_refused()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+        var (_, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, "code=c&state=");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_with_a_same_length_but_wrong_nonce_is_refused()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+        var wrong = new string('x', state.Length);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={wrong}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_for_none_omits_the_issue_fragment()
+    {
+        var gitHub = new FakeGitHub { Requests = [] };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.Equal($"{ReturnUrl}#gh_access=none&gh_login=ada&gh_id=42", response.Headers.Location!.OriginalString);
+        Assert.DoesNotContain("gh_issue", response.Headers.Location!.OriginalString, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Enabled_operations_are_in_OpenAPI_with_302_400_429_503()
     {
         await using var host = EnabledHost(new FakeGitHub());

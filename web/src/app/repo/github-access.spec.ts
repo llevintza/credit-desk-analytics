@@ -224,6 +224,27 @@ describe('githubAccess: enablement, storage listeners and warm-up', () => {
     stop();
   });
 
+  it('ignores storage events for other keys', () => {
+    setGitHubAccess({ login: 'ada', access: 'collaborator', expiresAt: Date.now() + 60_000 });
+    const listener = vi.fn();
+    const stop = subscribeGitHubAccess(listener);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'other', newValue: 'x' }));
+    expect(listener).not.toHaveBeenCalled();
+    expect(getGitHubAccess()?.login).toBe('ada');
+    stop();
+  });
+
+  it('reloads when a storage event clears every key', () => {
+    setGitHubAccess({ login: 'ada', access: 'collaborator', expiresAt: Date.now() + 60_000 });
+    const listener = vi.fn();
+    const stop = subscribeGitHubAccess(listener);
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }));
+    expect(getGitHubAccess()).toBeNull();
+    expect(listener).toHaveBeenCalled();
+    stop();
+  });
+
   it('warms the API once and swallows a rejected fetch', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error('asleep'));
     vi.stubGlobal('fetch', fetchMock);
@@ -232,6 +253,15 @@ describe('githubAccess: enablement, storage listeners and warm-up', () => {
     warmUpApi();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/health');
+    await Promise.resolve();
+  });
+
+  it('warms with a resolved fetch as well', async () => {
+    resetGitHubAccessForTests();
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    warmUpApi();
     expect(fetchMock).toHaveBeenCalledWith('/health');
     await Promise.resolve();
   });
