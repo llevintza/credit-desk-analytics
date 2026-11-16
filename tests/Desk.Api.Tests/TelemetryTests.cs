@@ -153,15 +153,44 @@ public sealed class TelemetryTests(PostgresApiFactory api)
 
         await PostgresApiFactory.NewClient(t.Host).GetAsync($"/api/nope?token={secret}", Ct);
         var server = (await t.SpansAsync(s => IsServer(s, "/api/nope"))).Single();
-        Assert.Equal("?token=Redacted", Tag(server, "url.query"));
+        Assert.Null(Tag(server, "url.query")); // redacted by the instrumentation, then dropped (SpanScrubber)
 
         // An outbound call through the app's HttpClient factory, as the GA relay and the GitHub check make them.
         var http = t.Host.Services.GetRequiredService<IHttpClientFactory>().CreateClient();
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => http.GetAsync($"{DeadEndpoint}/mp/collect?api_secret={secret}", Ct));
         var outbound = (await t.SpansAsync(s => s.Kind == ActivityKind.Client && Tag(s, "url.full")?.Contains("/mp/collect") == true)).Single();
-        Assert.DoesNotContain(secret, Tag(outbound, "url.full"));
+        Assert.Equal($"{DeadEndpoint}/mp/collect", Tag(outbound, "url.full"));
 
         Assert.DoesNotContain(t.Spans.Snapshot(), s => s.TagObjects.Any(tag => tag.Value?.ToString()?.Contains(secret) == true));
+    }
+
+    [Fact]
+    public async Task Spans_carry_no_client_address_user_agent_or_database_login()
+    {
+        var t = WithTelemetry();
+        await using var _ = t.Host;
+        const string agent = "VisitorBrowser/9.9 (scrub-check)";
+        var client = await SignedInAsync(t.Host);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(agent);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/presets/positions", Ct)).StatusCode);
+
+        var server = (await t.SpansAsync(s => IsServer(s, "/api/presets/positions"))).Single();
+        var sql = await t.SpansAsync(s => s.Source.Name == "Npgsql" && s.TraceId == server.TraceId);
+        foreach (var span in t.Spans.Snapshot())
+        {
+            foreach (var key in new[] { "user_agent.original", "client.address", "network.peer.address", "url.query", "db.user", "db.connection_string" })
+                Assert.Null(span.GetTagItem(key));
+            Assert.DoesNotContain(span.TagObjects, tag => tag.Value?.ToString()?.Contains("scrub-check") == true);
+        }
+        Assert.All(sql, s =>
+        {
+            Assert.Null(s.GetTagItem("server.address"));
+            Assert.Null(s.GetTagItem("server.port"));
+        });
+        // The SQL stays on the command spans (CONNECT has none): every client value is a parameter.
+        Assert.Contains(sql, s => (s.GetTagItem("db.query.text") ?? s.GetTagItem("db.statement")) is not null);
+        Assert.NotNull(server.GetTagItem("server.address")); // our own host on server spans is kept
     }
 
     [Fact]
@@ -530,6 +559,13 @@ public sealed class TelemetryUnitTests
         Assert.Equal(LogRedaction.Redacted, A(6, "Login"));
         Assert.All(exported, l => Assert.Null(l.FormattedMessage));
     }
+
+    [Theory]
+    [InlineData("https://api.github.com/repos/me/intake/issues?creator=x&state=all", "https://api.github.com/repos/me/intake/issues")]
+    [InlineData("https://example.net/a#frag", "https://example.net/a")]
+    [InlineData("https://example.net/a", null)]
+    public void Outbound_urls_lose_their_query_and_fragment(string url, string? expected) =>
+        Assert.Equal(expected, SpanScrubber.WithoutQuery(url));
 
     [Fact]
     public void Redaction_leaves_a_record_without_attributes_alone()

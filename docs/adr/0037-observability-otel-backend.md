@@ -156,7 +156,19 @@ The standard meters listed in the budget (ASP.NET Core hosting, diagnostics and 
 
 ### 5. Traces
 
-ASP.NET Core (server spans named `METHOD /route/{template}` with `http.route`), HttpClient and Npgsql, behind a parent-based sampler whose root **and remote-parent** decisions are all `TraceIdRatio(OTEL_TRACES_SAMPLER_ARG)`, with the path scope of the evaluation above. **Nothing a caller sends decides what is recorded** (A-705-1): an inbound `traceparent` flag of `-00` does not hide a request from the traces, and `-01` does not force one in past a lowered ratio. The inbound trace id is kept, so a browser trace (#697) joins the API's. Local parents (HttpClient and Npgsql under a server span) follow their parent. A test sends both flags at ratios 1 and 0. Query strings are redacted by both instrumentations (the SDK default since 1.11, pinned by a test): `url.query` reads `?token=Redacted`, so the GA relay's `api_secret` and the GitHub check's `creator=<login>` never reach a span. Exceptions are not recorded on spans.
+ASP.NET Core (server spans named `METHOD /route/{template}` with `http.route`), HttpClient and Npgsql, behind a parent-based sampler whose root **and remote-parent** decisions are all `TraceIdRatio(OTEL_TRACES_SAMPLER_ARG)`, with the path scope of the evaluation above. **Nothing a caller sends decides what is recorded** (A-705-1): an inbound `traceparent` flag of `-00` does not hide a request from the traces, and `-01` does not force one in past a lowered ratio. The inbound trace id is kept, so a browser trace (#697) joins the API's. Local parents (HttpClient and Npgsql under a server span) follow their parent. A test sends both flags at ratios 1 and 0. Query strings are redacted by both instrumentations (the SDK default since 1.11), so the GA relay's `api_secret` and the GitHub check's `creator=<login>` never reach a span. Exceptions are not recorded on spans.
+
+**Span attributes (A-705-3).** `SpanScrubber`, a processor ahead of the exporter, removes what identifies a visitor or the database login:
+
+| Removed | From | Why |
+|---|---|---|
+| `user_agent.original` | server spans | a browser fingerprint; ADR-0038 never exports a User-Agent |
+| `client.address`, `client.port`, `network.peer.address`, `network.peer.port` | every span | the visitor's address |
+| `url.query` | server spans | already `Redacted`; dropped so not even its keys leave |
+| the query and fragment of `url.full` | client spans | `https://api.github.com/repos/…/issues`, no `?creator=…` |
+| `db.user`, `db.connection_string`, `server.address`, `server.port` | Npgsql spans | the database login and the managed instance's host |
+
+What stays: the route template, method, status, our own host on server spans, the outbound host and path, and `db.query.text`. Every client value is a parameter (the SQL-safety rule), Npgsql never records parameter values, and EF Core inlines only constants from code, so the SQL text carries no visitor data. Tests check all of this: a request with a marked User-Agent finds no such attribute and no marked value in any span, and an approval finds neither the email nor the generated password.
 
 **Propagation (A-705-2).** The SDK's propagator is W3C trace context only: no `baggage` is extracted from a caller or injected anywhere. Outbound calls to third parties carry **no** `traceparent`, `tracestate` or `baggage`: the GA relay and the GitHub client set the runtime's no-output propagator on their handler (`ThirdPartyHttp.WithoutTraceHeaders`). The runtime injects those headers whenever an activity is current, with telemetry on or off, so before this a visitor's `baggage` header reached Google and GitHub. Their client spans are still recorded. No outbound host gets our trace context today. A test captures the raw request headers on a local socket, with a plain client as the control.
 

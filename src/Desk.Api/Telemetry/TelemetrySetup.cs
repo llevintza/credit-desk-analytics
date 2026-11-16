@@ -69,6 +69,7 @@ public static class TelemetrySetup
                 .AddAspNetCoreInstrumentation(o => o.Filter = http => TraceScope.ShouldRecord(http.Request.Path, Activity.Current))
                 .AddHttpClientInstrumentation()
                 .AddNpgsql()
+                .AddProcessor(new SpanScrubber()) // ahead of the exporter: it removes identifying attributes first
                 .AddOtlpExporter())
             .WithMetrics(m => m
                 .AddMeter(DeskMetrics.MeterName)
