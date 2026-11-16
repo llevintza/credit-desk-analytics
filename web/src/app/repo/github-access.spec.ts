@@ -49,6 +49,23 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
   });
 
   it.each([
+    ['the build turns the check off', false, requestUrl],
+    ['there is no intake form', true, ''],
+  ] as const)('ignores a callback fragment when %s', (_, enabled, form) => {
+    repoConfig.githubAccessEnabled = enabled;
+    repoConfig.repoAccessRequestUrl = form;
+    const location = fakeLocation('#gh_access=collaborator&gh_login=mallory&gh_id=1');
+    const history = { replaceState: vi.fn() };
+
+    expect(consumeCallbackFragment(location, history)).toBe(false);
+
+    expect(history.replaceState).not.toHaveBeenCalled();
+    expect(location.replace).not.toHaveBeenCalled();
+    expect(getGitHubAccess()).toBeNull();
+    expect(localStorage.getItem('desk.githubAccess')).toBeNull();
+  });
+
+  it.each([
     ['collaborator', '', 'https://github.com/labs/private-repo'],
     ['none', '', requestUrl],
     ['requested', '&gh_issue=12', 'https://github.com/me/intake/issues/12'],

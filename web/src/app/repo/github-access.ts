@@ -139,13 +139,16 @@ export function startUrl(baseUri: string = document.baseURI): string {
 
 /**
  * The API's callback lands here with the answer in the fragment. Called once at boot before the Angular
- * router claims the URL: stores the answer, strips the fragment and, for an answer, moves this tab on.
+ * router claims the URL: stores the answer, strips the fragment and, for an answer, moves this tab on. Only when the
+ * check is on (githubAccessEnabled); otherwise the fragment is left alone and the SPA boots as usual.
  */
 export function consumeCallbackFragment(
   location: Pick<Location, 'hash' | 'pathname' | 'search' | 'replace'> = window.location,
   history: Pick<History, 'replaceState'> = window.history,
 ): boolean {
-  if (!/^#gh_(access|error)=/.test(location.hash)) return false;
+  // With the check off nothing could have started a round trip, so a gh_ fragment is a crafted link: ignore it
+  // (it would otherwise skip the SPA boot and store a forged verdict).
+  if (!githubAccessEnabled() || !/^#gh_(access|error)=/.test(location.hash)) return false;
   const params = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, '', `${location.pathname}${location.search}`);
 
