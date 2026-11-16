@@ -95,6 +95,8 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
   it.each([
     ['#gh_error=denied', 'GitHub access check cancelled.'],
     ['#gh_error=failed', "Couldn't check your GitHub access. Try again."],
+    ['#gh_error=expired', 'The GitHub check expired or was started in another tab. Try again.'],
+    ['#gh_error=whatever', "Couldn't check your GitHub access. Try again."],
     ['#gh_access=admin&gh_login=ada', "Couldn't check your GitHub access. Try again."],
   ])('stays on the page with a message for %s', (hash, message) => {
     const location = fakeLocation(hash);

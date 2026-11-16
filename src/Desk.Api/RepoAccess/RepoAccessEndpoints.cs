@@ -16,7 +16,11 @@ public static class RepoAccessEndpoints
 {
     public const string BasePath = "/api/repo-access/github";
     public const string StateCookie = "desk_gh_state";
-    public static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// Long enough for a visitor who signs up for GitHub mid-flow (email verification, 2FA set-up); the nonce is single
+    /// use either way, since the callback clears the cookie.
+    /// </summary>
+    public static readonly TimeSpan StateLifetime = TimeSpan.FromHours(1);
 
     public static RouteGroupBuilder MapRepoAccessEndpoints(this IEndpointRouteBuilder app)
     {
@@ -36,31 +40,27 @@ public static class RepoAccessEndpoints
         group.MapGet("/start", Start)
             .WithName("StartRepoAccessCheck")
             .WithSummary("Start the GitHub access check")
-            .WithDescription("Redirects to GitHub's authorization page for the repo access GitHub App. `return` must be one of the configured front-end URLs.")
-            .Produces(StatusCodes.Status302Found)
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .WithDescription("Redirects to GitHub's authorization page for the repo access GitHub App. `return` must be one of the configured front-end URLs; any other value redirects to the first one with gh_error=failed.")
+            .Produces(StatusCodes.Status302Found);
 
         group.MapGet("/callback", Callback)
             .WithName("RepoAccessCallback")
             .WithSummary("Finish the GitHub access check")
-            .WithDescription("GitHub redirects here. Redirects back to the front end with the result in the URL fragment: gh_access, gh_login and gh_issue, or gh_error.")
-            .Produces(StatusCodes.Status302Found)
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .WithDescription("GitHub redirects here. Redirects back to the front end with the result in the URL fragment: gh_access, gh_login and gh_issue, or gh_error (denied, failed, or expired when the state cookie is missing or does not match).")
+            .Produces(StatusCodes.Status302Found);
 
         return group;
     }
 
-    private static Results<RedirectHttpResult, ProblemHttpResult> Start(
+    // Both routes are top-level browser navigations, so every outcome is a redirect back to a configured front-end URL
+    // (never one the request names) with the answer or the error in the fragment, not a problem+json page on the
+    // API's origin with no way back.
+    private static RedirectHttpResult Start(
         string? @return, HttpContext context, GitHubAccessSettings settings)
     {
         var index = Array.IndexOf(settings.ReturnUrls, @return);
         if (index < 0)
-        {
-            return TypedResults.Problem(
-                title: "Unknown return URL",
-                detail: "The return URL is not one of the front-end URLs this API serves.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
+            return Back(settings.ReturnUrls[0], new() { ["gh_error"] = "failed" });
 
         // The nonce goes to GitHub as `state` and stays here in an HttpOnly cookie on the API's own origin. A Lax
         // cookie is sent on GitHub's top-level redirect back, and a callback without it is refused (login CSRF).
@@ -76,7 +76,7 @@ public static class RepoAccessEndpoints
         return TypedResults.Redirect(authorize);
     }
 
-    private static async Task<Results<RedirectHttpResult, ProblemHttpResult>> Callback(
+    private static async Task<RedirectHttpResult> Callback(
         string? code,
         string? state,
         string? error,
@@ -89,13 +89,10 @@ public static class RepoAccessEndpoints
         var cookie = context.Request.Cookies[StateCookie];
         context.Response.Cookies.Append(StateCookie, "", StateCookieOptions(TimeSpan.Zero));
 
+        // Expired, started in another browser or tab, or forged (login CSRF): nothing is checked, and the visitor goes
+        // back to the app, which offers to start again.
         if (!TryReadState(cookie, settings, out var nonce, out var returnUrl) || !SameNonce(nonce, state))
-        {
-            return TypedResults.Problem(
-                title: "GitHub sign-in expired",
-                detail: "The GitHub check expired or was started in another browser. Start it again from the app.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
+            return Back(settings.ReturnUrls[0], new() { ["gh_error"] = "expired" });
 
         if (error is not null || string.IsNullOrEmpty(code))
             return Back(returnUrl, new() { ["gh_error"] = error == "access_denied" ? "denied" : "failed" });

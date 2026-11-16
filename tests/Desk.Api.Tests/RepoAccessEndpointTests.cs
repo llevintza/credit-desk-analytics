@@ -49,6 +49,8 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains($"path={RepoAccessEndpoints.BasePath}", cookie, StringComparison.OrdinalIgnoreCase);
+        // An hour, so a visitor who creates a GitHub account mid-flow (email check, 2FA) still gets back.
+        Assert.Contains("max-age=3600", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
     }
 
@@ -63,8 +65,8 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await client.GetAsync(StartPath(returnUrl), Ct);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        AssertBackWith(response, "failed");
+        Assert.False(response.Headers.Contains("Set-Cookie")); // no state: nothing was started
     }
 
     [Fact]
@@ -75,19 +77,21 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await client.GetAsync($"{RepoAccessEndpoints.BasePath}/callback?code=c&state=s", Ct);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertBackWith(response, "expired");
     }
 
     [Fact]
     public async Task Callback_with_a_state_that_does_not_match_the_cookie_is_refused()
     {
-        await using var host = EnabledHost(new FakeGitHub());
+        var gitHub = new FakeGitHub();
+        await using var host = EnabledHost(gitHub);
         using var client = Client(host);
         var (_, cookie) = await StartAsync(client);
 
         using var response = await CallbackAsync(client, cookie, "code=c&state=someone-else");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertBackWith(response, "expired");
+        Assert.Null(gitHub.LastRedirectUri); // the code was never exchanged
     }
 
     [Fact]
@@ -226,7 +230,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await CallbackAsync(client, $"{RepoAccessEndpoints.StateCookie}={cookieValue}", "code=c&state=nonce");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertBackWith(response, "expired");
     }
 
     [Fact]
@@ -238,7 +242,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await CallbackAsync(client, cookie, "code=c&state=");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertBackWith(response, "expired");
     }
 
     [Fact]
@@ -251,7 +255,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         using var response = await CallbackAsync(client, cookie, $"code=c&state={wrong}");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertBackWith(response, "expired");
     }
 
     [Fact]
@@ -269,7 +273,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
     }
 
     [Fact]
-    public async Task Enabled_operations_are_in_OpenAPI_with_302_400_429_503()
+    public async Task Enabled_operations_are_in_OpenAPI_with_302_429_503()
     {
         await using var host = EnabledHost(new FakeGitHub());
         using var client = Client(host);
@@ -282,7 +286,7 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         foreach (var path in new[] { "/api/repo-access/github/start", "/api/repo-access/github/callback" })
         {
             var responses = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
-            Assert.Equal(["302", "400", "429", "503"], responses.EnumerateObject().Select(r => r.Name).Order());
+            Assert.Equal(["302", "429", "503"], responses.EnumerateObject().Select(r => r.Name).Order());
         }
     }
 
@@ -384,6 +388,13 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         b.UseSetting("GitHubAccess:Repository", "labs/private-repo");
         b.UseSetting("GitHubAccess:IntakeRepository", "me/intake");
         b.UseSetting("GitHubAccess:ReturnUrls:0", ReturnUrl);
+    }
+
+    /// <summary>Browser navigations never end on a problem+json page: back to the first return URL with the error.</summary>
+    private static void AssertBackWith(HttpResponseMessage response, string error)
+    {
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal($"{ReturnUrl}#gh_error={error}", response.Headers.Location!.OriginalString);
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> host) =>

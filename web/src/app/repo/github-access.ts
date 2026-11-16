@@ -14,6 +14,13 @@ const storageKey = 'desk.githubAccess';
 export const rememberFor = 7 * 24 * 60 * 60 * 1000;
 const states: readonly string[] = ['collaborator', 'none', 'requested', 'invited'];
 
+/** The API's gh_error values (ADR-0035); anything else reads as failed. */
+const errorMessages: Readonly<Record<string, string>> = {
+  denied: 'GitHub access check cancelled.',
+  expired: 'The GitHub check expired or was started in another tab. Try again.',
+  failed: "Couldn't check your GitHub access. Try again.",
+};
+
 /** On when the build turns it on and there is an intake form to send a visitor without access to. */
 export const githubAccessEnabled = (): boolean =>
   repoConfig.githubAccessEnabled && repoConfig.repoAccessRequestUrl !== '';
@@ -151,10 +158,7 @@ export function consumeCallbackFragment(
   const access = params.get('gh_access');
   const login = params.get('gh_login');
   if (access === null || login === null || !states.includes(access)) {
-    checkError =
-      params.get('gh_error') === 'denied'
-        ? 'GitHub access check cancelled.'
-        : "Couldn't check your GitHub access. Try again.";
+    checkError = errorMessages[params.get('gh_error') ?? ''] ?? errorMessages['failed'];
     notify();
     return false;
   }
