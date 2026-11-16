@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc.Testing;
 using System.Text.Json;
 using Desk.Data.Auth;
 
@@ -54,11 +55,22 @@ public sealed class OpenApiResponsesTests(PostgresApiFactory api)
         ["POST /api/admin/access-monitor/lookup"] = "200,400,401,403,409,415,429,503",
     };
 
+    /// <summary>
+    /// Opt-in operations, mapped only when their feature flag is on (off in the shared fixture), so they are pinned
+    /// against a host with the flag set: <c>GitHubAccess:Enabled</c> (ADR-0035).
+    /// </summary>
+    private static readonly Dictionary<string, string> PinnedWhenGitHubAccessEnabled = new()
+    {
+        ["GET /api/repo-access/github/start"] = "302,429,503",
+        ["GET /api/repo-access/github/callback"] = "302,429,503",
+    };
+
     public static TheoryData<string> PinnedOperations => [.. Pinned.Keys];
 
-    private async Task<Dictionary<string, JsonElement>> OperationsAsync()
+    private async Task<Dictionary<string, JsonElement>> OperationsAsync(WebApplicationFactory<Program>? host = null)
     {
-        var (admin, _, _) = await api.SignedInAsync(Roles.Admin);
+        using var admin = PostgresApiFactory.NewClient(host ?? api);
+        await PostgresApiFactory.LoginAsync(admin, (await api.CreateUserAsync(Roles.Admin)).Email!);
         using var doc = JsonDocument.Parse(await admin.GetStringAsync("/openapi/v1.json", Ct));
         return doc.RootElement.GetProperty("paths").EnumerateObject()
             .SelectMany(path => path.Value.EnumerateObject().Select(op => ($"{op.Name.ToUpperInvariant()} {path.Name}", op.Value.Clone())))
@@ -78,6 +90,30 @@ public sealed class OpenApiResponsesTests(PostgresApiFactory api)
     {
         var responses = (await OperationsAsync())[operation].GetProperty("responses");
         Assert.Equal(Pinned[operation].Split(',').Order(), responses.EnumerateObject().Select(r => r.Name).Order());
+    }
+
+    [Fact]
+    public async Task GitHub_access_operations_appear_only_when_enabled_and_declare_exactly_their_pinned_statuses()
+    {
+        await using var enabled = api.WithSettings(
+            ("GitHubAccess:Enabled", "true"),
+            ("GitHubAccess:ClientId", "Iv1.test"),
+            ("GitHubAccess:ClientSecret", "not-a-real-secret"),
+            ("GitHubAccess:CallbackUrl", "https://api.example/api/repo-access/github/callback"),
+            ("GitHubAccess:Repository", "labs/private-repo"),
+            ("GitHubAccess:IntakeRepository", "me/intake"),
+            ("GitHubAccess:ReturnUrls:0", "https://web.example/app/"));
+
+        var operations = await OperationsAsync(enabled);
+
+        Assert.Equal(
+            Pinned.Keys.Concat(PinnedWhenGitHubAccessEnabled.Keys).Order(),
+            operations.Keys.Order());
+        foreach (var (operation, statuses) in PinnedWhenGitHubAccessEnabled)
+        {
+            var responses = operations[operation].GetProperty("responses");
+            Assert.Equal(statuses.Split(',').Order(), responses.EnumerateObject().Select(r => r.Name).Order());
+        }
     }
 
     [Fact]

@@ -1,7 +1,5 @@
 using System.Net;
-using System.Text.Json;
 using Desk.Api.RepoAccess;
-using Desk.Data.Auth;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
@@ -283,24 +281,6 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
 
         Assert.Equal($"{ReturnUrl}#gh_access=none&gh_login=ada", response.Headers.Location!.OriginalString);
         Assert.DoesNotContain("gh_issue", response.Headers.Location!.OriginalString, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Enabled_operations_are_in_OpenAPI_with_302_429_503()
-    {
-        await using var host = EnabledHost(new FakeGitHub());
-        using var client = Client(host);
-        var user = await api.CreateUserAsync(Roles.Admin);
-        await PostgresApiFactory.LoginAsync(client, user.Email!);
-        using var openapi = await client.GetAsync("/openapi/v1.json", Ct);
-        openapi.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await openapi.Content.ReadAsStringAsync(Ct));
-        var paths = doc.RootElement.GetProperty("paths");
-        foreach (var path in new[] { "/api/repo-access/github/start", "/api/repo-access/github/callback" })
-        {
-            var responses = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
-            Assert.Equal(["302", "429", "503"], responses.EnumerateObject().Select(r => r.Name).Order());
-        }
     }
 
     [Fact]
