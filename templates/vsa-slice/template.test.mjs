@@ -91,20 +91,21 @@ test("R704-1: the command never takes a PortfolioId from the client", () => {
 
 test("R704-1: the command handler applies the scope inside the aggregate load and answers NotFound out of scope", () => {
   const handler = get(command, ".Handler.cs");
-  // The load is filtered by id AND the caller's portfolios (EF translates array Contains to = ANY(@p)).
-  assert.match(handler, /var portfolios = scope\.Ids;/);
+  const code = handler.replace(/\/\/.*$/gm, "");
+  // A-704-10: the load goes through the scoped accessor, which applies scope.Ids.Contains(x.PortfolioId)
+  // (WHERE id = @id AND portfolio_id = ANY(@portfolios)); rule A10 forbids db.Set<T>() for an IPortfolioOwned T.
   assert.match(
-    handler,
-    /SingleOrDefaultAsync\(x => x\.Id == command\.Id && portfolios\.Contains\(x\.PortfolioId\), ct\)/,
-    "the aggregate load carries the portfolio scope",
+    code,
+    /db\.Owned<PositionsAggregate>\(scope\)\s*\.SingleOrDefaultAsync\(x => x\.Id == command\.Id, ct\)/,
+    "the aggregate load goes through db.Owned<T>(scope)",
   );
-  // There is no load by id alone, and no separate scope check that could be satisfied by client input.
-  assert.doesNotMatch(handler, /SingleOrDefaultAsync\(x => x\.Id == command\.Id, ct\)/);
-  assert.doesNotMatch(handler, /scope\.Contains\(command\./);
-  assert.doesNotMatch(handler, /Error\.Forbidden/, "out of scope is NotFound, not a 403 that confirms the row exists");
-  assert.match(handler, /if \(aggregate is null\) return Error\.NotFound\(/);
+  // No raw Set<T> / DbSet load that skips the scope, and no separate scope check satisfiable by client input.
+  assert.doesNotMatch(code, /\.Set<|DbSet</, "no raw Set<T>() for a portfolio-owned aggregate (A10)");
+  assert.doesNotMatch(code, /scope\.Contains\(command\./);
+  assert.doesNotMatch(code, /Error\.Forbidden/, "out of scope is NotFound, not a 403 that confirms the row exists");
+  assert.match(code, /if \(aggregate is null\) return Error\.NotFound\(/);
   // The save comes after the scoped load.
-  assert.ok(handler.indexOf("portfolios.Contains(x.PortfolioId)") < handler.indexOf("SaveChangesAsync"));
+  assert.ok(code.indexOf("db.Owned<") < code.indexOf("SaveChangesAsync"));
 });
 
 test("R704-1: the generated command test file carries the out-of-scope NotFound test", () => {
