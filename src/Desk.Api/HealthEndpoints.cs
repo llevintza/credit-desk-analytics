@@ -14,10 +14,20 @@ public static class HealthEndpoints
         // `maintenance` lets the login page show its banner while every /api call returns 503.
         // `analytics` is ADR-0034 §2's runtime config, read once at start: the Umami website id and whether GA is on.
         var version = app.Configuration["APP_VERSION"] ?? "dev";
-        app.MapGet("/health", (IConfiguration config, AnalyticsOptions analytics) =>
-                Results.Ok(new HealthResponse("ok", version, MaintenanceMode.IsOn(config), analytics.Health)))
+        IResult Health(IConfiguration config, AnalyticsOptions analytics) =>
+            Results.Ok(new HealthResponse("ok", version, MaintenanceMode.IsOn(config), analytics.Health));
+        app.MapGet("/health", Health)
            .WithName("Health").WithTags("Health")
            .WithSummary("Liveness probe with the deployed build version; never touches the database.");
+
+        // #689: the SPA's startup probe. Content blockers (Brave Shields) drop a cross-site `…/health` request from the
+        // Pages origin, but not `/api/…`. Same handler and body as /health, and the same exposure: no session, no
+        // rate limit, no audit, and it keeps answering in maintenance mode (IsSpaProbe exempts it from each). Platform
+        // probes and the deploy smoke test stay on /health (README §7.2).
+        app.MapGet(SpaProbePath, Health)
+           .WithName("ApiHealth").WithTags("Health")
+           .WithSummary("The SPA's startup probe: the same body as /health, on an /api path content blockers let through; never touches the database.")
+           .Produces<HealthResponse>();
 
         // README §8 (#113): the same anonymous exposure as /health, outside /api (no session, no rate limit), and it
         // says up or down, nothing else. DbHealthProbe shares one check among all callers, so polling opens at most
@@ -34,6 +44,17 @@ public static class HealthEndpoints
         !MaintenanceMode.IsOn(config) && await probe.IsUpAsync(ct)
             ? Results.Ok(new DbHealthResponse("up"))
             : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: DownTitle);
+
+    /// <summary>The SPA's copy of <c>/health</c> (#689), on a path content blockers leave alone.</summary>
+    public const string SpaProbePath = "/api/health";
+
+    /// <summary>
+    /// True for the SPA probe (<see cref="SpaProbePath"/>, with or without a trailing slash). It sits under <c>/api</c>
+    /// but is exempt from what applies there: maintenance 503, the session (key ring), the rate limits and the audit.
+    /// </summary>
+    public static bool IsSpaProbe(HttpContext http) =>
+        http.Request.Path.StartsWithSegments(SpaProbePath, StringComparison.OrdinalIgnoreCase, out var rest)
+        && (!rest.HasValue || rest.Value == "/");
 
     /// <summary>The whole of a 503: a problem with this title and no detail (ADR-0019 keeps every error problem+json).</summary>
     public const string DownTitle = "Database down";
