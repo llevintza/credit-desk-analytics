@@ -8,8 +8,9 @@
 //
 // Layouts (identical C# per slice; only the project boundaries and namespaces differ):
 //   horizontal  today's shape: Api (endpoints) -> Data (handlers, domain, EF, Dapper, migrations)
-//   features    ADR-0036 baseline: Api host -> Features (all contexts) -> Infrastructure -> SharedKernel
-//   per-context Api host -> Features.<Context> x14 -> Infrastructure -> SharedKernel
+//   features    ADR-0036: Api host -> Features (all contexts) -> Infrastructure (DbContext) -> SharedKernel,
+//               plus Migrations -> Features + Infrastructure (migrations, design-time factory; referenced by nothing)
+//   per-context the same with Features.<Context> x14 instead of one Features project
 //
 // Measured, each as the median of --runs, build servers warm, restore done once beforehand:
 //   clean          dotnet build --no-restore --no-incremental            (every project recompiles)
@@ -663,6 +664,40 @@ function generate(layout) {
       add(`src/${featNs}`, featNs, csproj({ aspnet: true, refs: [`../${infraNs}/${infraNs}.csproj`] }));
       hostRefs.push(`../${featNs}/${featNs}.csproj`);
     }
+    // ADR-0036 A-704-1: the migrations need the whole model (Infrastructure's DbContext + every context's
+    // configuration), so they live in their own project that references Infrastructure and Features. Nothing
+    // references it; the EF bundle is built from it. Infrastructure keeps the DbContext, never the migrations.
+    const migNs = `${P}.Migrations`;
+    for (const k of Object.keys(files)) {
+      const m = k.match(new RegExp(`^src/${infraNs.replaceAll(".", "\\.")}/Migrations/(.+)$`));
+      if (m) {
+        files[`src/${migNs}/${m[1]}`] = files[k];
+        delete files[k];
+      }
+    }
+    files[`src/${migNs}/DesignTimeFactory.cs`] = `using ${infraNs};
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.DependencyInjection;
+${[...new Set(usings)].join("\n")}
+
+namespace ${migNs};
+
+public sealed class DesignTimeFactory : IDesignTimeDbContextFactory<DeskDbContext>
+{
+    public DeskDbContext CreateDbContext(string[] args)
+    {
+        var services = new ServiceCollection();
+${adds.map((a) => `        services.${a}();`).join("\n")}
+        using var sp = services.BuildServiceProvider();
+        var options = new DbContextOptionsBuilder<DeskDbContext>()
+            .UseNpgsql("Host=localhost", o => o.MigrationsAssembly(typeof(DesignTimeFactory).Assembly.GetName().Name))
+            .Options;
+        return new DeskDbContext(options, sp.GetServices<IModelConfiguration>().ToList());
+    }
+}
+`;
+    add(`src/${migNs}`, migNs, csproj({ aspnet: true, refs: hostRefs }));
     const hostNs = `${P}.Api`;
     files[`src/${hostNs}/Program.cs`] = programCs([...new Set(usings)], adds, maps, infraNs, kernelNs);
     add(`src/${hostNs}`, hostNs, csproj({ web: true, refs: hostRefs }));

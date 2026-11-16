@@ -21,7 +21,7 @@ This ADR decides points 1–7 of #692. It is docs plus two measurements. Nothing
 
 | # | Question | Decision | Section |
 |---|---|---|---|
-| 1 | Solution layout | Baseline with **one `Levisoft.CreditDesk.Features` project** (bounded contexts are folders). One project per context was measured and rejected: clean build +49%, no-op +68%, no incremental gain | [§1](#1-solution-layout) |
+| 1 | Solution layout | Baseline with **one `Levisoft.CreditDesk.Features` project** (bounded contexts are folders). One project per context was measured and rejected: clean build +54%, no-op +66%, an incremental gain of 0.16–0.34 s within run-to-run noise | [§1](#1-solution-layout) |
 | 2 | CQRS split | Commands: one EF Core aggregate, one `SaveChanges`, domain events dispatched in-process after the save. Queries: Dapper or `AsNoTracking` projections to DTOs; `GridSqlBuilder` stays the read side. **No separate read database or tables** | [§2](#2-cqrs-split) |
 | 3 | Mediator | **(a) none: plain handler classes from DI, called by the endpoint.** Cross-cutting concerns become endpoint filters, a parameter binder and the DbContext. (b) the MIT source-generated mediator is the named fallback. (c) Wolverine and (d) MediatR are rejected | [§3](#3-mediator) |
 | 4 | Enforcement | **ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in a new `Levisoft.CreditDesk.Architecture.Tests` project. `EntitlementArchitectureTests` and its allowlist are kept and extended | [§4](#4-enforcement) |
@@ -44,12 +44,16 @@ This ADR decides points 1–7 of #692. It is docs plus two measurements. Nothing
        <Context>/
          Domain/                          aggregates, value objects, domain events, invariants (no EF/Dapper/ASP.NET/Npgsql)
          Contracts/                       the context's published read interfaces and DTOs (the only cross-context surface)
-         Persistence/                     EF model configuration for this context's aggregates
+         Persistence/                     IEntityTypeConfiguration<T> for this context's aggregates
          <UseCase>/                       <UseCase>.Endpoint.cs / .Command.cs | .Query.cs / .Handler.cs / .Validator.cs / .Response.cs
          <Context>Module.cs               Add<Context>(IServiceCollection), Map<Context>(IEndpointRouteBuilder)
      Levisoft.CreditDesk.SharedKernel/    Result<T>/Error, Money, Entity/AggregateRoot, IDomainEvent, PortfolioScope, policy names
-     Levisoft.CreditDesk.Infrastructure/  DbContexts + migrations, Dapper connection factory, GridSqlBuilder + column catalog,
+     Levisoft.CreditDesk.Infrastructure/  DeskDbContext (no DbSet of a context aggregate; see "EF model and migrations"),
+                                          the system-table entities (Identity, data-protection keys, seed metadata, column catalog,
+                                          ingest runs), Dapper connection factory, GridSqlBuilder + column catalog,
                                           entitlement providers + MetaCache, domain-event dispatcher, OpenTelemetry setup (ADR-0037)
+     Levisoft.CreditDesk.Migrations/      the migrations, the model snapshot and the IDesignTimeDbContextFactory; built only into
+                                          the EF bundle, referenced by no project
      Levisoft.CreditDesk.Seeder/ .UserAdmin/ .Mcp/
    tests/  mirror the slice paths (Levisoft.CreditDesk.Features.Tests/<Context>/<UseCase>/…), plus Architecture.Tests
    ```
@@ -60,25 +64,61 @@ Changes to the #692 baseline, with reasons:
 - **`Contracts/` and `Persistence/` folders per context.** Cross-context reads need a published surface (point 4, rule A1). EF mapping can't sit in `Domain/` (rule A2) or in Infrastructure, because Infrastructure must not reference Features.
 - **Entitlement providers and `MetaCache` go to Infrastructure, and `PortfolioScope` goes to SharedKernel.** They are cross-cutting. The slice sees only the value it is handed (§3, §5).
 - **The host keeps `Limits/`, `Hardening/` and the health endpoints.** These are pipeline concerns, not use cases.
+- **A separate `Migrations` project** (A-704-1, below). Migrations need the whole model, and the whole model spans Infrastructure and Features.
+
+#### EF model and migrations: references point one way
+
+Today there is one `AppDbContext` (an `IdentityDbContext`, also the data-protection key store), with its design-time factory and every migration in `Desk.Data/App`. Four places need the EF model, so it has to be built from both sides without a cycle:
+
+- the command handlers (`db.Set<TAggregate>()`);
+- `dotnet ef migrations add` and the EF bundle, which need the **whole** model or the next migration drops a context's tables;
+- the Seeder;
+- UserAdmin.
+
+```
+SharedKernel  <-  Infrastructure  <-  Features  <-  Api (host)  <-  Mcp
+                        ^    ^            ^  ^
+                        |    |            |  +----  Seeder, UserAdmin
+                        |    +------------+-------  Migrations  (referenced by nothing; source of the EF bundle)
+                        +-------------------------  Seeder, UserAdmin
+```
+
+- **`DeskDbContext` lives in Infrastructure** and declares only the system tables it owns: Identity, data-protection keys, seed metadata, the column catalog and ingest runs. It takes one more option, the `Assembly` that holds the context configurations. In `OnModelCreating` it calls `modelBuilder.ApplyConfigurationsFromAssembly(thatAssembly)`. Infrastructure never names a Features type.
+- **Each context's aggregates are mapped in `Features/<Context>/Persistence/` by `IEntityTypeConfiguration<T>`.** Command handlers reach their aggregate through `db.Set<TAggregate>()`, not a `DbSet` property.
+- **Every process that builds a `DeskDbContext` passes the same Features assembly**, through `Features.AssemblyMarker`: the host, Mcp (through the host), Seeder, UserAdmin and the design-time factory. So there is one model per process and never a partial one. EF caches the model per context type, and the input never differs.
+- **The migrations, the model snapshot and the `IDesignTimeDbContextFactory` move to `Levisoft.CreditDesk.Migrations`**, which references Infrastructure and Features. `UseNpgsql(..., o => o.MigrationsAssembly("Levisoft.CreditDesk.Migrations"))` is set wherever the context is configured. The migration ids in `__EFMigrationsHistory` don't change, because they are the class attribute ids, not assembly names.
+  - **No project references Migrations.** `dotnet ef migrations bundle` and `has-pending-model-changes` run with `--project src/Levisoft.CreditDesk.Migrations`.
+  - So the host can't apply migrations at start-up even by mistake (A8, §5).
+- **CI keeps the model complete.** The existing `has-pending-model-changes` step (ci.yml) fails if the model the design-time factory builds and the snapshot disagree. #694 adds a test that the host's `DeskDbContext.Model` and the design-time factory's model have the same entity types.
+
+The prototype measured below uses this shape, so its numbers include the cost of the extra `Migrations` project.
 
 ### Evaluation
 
-The same generated C# goes into all three layouts. That is 14 contexts × 7 use cases (5 queries and 2 commands, each with Endpoint, Query or Command, Handler, Validator and Response), plus `Domain/`, `Contracts/`, `Persistence/`, a module per context, a 60-column catalog, `GridSqlBuilder` and 20 migrations of 16 tables. The total is 630 `.cs` files and 18.1k lines, against today's 156 files and 24.6k lines (the migrations are denser today). Only the project boundaries change. The package versions match `src/Desk.Data/Desk.Data.csproj` (EF Core Relational 10.0.15, Npgsql EF 10.0.3, Dapper 2.1.89), and the repo's `global.json` and `Directory.Build.props` apply (net10.0, `TreatWarningsAsErrors`). The projects are generated under `perf/out/` (gitignored), never added to `CreditDesk.slnx` and never built by CI.
+The same generated C# goes into all three layouts. That is 14 contexts × 7 use cases (5 queries and 2 commands, each with Endpoint, Query or Command, Handler, Validator and Response), plus `Domain/`, `Contracts/`, `Persistence/`, a module per context, a 60-column catalog, `GridSqlBuilder` and 20 migrations of 16 tables. The Features and per-context layouts put the migrations and a design-time factory in their own `Migrations` project that references Features (the EF shape above). The total is 631 `.cs` files and 18.1k lines, against today's 156 files and 24.6k lines (the migrations are denser today). Only the project boundaries change.
 
-| Criterion (median of 7, Debug, warm build servers) | Horizontal (2 projects) | **Features (4)** | Per-context (17) |
+The package versions match `src/Desk.Data/Desk.Data.csproj` (EF Core Relational 10.0.15, Npgsql EF 10.0.3, Dapper 2.1.89), and the repo's `global.json` and `Directory.Build.props` apply (net10.0, `TreatWarningsAsErrors`). The projects are generated under `perf/out/` (gitignored), never added to `CreditDesk.slnx` and never built by CI.
+
+| Criterion (median of 7, Debug, warm build servers) | Horizontal (2 projects) | **Features (5)** | Per-context (18) |
 |---|---:|---:|---:|
-| Clean build (`--no-incremental`) | 1.32 s | **1.38 s** | 2.05 s (+49% vs Features) |
-| No-op build | 0.60 s | **0.56 s** | 0.94 s (+68%) |
-| Body edit in one handler | 1.01 s | **0.97 s** | 0.98 s (±0) |
-| Contract edit (new public member on `PositionsSummary`) | 1.13 s | **1.03 s** | 1.04 s (±0) |
+| Clean build (`--no-incremental`) | 1.45 s | **1.69 s** | 2.60 s (+54% vs Features) |
+| No-op build (every `dotnet test`/`run` pays it) | 0.73 s | **0.74 s** | 1.23 s (+66%) |
+| Body edit in one handler | 1.25 s | **1.40 s** | 1.24 s (−0.16 s) |
+| Contract edit (new public member on `PositionsSummary`) | 1.63 s | **1.80 s** | 1.46 s (−0.34 s) |
 | Boundary enforced by | review | ArchUnitNET (§4) | compiler + ArchUnitNET |
-| Projects to keep in sync (csproj, slnx, `InternalsVisibleTo`, CI classifier prefixes, coverage) | 2 | 4 | 17, plus one per new context |
+| Projects to keep in sync (csproj, slnx, `InternalsVisibleTo`, CI classifier prefixes, coverage) | 2 | 5 | 18, plus one per new context |
 
-Calibration: the real `src/Desk.Api` + `Desk.Data` takes 2.51 s clean and 0.69 s no-op in the same session, so the prototype is the right order of magnitude.
+Calibration: the real `src/Desk.Api` + `Desk.Data` takes 2.37 s clean and 0.73 s no-op in the same session, so the prototype is the right order of magnitude.
 
-Per-context projects buy no incremental-build gain at this size. Reference assemblies already stop a body edit in the single Features project from rebuilding the host, and Roslyn compiles 630 files faster than MSBuild walks 13 extra project graphs. They cost about 0.7 s on every clean build and 0.4 s on every no-op build, on every developer and CI run. On top of that come 13 more csproj and slnx entries to keep in step with `ci-changes.mjs`, the coverage filters and `InternalsVisibleTo`. The boundary they enforce is enforced as well by an ArchUnitNET slice rule (§4, A1), at test time instead of compile time. Revisit if the Features project grows past roughly 3× today's size, or if a context needs its own deployable.
+Per-context projects do win the edit loop slightly: a contract edit rebuilds only Positions, its dependent Insights, Migrations and the host, not the whole Features project.
 
-**How to reproduce** (Apple M5, 10 cores, 32 GB, macOS 27.2, .NET SDK 10.0.401; other agents were sharing the machine, so the raw runs vary by up to 3×, which is why the table reports medians):
+- **What that is worth:** 0.16 s on a body edit and 0.34 s on a contract edit. Both are smaller than the run-to-run spread on this machine. The first run of this script, before the Migrations project existed, showed no incremental difference at all (body 0.97 s vs 0.98 s).
+- **What it costs:** about 0.9 s on every clean build and 0.5 s on every no-op build (every `dotnet test` and every CI job), plus 13 more csproj and slnx entries to keep in step with `ci-changes.mjs`, the coverage filters and `InternalsVisibleTo`.
+- **What it adds:** the compiler would enforce the context boundary. The ArchUnitNET slice rule (§4, A1) enforces it as well, at test time instead.
+
+Revisit if the Features project grows past roughly 3× today's size (the incremental gap grows with it), or if a context needs its own deployable.
+
+**How to reproduce** (Apple M5, 10 cores, 32 GB, macOS 27.2, .NET SDK 10.0.401). Other agents were sharing the machine, so the raw runs vary by up to 3×, which is why the table reports medians:
 
 ```
 $ node perf/vsa-build-times/measure.mjs
@@ -87,17 +127,17 @@ $ node perf/vsa-build-times/measure.mjs
 
 | Layout | Projects | .cs files | .cs lines | Clean | No-op | Body edit (1 handler) | Contract edit (Positions) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| horizontal | 2 | 631 | 18098 | 1.32 s | 0.60 s | 1.01 s | 1.13 s |
-| features | 4 | 630 | 18082 | 1.38 s | 0.56 s | 0.97 s | 1.03 s |
-| per-context | 17 | 630 | 18082 | 2.05 s | 0.94 s | 0.98 s | 1.04 s |
-| calibration: real src/Desk.Api + Desk.Data | 2 | 156 | 24629 | 2.51 s | 0.69 s | n/a | n/a |
+| horizontal | 2 | 631 | 18098 | 1.45 s | 0.73 s | 1.25 s | 1.63 s |
+| features | 5 | 631 | 18130 | 1.69 s | 0.74 s | 1.40 s | 1.80 s |
+| per-context | 18 | 631 | 18130 | 2.60 s | 1.23 s | 1.24 s | 1.46 s |
+| calibration: real src/Desk.Api + Desk.Data | 2 | 156 | 24629 | 2.37 s | 0.73 s | n/a | n/a |
 ```
 
-The script writes the raw runs to stderr. For example, per-context clean: `[4.31, 2.87, 2.35, 2.05, 1.66, 1.88, 1.54]`; Features clean: `[3.51, 2.74, 1.52, 1.38, 1.19, 1.34, 1.12]`.
+The script writes the raw runs to stderr. For example, per-context clean: `[6.66, 3.71, 2.60, 1.94, 1.91, 2.17, 3.33]`; Features clean: `[4.59, 1.97, 1.86, 1.69, 1.62, 1.43, 1.69]`.
 
 ### Decision
 
-The #692 baseline with **one `Levisoft.CreditDesk.Features` project** and bounded contexts as folders, plus the `Contracts/` and `Persistence/` folders described above.
+The #692 baseline with **one `Levisoft.CreditDesk.Features` project** and bounded contexts as folders, plus the `Contracts/` and `Persistence/` folders and the separate `Levisoft.CreditDesk.Migrations` project described above (references point one way: SharedKernel ← Infrastructure ← Features ← host; Migrations references Infrastructure and Features and is referenced by nothing).
 
 ---
 
@@ -228,7 +268,7 @@ ArchUnitNET wins on maintenance, slice rules and member predicates. The Debug ca
 | A5 | Every portfolio-owned query resolves `IPortfolioEntitlements`: its handler's `HandleAsync` takes a `PortfolioScope` | handlers in the portfolio-owned contexts (Positions, Funds, Insights, Deals, Marks, and any context added to the list) have a `PortfolioScope` parameter on `HandleAsync`, plus `EntitlementArchitectureTests` kept as is (its source scan and allowlist move to the new paths in #693/#694, with no new entry) |
 | A6 | Every `HandleAsync` takes a `CancellationToken` as its last parameter | method predicate on `*Handler` |
 | A7 | No `double`/`float` field, property or parameter in `Features`, `SharedKernel` or response DTOs (today there are none in `Desk.Api` or `Desk.Data`) | type-dependency rule on `System.Double`/`System.Single`, empty allowlist |
-| A8 | The host is the only project that references `Features`; Infrastructure never references Features or the host | assembly-dependency rules |
+| A8 | References point one way (graph in §1): Infrastructure references neither Features, Migrations nor the host; Features references only SharedKernel and Infrastructure; only the host, Seeder, UserAdmin and Migrations reference Features; **no project references Migrations** | assembly-dependency rules on every `Levisoft.CreditDesk.*` assembly |
 | A9 | Handlers and validators are `internal` and `sealed` (handler) or `static` (validator) | visibility predicates |
 
 ---
@@ -242,7 +282,7 @@ ArchUnitNET wins on maintenance, slice rules and member predicates. The Debug ca
 | OpenAPI metadata (ADR-0019) | each `*Endpoints.cs` | `<UseCase>.Endpoint.cs`; `PipelineResponses` stays in the host | A4 (existing `OpenApiResponsesTests` + the summary/tags assertion) |
 | `CancellationToken` everywhere | convention | handler signature convention + template | A6 |
 | `decimal` money, `null` not `NaN` | convention, `WeightedAverageTests` | `SharedKernel.Money`, the aggregates and DTOs | A7 + existing weighted-average tests |
-| No DDL or seeding at start-up | `Program.cs`, `deploy/start.sh` | host `Program.cs` unchanged; migrations stay in Infrastructure and run only from the deploy job | A8 (only Infrastructure references the `Migrations` namespace) + existing start-up tests |
+| No DDL or seeding at start-up | `Program.cs`, `deploy/start.sh` | host `Program.cs` unchanged; migrations move to `Levisoft.CreditDesk.Migrations`, which no project references, and run only from the EF bundle in the deploy job | A8 (nothing references Migrations, so the host has no migrations to apply) + existing start-up tests + `has-pending-model-changes` |
 | Rate limits on in every environment | `Desk.Api/Limits/RateLimiting.cs` | host `Limits/` (pipeline); policy-name constants move to SharedKernel so endpoints can name them | existing `LimitsTests`, `ProductionLimitsGuardTests` |
 | Cache-first reads, `/health` never touches the DB | `PositionsCache`, `MetaCache`, `PresetListCache`, `HealthEndpoints.cs` | slice-owned caches in their context (`Features/Positions/Caching/`), `MetaCache` in Infrastructure, health in the host | existing `FreeTierGuardrailTests`, `SmokeTests` |
 | EF: no shared DbContext across concurrency, `AsNoTracking` for reads, no captive dependencies | `src/Desk.Data/AGENTS.md` | same rules, in the Features/Infrastructure area files; the query/command split in §2 makes `AsNoTracking` the read default | review + existing tests |
@@ -278,7 +318,7 @@ Each step is its own PR. Behaviour never changes in a structure PR, and every su
 | 0 | `[workflows]` coverage widen (before #693) | Coverlet include `[Desk.*]*` → `[Desk.*]*,[Levisoft.*]*` so both names are measured during the rename; no threshold change | `.github/workflows/ci.yml` (coverlet `--coverlet-include '[Desk.*]*'`), `tests/testconfig.json` (`"include": "[Desk.*]*"`), root `AGENTS.md` (Coverlet command), `perf/coverage-gate.mjs` `isDotnetSource` (`/src/Desk.` → also `/src/Levisoft.`) with its test, `docs/agents/guidelines/tests-and-coverage.md` |
 | 1 | #693 rename | Projects, assemblies, root namespaces and folders `Desk.*` → `Levisoft.CreditDesk.*`; same files, no slice moves; `EntitlementArchitectureTests` allowlist paths renamed | Code PR: `CreditDesk.slnx`, `deploy/Dockerfile` (the `COPY`/`restore`/`publish` project paths), `deploy/start.sh` (`exec dotnet Desk.Api.dll`); `render.yaml` names no project or dll and is untouched. Paired `[workflows]` PR merged first or together: `.github/workflows/{ci,deploy,db-ops}.yml` (project paths), `.github/actions/build-db-tools/action.yml`, `.github/scripts/ci-changes.mjs` `AREA_PREFIXES` + `ci-changes.test.mjs`, `.github/CODEOWNERS`, `.github/scripts/{seed-cap-wiring,ci-image-pins,workflow-hardening}.test.mjs` |
 | 2 | `[workflows]` rules PR (with or right after #693) | Area rule files follow the new paths: `src/Desk.Api/AGENTS.md` → `src/Levisoft.CreditDesk.Api/AGENTS.md` (host rules) and a new `src/Levisoft.CreditDesk.Features/AGENTS.md` (slice rules from this ADR); `src/Desk.Data/AGENTS.md` → `src/Levisoft.CreditDesk.Infrastructure/AGENTS.md`; Seeder/UserAdmin area files renamed | every `AGENTS.md`/`CLAUDE.md` under `src/`, root `AGENTS.md` (area links, commands), `tests/AGENTS.md`, `deploy/AGENTS.md`, `.claude/skills/{add-endpoint,ef-migration-safety,perf-budgets,seeding}/SKILL.md`, `.claude/agents/{ef-migration,perf}.md`, `docs/agents/**` (README, workflow, governance, guidelines/*), `scripts/agents/test/*` fixtures that name `Desk.*` paths. Helms signs off |
-| 3 | #694 pilot: AccessRequests | SharedKernel, Infrastructure (DbContexts, migrations, `GridSqlBuilder`, entitlements, event dispatcher), the Features project with AccessRequests as slices, `Levisoft.CreditDesk.Architecture.Tests` (A1–A9 with the seeded-violation fixtures), `Levisoft.CreditDesk.Features.Tests` | `CreditDesk.slnx`; `.github/scripts/ci-changes.mjs` prefixes for the new test projects (`[workflows]` companion); the ArchUnitNET package is a new dependency (`.github/dependabot.yml` already covers nuget, no change expected) |
+| 3 | #694 pilot: AccessRequests | SharedKernel; Infrastructure (`DeskDbContext` with the assembly-scan model, `GridSqlBuilder`, entitlements, event dispatcher); the `Migrations` project (existing migrations moved, same ids, `MigrationsAssembly` set, design-time factory); the Features project with AccessRequests as slices; `Levisoft.CreditDesk.Architecture.Tests` (A1–A9 with the seeded-violation fixtures); `Levisoft.CreditDesk.Features.Tests` | `CreditDesk.slnx`. `[workflows]` companion: `.github/actions/build-db-tools/action.yml` and `ci.yml` `has-pending-model-changes` (`--project` → `src/Levisoft.CreditDesk.Migrations`), and `.github/scripts/ci-changes.mjs` prefixes for the new projects. The ArchUnitNET package is a new dependency (`.github/dependabot.yml` already covers nuget, so no change is expected) |
 | 4 | #695 × 13 | One PR per context (Positions, Funds, Insights, Deals, Marks, Auth, Admin, Audit, Limits, Retention, Analytics, Lab, RepoAccess): move the endpoints and data code into slices, move their tests to the mirrored paths, no behaviour change | none expected; if a test file moves across projects, the `changes` classifier prefixes may need a `[workflows]` companion |
 
 The `src/Desk.Api/AGENTS.md` and `src/Desk.Data/AGENTS.md` changes this ADR implies (step 2) are **not** made in this PR. They are listed as a follow-up `[workflows]` PR in its body.
