@@ -52,6 +52,28 @@ public class RepoAccessServiceTests
         Assert.Equal("revoke:tok", gitHub.Calls[^1]);
     }
 
+    [Fact]
+    public async Task The_token_is_still_revoked_when_the_visitor_disconnects_mid_check()
+    {
+        using var request = new CancellationTokenSource();
+        var gitHub = new FakeGitHubClient
+        {
+            // The visitor closes the tab while the intake issues are read: the request is aborted.
+            OnIssues = ct =>
+            {
+                request.Cancel();
+                ct.ThrowIfCancellationRequested();
+            },
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new RepoAccessService(gitHub, Options).CheckAsync("code", "cb", request.Token));
+
+        Assert.Equal("revoke:tok", gitHub.Calls[^1]);
+        Assert.False(gitHub.RevokeToken.IsCancellationRequested);
+        Assert.True(gitHub.RevokeToken.CanBeCanceled); // bounded by its own timeout instead
+    }
+
     [Theory]
     [MemberData(nameof(QuietRevokeFailures))]
     public async Task A_failed_revocation_does_not_change_the_answer(Exception revokeFailure)
@@ -114,6 +136,8 @@ public class RepoAccessServiceTests
         public IReadOnlyList<AccessRequestIssue> Requests { get; init; } = [];
         public Exception? UserFailure { get; init; }
         public Exception? RevokeFailure { get; init; }
+        public Action<CancellationToken>? OnIssues { get; init; }
+        public CancellationToken RevokeToken { get; private set; }
         public List<string> Calls { get; } = [];
 
         public Task<string?> ExchangeCodeAsync(string code, string redirectUri, CancellationToken cancellationToken)
@@ -138,12 +162,14 @@ public class RepoAccessServiceTests
             string userToken, string intakeRepository, string login, CancellationToken cancellationToken)
         {
             Calls.Add($"issues:{userToken}:{intakeRepository}:{login}");
+            OnIssues?.Invoke(cancellationToken);
             return Task.FromResult(Requests);
         }
 
         public Task RevokeTokenAsync(string userToken, CancellationToken cancellationToken)
         {
             Calls.Add($"revoke:{userToken}");
+            RevokeToken = cancellationToken;
             return RevokeFailure is null ? Task.CompletedTask : Task.FromException(RevokeFailure);
         }
     }

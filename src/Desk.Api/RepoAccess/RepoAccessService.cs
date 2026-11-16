@@ -31,19 +31,25 @@ public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings
         }
         finally
         {
-            await RevokeQuietlyAsync(token, cancellationToken);
+            // Deliberately not the request's token: a visitor who closes the tab mid-check cancels the request, and
+            // the revocation must still run, or the user token stays valid for up to 8 hours (ADR-0035).
+            await RevokeQuietlyAsync(token);
         }
     }
+
+    /// <summary>Bounds the revocation on its own, since it ignores the request's cancellation.</summary>
+    public static readonly TimeSpan RevokeTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Defense in depth: nothing stores or logs the token, and revoking it means it can't be used even if it leaked.
     /// Best effort: a failed revocation never changes the visitor's answer or hides the check's own error.
     /// </summary>
-    private async Task RevokeQuietlyAsync(string token, CancellationToken cancellationToken)
+    private async Task RevokeQuietlyAsync(string token)
     {
         try
         {
-            await gitHub.RevokeTokenAsync(token, cancellationToken);
+            using var timeout = new CancellationTokenSource(RevokeTimeout);
+            await gitHub.RevokeTokenAsync(token, timeout.Token);
         }
         catch (Exception exception) when (exception is GitHubException or HttpRequestException or OperationCanceledException)
         {
