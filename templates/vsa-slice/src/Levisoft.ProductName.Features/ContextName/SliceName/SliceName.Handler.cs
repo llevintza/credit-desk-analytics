@@ -28,13 +28,17 @@ internal sealed class SliceNameHandler(IDbConnectionFactory db)
 }
 #else
 // Write side: one aggregate, one unit of work; domain events are dispatched after SaveChanges by the DbContext.
+// ADR-0021 / ADR-0036 §2: the scope is part of the load (WHERE id = @id AND portfolio_id = ANY(@portfolios)), so an
+// aggregate in a portfolio outside the caller's scope is never loaded and answers NotFound, exactly like a missing id
+// (no 403 that would confirm it exists). The portfolio comes from the stored row, never from the request.
 internal sealed class SliceNameHandler(DeskDbContext db, TimeProvider clock)
 {
     public async Task<Result<SliceNameResponse>> HandleAsync(SliceNameCommand command, PortfolioScope scope, CancellationToken ct)
     {
         if (SliceNameValidator.Validate(command) is { } error) return error;
-        if (!scope.Contains(command.PortfolioId)) return Error.Forbidden("portfolio", "Not entitled to this portfolio.");
-        var aggregate = await db.Set<ContextNameAggregate>().SingleOrDefaultAsync(x => x.Id == command.Id, ct);
+        var portfolios = scope.Ids;
+        var aggregate = await db.Set<ContextNameAggregate>()
+            .SingleOrDefaultAsync(x => x.Id == command.Id && portfolios.Contains(x.PortfolioId), ct);
         if (aggregate is null) return Error.NotFound("id", "No such item.");
         var changed = aggregate.Change(command.Amount, clock.GetUtcNow());
         if (changed.Error is { } invariant) return invariant;

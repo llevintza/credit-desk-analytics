@@ -174,6 +174,11 @@ The seeded snapshot tables (ADR-0003) are already a read model: written in bulk 
 **Logical CQRS on the one Neon database.**
 
 - **Command:** the handler loads one aggregate through the context's `DbContext` (tracked), calls aggregate methods that enforce invariants and raise domain events, and calls `SaveChangesAsync` once. The DbContext is the unit of work. A command that needs two aggregates is redesigned, or it uses an explicit transaction stated in its handler, never an implicit pipeline transaction.
+  - **The entitlement scope is part of the aggregate load** (ADR-0021, review R704-1). A command on a portfolio-owned aggregate loads it with `Id` **and** the caller's scope: `db.Set<T>().SingleOrDefaultAsync(x => x.Id == command.Id && scope.Ids.Contains(x.PortfolioId), ct)`, which translates to `WHERE id = @id AND portfolio_id = ANY(@portfolios)`.
+  - An aggregate outside the scope is never loaded, so it can't be changed. It answers **NotFound**, exactly like a missing id, with no 403 that would confirm the row exists.
+  - **The command carries no `PortfolioId`.** The portfolio is the stored row's, never the client's. A handler that checked `scope.Contains(command.PortfolioId)` and then loaded by `Id` alone could change a row in another portfolio. For example, a caller entitled to 7 sends an `Id` whose row is in 9: that must return NotFound and change nothing.
+  - A command that creates an aggregate takes its portfolio from the request only after checking it against the scope, and that check is the slice's first line after validation.
+  - The `levisoft-slice` template generates this shape, and `templates/vsa-slice/template.test.mjs` checks it (§6).
 - **Domain events** are collected from tracked `AggregateRoot`s by `SaveChangesAsync`, then dispatched **after** the commit to `IDomainEventHandler<T>` instances in the same DI scope. This is a ~40-line dispatcher in Infrastructure, not a mediator. Delivery is at most once and in process. A handler that must not be lost (an audit row) writes in the same `SaveChanges` instead of reacting to an event. There is no outbox, because there is no out-of-process consumer.
   - **An event handler's writes are a second, separate commit.** It runs after the command's transaction has committed, so anything it writes needs its own `SaveChangesAsync`. That save never joins the command's transaction. If the handler fails, the command's changes stay committed and the handler's are lost: there is no rollback across the two and no retry.
   - The dispatcher logs and rethrows a handler failure, so the request still reports it, but the command's state is already saved.
@@ -359,6 +364,16 @@ ArchUnitNET wins on maintenance, slice rules and member predicates. The Debug ca
   ```
 
   Generation was checked for both kinds with `--debug:custom-hive` (paths and conditional files above). The generated code names SharedKernel and Infrastructure types that arrive with #694, so it compiles from then on. The generated handler test fails until it is written, because a skip would fail the review gate.
+
+  **Template check (this PR).** `node --test templates/vsa-slice/template.test.mjs` installs the template into a throwaway `--debug:custom-hive`, generates a query and a command slice, and asserts on the generated code (6 tests):
+  - the file set;
+  - the command has no `PortfolioId`, and nothing reads `command.PortfolioId`;
+  - the command handler's aggregate load carries `x.Id == command.Id && portfolios.Contains(x.PortfolioId)`, with no load by `Id` alone, no `Error.Forbidden`, and NotFound when null;
+  - the generated test names the cross-portfolio case;
+  - the query handler applies `portfolio_id = ANY(@portfolios)` from `scope.Ids`;
+  - no `HttpContext` in handlers, OpenAPI metadata on endpoints, and no leftover template directives.
+
+  I confirmed it fails when the old load-by-Id-only line is put back. It runs locally today. Running it in CI is a `[workflows]` change (the `gate-tests` job), listed as a follow-up. #694's `SliceTemplateTests` then builds the generated code.
 
   **Drift check (added in #694).** `SliceTemplateTests` in `Levisoft.CreditDesk.Architecture.Tests` stops the template drifting from the conventions:
   - It installs `templates/vsa-slice` into a temporary `--debug:custom-hive`.

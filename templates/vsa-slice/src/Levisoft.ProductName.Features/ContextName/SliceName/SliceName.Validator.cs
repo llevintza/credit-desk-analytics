@@ -14,7 +14,8 @@ internal static class SliceNameValidator
 #else
     public static Error? Validate(SliceNameCommand command)
     {
-        if (command.PortfolioId <= 0) return Error.Validation("portfolioId", "PortfolioId must be positive.");
+        if (command.Id <= 0) return Error.Validation("id", "Id must be positive.");
+        if (command.Amount < 0m) return Error.Validation("amount", "Amount must not be negative.");
         return null;
     }
 #endif

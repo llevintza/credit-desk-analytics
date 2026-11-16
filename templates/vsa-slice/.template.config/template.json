@@ -47,7 +47,7 @@
   },
   "sources": [
     {
-      "exclude": ["README.md", ".template.config/**", "**/[Bb]in/**", "**/[Oo]bj/**"],
+      "exclude": ["README.md", "template.test.mjs", ".template.config/**", "**/[Bb]in/**", "**/[Oo]bj/**"],
       "modifiers": [
         { "condition": "(isQuery)", "exclude": ["**/*.Command.cs"] },
         { "condition": "(isCommand)", "exclude": ["**/*.Query.cs"] }
