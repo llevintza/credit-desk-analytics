@@ -40,15 +40,17 @@ public sealed partial class GitHubAccessSettings
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(ClientId)) errors.Add("ClientId is empty");
         if (string.IsNullOrWhiteSpace(ClientSecret)) errors.Add("ClientSecret is empty");
-        if (!IsAbsoluteHttpUrl(CallbackUrl)) errors.Add("CallbackUrl must be an absolute http(s) URL");
+        // https except on loopback, as for the GitHub bases: the state cookie is always Secure, so a plain-http
+        // callback (easy to set by mistake, since Render terminates TLS) would fail every check as "expired".
+        if (!IsHttpsOrLoopback(CallbackUrl)) errors.Add("CallbackUrl must be an absolute https URL (http only on loopback)");
         if (!RepositoryName().IsMatch(Repository)) errors.Add("Repository must be owner/name");
         if (!RepositoryName().IsMatch(IntakeRepository)) errors.Add("IntakeRepository must be owner/name");
         if (ReturnUrls.Length == 0) errors.Add("ReturnUrls is empty");
         if (!IsHttpsOrLoopback(WebBaseUrl)) errors.Add("WebBaseUrl must be an absolute https URL (http only on loopback)");
         if (!IsHttpsOrLoopback(ApiBaseUrl)) errors.Add("ApiBaseUrl must be an absolute https URL (http only on loopback)");
         errors.AddRange(ReturnUrls
-            .Where(url => !IsAbsoluteHttpUrl(url) || url.Contains('#'))
-            .Select(url => $"ReturnUrls entry '{url}' must be an absolute http(s) URL without a fragment"));
+            .Where(url => !IsHttpsOrLoopback(url) || url.Contains('#'))
+            .Select(url => $"ReturnUrls entry '{url}' must be an absolute https URL (http only on loopback) without a fragment"));
 
         if (errors.Count > 0)
         {
@@ -58,9 +60,6 @@ public sealed partial class GitHubAccessSettings
     }
 
     private static Uri WithTrailingSlash(string url) => new(url.EndsWith('/') ? url : url + "/");
-
-    private static bool IsAbsoluteHttpUrl(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private static bool IsHttpsOrLoopback(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)

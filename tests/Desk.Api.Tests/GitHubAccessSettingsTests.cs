@@ -55,6 +55,7 @@ public class GitHubAccessSettingsTests
     [InlineData("ClientSecret", "")]
     [InlineData("CallbackUrl", "not-a-url")]
     [InlineData("CallbackUrl", "/relative")]
+    [InlineData("CallbackUrl", "http://desk-api.example/api/repo-access/github/callback")]
     [InlineData("Repository", "not-owner-name")]
     [InlineData("Repository", "o/r/extra")]
     [InlineData("IntakeRepository", "")]
@@ -88,11 +89,16 @@ public class GitHubAccessSettingsTests
     [InlineData("https://web.example/#frag")]
     [InlineData("not-a-url")]
     [InlineData("/relative")]
+    [InlineData("http://web.example/app/")]
     public void A_bad_ReturnUrls_entry_fails(string url)
     {
         var error = Assert.Throws<InvalidOperationException>(Valid(returnUrls: [url]).Validate);
         Assert.Contains(url, error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Loopback_http_is_allowed_for_a_local_callback_and_return_URL() =>
+        Valid(callbackUrl: "http://localhost:8080/api/repo-access/github/callback", returnUrls: ["http://127.0.0.1:4200/"]).Validate();
 
     [Fact]
     public void Loopback_http_is_allowed_for_the_fake_GitHub_bases() =>
