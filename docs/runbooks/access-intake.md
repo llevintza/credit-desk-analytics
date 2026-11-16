@@ -68,3 +68,28 @@ Then, by hand:
 
 ## The GitHub access check (ADR-0035)
 
+Turn the flags on only after the intake form works (manual grants are enough at first).
+
+- **The App:** "CDA repo access" (`cda-repo-access`), owned by `llevintza`.
+  - Repository permission: **Metadata: read** only. No webhook.
+  - Installed only on `llevintza/credit-desk-analytics`.
+  - Callback: `https://<Render APP_URL origin>/api/repo-access/github/callback` (exact match with `GitHubAccess__CallbackUrl`).
+  - **The App must be public.** A private App's authorize page is visible only to the App's owner; everyone else gets a 404 that looks like the private repo's.
+  - The App's private key isn't used. Delete the downloaded `.pem` right away.
+- **Render** (dashboard; secret only in Render):
+  - `GitHubAccess__Enabled=true`
+  - `GitHubAccess__ClientId`
+  - `GitHubAccess__ClientSecret` (Leo enters it; lives only in Render)
+  - `GitHubAccess__CallbackUrl`
+  - `GitHubAccess__Repository=llevintza/credit-desk-analytics`
+  - `GitHubAccess__IntakeRepository=llevintza/credit-desk-analytics-access`
+  - `GitHubAccess__ReturnUrls__0=https://llevintza.github.io/credit-desk-analytics/`
+  - `GitHubAccess__ReturnUrls__1=<Render SPA origin with trailing slash, if used>`
+- **Pages / SPA build defines** (after changing either, redeploy Pages):
+  - `DESK_GITHUB_ACCESS_ENABLED=true`
+  - `DESK_REPO_ACCESS_REQUEST_URL` = the intake form URL
+  - `DESK_REPO_URL=https://github.com/llevintza/credit-desk-analytics`
+
+To check it works, use an incognito window signed in to a GitHub account that isn't a collaborator. Clicking **View on GitHub** should show the "CDA repo access" consent screen, then the request form. On the site, the button should now say **Request GitHub repo access**.
+
+**Not** the in-app "Request a demo account" flow ([ADR-0029](../adr/0029-demo-access-requests.md)): that creates a time-limited app login. This flow only asks for GitHub collaborator access to the source repo.
