@@ -1,0 +1,175 @@
+# ADR-0037: Observability backend and conventions: OpenTelemetry over OTLP push to a managed free tier
+
+- **Status:** Proposed
+- **Date:** 2026-11-16
+- **Phase / PR:** `feat/696-otel-backend` (#696, epic #691; not a §15 phase)
+
+## Context
+
+The only telemetry today is the API's console log on Render, kept for a short time, with no traces and no metrics. Leo's standing preference (epic #691, item 3) is OpenTelemetry end to end: logs, traces and metrics from every backend, into one free-tier backend with dashboards. This ADR picks that backend and fixes the conventions the API follows. The frontend (#697) and first-party usage metrics (#698) build on it.
+
+The forces:
+
+- **Free tiers only** (root AGENTS.md). The API runs on Render's free plan, which sleeps after about 15 minutes idle. Anything that has to stay up to receive or scrape telemetry would need a paid always-on host.
+- **No PII and no secrets leave the process** (README §7.3): emails, names and generated passwords never go into logs, and the GA relay's and GitHub check's URLs carry an API secret or a visitor's GitHub login in the query string.
+- **Telemetry must be fully off** in local runs, CI and tests, with no exporter registered and no network calls.
+- **Configuration only through the standard SDK variables** `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL`, set by Leo in the Render dashboard.
+- **Independent of the slice refactor** (ADR-0036, #692–#695): the per-slice handler span is wiring for #694.
+
+## Options considered
+
+1. **Grafana Cloud Free, OTLP push from the SDK.** The API's OTel SDK exports OTLP/HTTP straight to the stack's managed OTLP gateway (metrics into Mimir, logs into Loki, traces into Tempo). No collector and no Prometheus server to run; dashboards in Grafana; Frontend Observability (Faro) for #697.
+2. **Honeycomb Free.** Excellent trace exploration; metrics are data points without Grafana-style dashboards.
+3. **New Relic Free.** One 100 GB ingest pool for every signal; one full-platform user.
+4. **Axiom Personal.** Generous ingest; event-store first, with metrics and dashboards secondary.
+5. **Self-hosted** (OTel Collector + Prometheus/Loki/Tempo + Grafana). $0 licence, but it needs an always-on host to receive pushes or to scrape. Render's free plan sleeps, so this is ruled out unless that changes.
+
+## Evaluation
+
+### Free tiers, read from each vendor's own pricing page on 2026-11-16
+
+| | Grafana Cloud Free | Honeycomb Free | New Relic Free | Axiom Personal | Self-hosted |
+|---|---|---|---|---|---|
+| Source (read 2026-11-16) | https://grafana.com/pricing/ | https://www.honeycomb.io/pricing | https://newrelic.com/pricing | https://axiom.co/pricing | — |
+| Metrics | 10k active series per month | up to 100M data points per month | in the 100 GB pool | in the 500 GB/mo loading compute | unlimited, own disk |
+| Logs | 50 GB ingested per month | events: up to 20M per month | 100 GB data ingest per month, all data types | 500 GB/mo data loading compute, 25 GB storage | own disk |
+| Traces | 50 GB ingested per month | (same 20M events) | (same 100 GB) | (same) | own disk |
+| Retention | 14 days for metrics, logs, traces | not stated on the pricing page | "at least 8 days" | 30 days | own choice |
+| Users | 3 active users per month | not tied to the free plan on the page | 1 full platform user, unlimited basic users | not stated | own |
+| Card needed / expiry | no card; "Always free" | card not stated; "free forever" | no card; "perpetual free tier" | no card; "Permanent" | — |
+| OTLP push, no collector | yes: OTLP gateway, the SDK appends `/v1/{signal}` to `OTEL_EXPORTER_OTLP_ENDPOINT` ([docs](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/), read 2026-11-16) | yes ("OpenTelemetry Support") | yes | yes ("OTel" integration) | needs a collector or Prometheus host |
+| Dashboards for metrics | Grafana | weak | yes | basic | Grafana |
+| Frontend RUM for #697 | Frontend Observability, 50k sessions/month free | no | browser agent | no | Faro receiver to host |
+| Always-on host needed | no | no | no | no | **yes** (ruled out) |
+
+Honeycomb's and New Relic's pages were read with the web fetch tool. Grafana's two pages and Axiom's could not be resolved by this machine's DNS on the day, so they were read with Node's `fetch` from a container with a public resolver, stripped to plain text and searched. The numbers above are quoted from the pages as read.
+
+**Over a free limit:** Grafana, New Relic and Axiom state that no card is needed (Honeycomb's page doesn't say), so going over loses data for the rest of the month; it never costs money. New Relic says ingest stops until the next month. That bounds the worst case of a mistake in the budgets below to missing telemetry.
+
+### Series budget (Grafana's binding limit: 10k active series)
+
+A series is one label set of one metric: one per counter or gauge point, and for a histogram one per bucket (with `+Inf`) plus `_sum` and `_count`. The API's resource has no `service.instance.id` (§3), so a cold start on Render does not start a fresh set of series.
+
+**Measured.** `TelemetryTests.The_metric_series_fit_the_free_tier_budget` drives a pass over the API through the real pipeline (an in-memory exporter next to OTLP) and counts the exported points: **264 to 276 series** over two runs (276: `Microsoft.AspNetCore.Hosting` 170, `Microsoft.AspNetCore.RateLimiting` 38, `System.Net.Http` 35, `System.Runtime` 31, `Levisoft.CreditDesk` 2; 12 route-status label sets reached × 14 series is most of the hosting count).
+
+**Worst case, by arithmetic** (every route answering every status it can):
+
+| Meter | Instruments and labels | Series |
+|---|---|---|
+| `Microsoft.AspNetCore.Hosting` | `http.server.request.duration` (11 bounds → 14 series per label set) × label sets: the 204 route-status pairs pinned in `OpenApiResponsesTests`, + a 500 on each of the ~43 operations, + ~10 for the fallbacks and unmatched paths = 257 × 14 | 3,598 |
+| | `http.server.active_requests` (method × scheme) | ~10 |
+| `Microsoft.AspNetCore.RateLimiting` | lease and queue histograms (default 14 bounds → 17) and counters per policy, 7 policies | ~150 |
+| `Microsoft.AspNetCore.Diagnostics` | `aspnetcore.diagnostics.exceptions` per exception type and handler result | ~10 |
+| `System.Net.Http` (HttpClient) | request duration (17) × 3 hosts (GitHub API, GitHub web, GA) × ~3 statuses, + connection gauges | ~170 |
+| `System.Runtime` | GC, JIT, thread pool, memory, CPU gauges and counters | ~35 |
+| `Levisoft.CreditDesk` | logins 6 outcomes + grid queries 3 formats × 2 cache + exports 4 + access requests 21 (action, outcome) | 37 |
+| **Total** | | **~4,010 (40% of 10k)** |
+
+The budget for the API is **4,000** series (the test fails above it), which leaves 6,000 for the frontend (#697) and usage metrics (#698). Left out on purpose: `Microsoft.AspNetCore.Routing` and `Kestrel` (they repeat the route and connection labels), and Npgsql's own meter (its pool-name label is the connection string minus the password: the database host and user, which do not belong in a label). The realistic count is lower: most routes only ever answer two or three statuses.
+
+### Sampling ratio
+
+`OTEL_TRACES_SAMPLER_ARG`, default **1** (keep every root trace), behind a parent-based sampler. Only `/api` requests are traced; `/health` (the platform probe) never; `/health/db` at 1% of its own traces; static files and the SPA fallback never, because they are anonymous and not rate-limited, so tracing them would let anyone spend the quota.
+
+**Measured span size.** A k6 run against a local API exporting to `perf/otel-overhead.mjs sink`: the sink counted the OTLP/HTTP protobuf bodies the API sent while `perf/positions.js` ran (one user, MISS and HIT scenarios, every request traced):
+
+| Run | Requests | `/v1/traces` bytes | Bytes per request | `/v1/logs` | `/v1/metrics` |
+|---|---:|---:|---:|---:|---:|
+| head-on-1 (cold cache, more MISS work) | 21,326 | 25,585,705 | 1,200 | 2,681 B in 2 batches | 11,486 B in 1 export |
+| head-on-2 (warm) | 44,771 | 41,353,716 | 924 | 2,681 B in 2 batches | 11,413 B in 1 export |
+
+A request is its server span plus its Npgsql spans (none on a cache hit).
+
+**Arithmetic.** 50 GB a month at the measured worst 1.2 KB per traced request is about **41.7 million** traced requests a month, about **16** requests a second around the clock. The API's own limits cap a single account at 60 requests a minute and logins at 5 a minute per address. A demo at that scale is two to three orders of magnitude below it, so the default keeps every trace. If a month ever approaches the limit, lowering `OTEL_TRACES_SAMPLER_ARG` (for example to 0.25) is a dashboard change with no release.
+
+### Overhead (local, telemetry off vs on)
+
+| | main (`cd74aa5`) | this PR, telemetry off | this PR, telemetry on (local sink) |
+|---|---:|---:|---:|
+| `dotnet publish` output without `wwwroot` (= image layer growth, uncompressed) | 11,608 KB | 12,692 KB (**+1,084 KB**: nine OpenTelemetry/Npgsql.OpenTelemetry DLLs and `System.Diagnostics.DiagnosticSource.dll`) | same |
+| Start to first `/health` 200, median of 9 (run 1 / run 2) | 390 / 279 ms | 358 / 300 ms | 345 / 342 ms |
+| min–max (run 2) | 270–345 ms | 273–320 ms | 327–406 ms |
+| Exported per start (logs + metrics) | — | nothing | 5.4 KB logs, 6.2 KB metrics |
+
+Telemetry off costs nothing measurable at start (the run-to-run spread is larger than the difference); on, it adds about 40–60 ms to a cold start, against the 30–60 s the free plan's wake-up already takes.
+
+```
+node perf/otel-overhead.mjs startup --dll <main publish>/Desk.Api.dll --runs 9
+node perf/otel-overhead.mjs startup --dll <PR publish>/Desk.Api.dll --runs 9
+node perf/otel-overhead.mjs startup --dll <PR publish>/Desk.Api.dll --runs 9 --otlp
+du -sk <main publish> <PR publish>    # wwwroot removed from both
+```
+
+**k6 budgets with telemetry off** (README §10: p95 ≤ 150 ms MISS, ≤ 15 ms HIT): the CI `budgets` run (`perf/positions.js`, 1 VU, 30 s per scenario) on a local compose stack seeded at `--scale 1.0`, the API from each publish in the `aspnet:10.0` image on the compose network, per-user rate limits raised for the run. Round 1 ran on a cold database right after the seed and is noise (main itself crossed the All-preset MISS threshold, 150.1 ms); round 2 is warm:
+
+| p95, round 2 (warm) | main | this PR, telemetry off | this PR, telemetry on | Budget |
+|---|---:|---:|---:|---:|
+| MISS, Risk preset, whole book | 20.8 ms | 19.1 ms | 20.9 ms | ≤ 150 ms |
+| HIT, Risk preset | 0.9 ms | 0.9 ms | 0.9 ms | ≤ 15 ms |
+| MISS, All preset, whole book | 54.2 ms | 52.9 ms | 60.0 ms | ≤ 150 ms |
+| checks passed / failed | 90,907 / 0 | 91,292 / 0 | 92,114 / 0 | |
+
+| p95, round 1 (cold, for the record) | main | off | on |
+|---|---:|---:|---:|
+| MISS Risk / HIT Risk / MISS All | 47.5 / 2.1 / 150.1 ms | 67.2 / 4.2 / 166.2 ms | 57.7 / 3.0 / 90.4 ms |
+
+**No regression with telemetry off.** With it on, every request traced, the All-preset MISS p95 rose by about 6 ms (11%), well inside the budget.
+
+```
+docker run --rm -i --network <stack>_default --env-file <k6 vars> -e BASE_URL=http://api:8080 \
+  ghcr.io/grafana/k6:2.3.0@sha256:2dd4756e… run --quiet - < perf/positions.js
+node perf/otel-overhead.mjs sink --port 4318     # the "on" runs: OTEL_EXPORTER_OTLP_ENDPOINT=http://sink:4318, http/protobuf
+```
+
+**How to reproduce:** see the commands under each table above (`perf/otel-overhead.mjs`, `perf/positions.js`), local compose stack only, `SEED=42 --scale 1.0`, Apple silicon laptop, colima; Postgres 17 from `deploy/ci-images/postgres`.
+
+## Decision
+
+**Grafana Cloud Free, with the API's OpenTelemetry SDK pushing OTLP/HTTP straight to the stack's OTLP gateway: no collector, no Prometheus server, nothing scraped and nothing hosted.** That settles the Prometheus push/pull question: push to a managed endpoint.
+
+### 1. Packages (all stable, pinned)
+
+`OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `OpenTelemetry.Instrumentation.AspNetCore`, `OpenTelemetry.Instrumentation.Http` and `OpenTelemetry.Instrumentation.Runtime` at 1.21.0, and `Npgsql.OpenTelemetry` 10.0.3 (matching Npgsql 10.0.3). No AOT or trimming settings exist, and none are added.
+
+**Npgsql instrumentation, not EF Core's.** `OpenTelemetry.Instrumentation.EntityFrameworkCore` is still prerelease (1.21.0-beta.1 on 2026-11-16). Npgsql's own `ActivitySource` already traces every command the app sends, through EF Core, Dapper and raw `NpgsqlCommand` alike (the grid, insights and export reads don't go through EF Core at all), so EF Core spans would only add a duplicate parent span per query. Npgsql records the SQL text but never parameter values, and all client input is a parameter (the SQL-safety rule), so no client value reaches a span.
+
+### 2. Configuration
+
+Only the standard variables. `OTEL_EXPORTER_OTLP_ENDPOINT` unset or blank means **off**: `AddDeskTelemetry` registers no tracer, meter or logger provider and no exporter (local, CI, tests; `TelemetryTests.Nothing_is_registered_or_exported_when_the_endpoint_is_unset`). `OTEL_EXPORTER_OTLP_HEADERS` carries the token and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` matches the gateway. The values live only in the Render dashboard; `render.yaml` is unchanged, because a Blueprint sync keeps dashboard variables the file omits. The sampler ratio uses the spec's own `OTEL_TRACES_SAMPLER_ARG`.
+
+### 3. Resource
+
+`service.name=levisoft.creditdesk.api`, `service.namespace=levisoft`, `service.version` = `APP_VERSION` (the value `/health` reports, `dev` when unset), and `deployment.environment` plus its current semantic-convention name `deployment.environment.name` (the ASP.NET Core environment, lower case: `production`). No `service.instance.id`: one instance runs, and a new id per cold start would multiply the series.
+
+### 4. Metrics
+
+The standard meters listed in the budget (ASP.NET Core hosting, diagnostics and rate limiting; HttpClient; runtime), the server duration histogram cut to 11 bounds (0.005–10 s; the README §10 budgets sit between 0.1 and 2.5 s), and a `Levisoft.CreditDesk` meter from `IMeterFactory`:
+
+| Counter | Labels (closed sets only) |
+|---|---|
+| `creditdesk.logins` | `outcome`: success, wrong_password, unknown_account, locked_out, not_allowed, rate_limited |
+| `creditdesk.grid.queries` | `format`: json, msgpack, rowjson; `cache`: hit, miss |
+| `creditdesk.exports` | `outcome`: completed, user_busy, full, timed_out |
+| `creditdesk.access_requests` | `action`: submit, approve, reject; `outcome`: the names the handlers log, anything else `other` |
+
+**Labels are route templates and enum outcomes only, never a user, portfolio, email or request value.** A unit test scans the access-request handlers for outcome literals, so a new outcome must join the allow-list or it is counted as `other`.
+
+### 5. Traces
+
+ASP.NET Core (server spans named `METHOD /route/{template}` with `http.route`), HttpClient and Npgsql, behind `ParentBased(TraceIdRatio(OTEL_TRACES_SAMPLER_ARG))`, with the path scope of the evaluation above. Query strings are redacted by both instrumentations (the SDK default since 1.11, pinned by a test): `url.query` reads `?token=Redacted`, so the GA relay's `api_secret` and the GitHub check's `creator=<login>` never reach a span. Exceptions are not recorded on spans.
+
+**Handler spans (ADR-0036, #694):** the `Levisoft.CreditDesk` `ActivitySource` (`TelemetrySetup.Handlers`) is registered with the tracer now. The slice pipeline or endpoint filter that #694 adds starts one activity per handler on it, with no telemetry change. This PR adds no filter, so it stays independent of #692.
+
+### 6. Logs
+
+`ILogger` goes to the OTLP log exporter through the SDK's logger provider; no new logging library. Trace and span ids are attached by the SDK. The JSON console sink stays for Render. The **template** is exported, never the formatted message, and `LogRedaction` (a processor ahead of the exporter) replaces the value of every attribute named `Email`, `User`, `UserName`, `UserId`, `Admin` or `Login`, and of any string attribute containing `@`, with `[redacted]`. Today's console logs keep their current content; this ADR does not change what goes to Render. Generated passwords are never logged anywhere (a test approves a demo request with telemetry on and finds neither the password nor the email in any exported span or log).
+
+## Consequences
+
+- Leo gets traces, metrics and logs for the API in Grafana Cloud as soon as the three variables are set; nothing changes until then.
+- Telemetry stays off in local runs, CI and tests, so the suites, the budgets and the e2e stack run as before.
+- The API depends on six more packages (+1,084 KB in the image, measured above); OpenTelemetry's .NET packages are stable and Dependabot bumps them with the rest.
+- A new structured-log key that carries personal data must be added to `LogRedaction.PersonalKeys`, or its value is exported (only values with an `@` are caught without it). Reviewers check new log templates for that.
+- The 50 GB trace and log quotas are far above the API's traffic; the series budget is the one to watch, and the test pins it.
+- Revisit when: the series count nears 4,000 (drop a histogram's label or bounds), a second instance runs (add `service.instance.id`), the free tier changes, or Render becomes always-on (a collector becomes possible).
+- **Owner step (Leo):** create the Grafana Cloud stack and an OTLP token (Connections → OpenTelemetry), set `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` in the Render dashboard, then confirm API traces, metrics and logs in Grafana. Agents never touch production.
