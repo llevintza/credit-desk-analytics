@@ -35,7 +35,7 @@ The forces:
 | Logs | 50 GB ingested per month | events: up to 20M per month | 100 GB data ingest per month, all data types | 500 GB/mo data loading compute, 25 GB storage | own disk |
 | Traces | 50 GB ingested per month | (same 20M events) | (same 100 GB) | (same) | own disk |
 | Retention | 14 days for metrics, logs, traces | not stated on the pricing page | "at least 8 days" | 30 days | own choice |
-| Users | 3 active users per month | not tied to the free plan on the page | 1 full platform user, unlimited basic users | not stated | own |
+| Users | 3 active Grafana (visualization) users per month | not tied to the free plan on the page | 1 full platform user, unlimited basic users | not stated | own |
 | Card needed / expiry | no card; "Always free" | card not stated; "free forever" | no card; "perpetual free tier" | no card; "Permanent" | — |
 | OTLP push, no collector | yes: OTLP gateway, the SDK appends `/v1/{signal}` to `OTEL_EXPORTER_OTLP_ENDPOINT` ([docs](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/), read 2026-11-16) | yes ("OpenTelemetry Support") | yes | yes ("OTel" integration) | needs a collector or Prometheus host |
 | Dashboards for metrics | Grafana | weak | yes | basic | Grafana |
@@ -48,11 +48,14 @@ The forces:
 |---|---|---|
 | Honeycomb pricing | https://www.honeycomb.io/pricing | the web fetch tool |
 | New Relic pricing | https://newrelic.com/pricing | the web fetch tool |
-| Grafana Cloud pricing | https://grafana.com/pricing/ | Node `fetch` in a container with a public resolver |
-| Grafana Cloud OTLP setup | https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/ | Node `fetch` in a container with a public resolver |
-| Axiom pricing | https://axiom.co/pricing | Node `fetch` in a container with a public resolver |
+| Grafana Cloud pricing | https://grafana.com/pricing/ | the web fetch tool (re-read) |
+| Grafana Cloud OTLP setup | https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/ | the web fetch tool (re-read) |
+| Axiom pricing | https://axiom.co/pricing | the web fetch tool (re-read) |
 
-The fetch tool failed on Grafana's and Axiom's hosts with a DNS error (`getaddrinfo ENOTFOUND`): the local resolver could not resolve them that day, though it resolved others. Nothing blocked the request; the name lookup failed. Each page was fetched once over HTTPS, read-only, its HTML stripped to plain text and searched for the free-tier lines. The numbers above are quoted from the pages as read. Whether that route is acceptable for docs is Helms's call (A-705-7). If not, the three rows can be re-read with the fetch tool once DNS resolves, or with a vendor-domain-restricted search as ADR-0038 did.
+Every page above was read with the web fetch tool, and nothing in this ADR comes from a shell-side HTTP client. Helms ruled on A-705-7 that an earlier read of the last three rows, made from a container, broke the no-web-from-a-shell rule, so they were read again with the fetch tool on the same day. Every number in the table matched. The re-read added two corrections:
+
+- Grafana's "3 active users per month" is the Grafana Visualization card's limit, not a whole-stack seat count.
+- The OTLP page recommends direct SDK export "for non-production observability … or when it isn't possible to deploy an OpenTelemetry Collector distribution", and a collector (Alloy) for production. The decision below accepts that trade-off.
 
 **Over a free limit:** Grafana, New Relic and Axiom state that no card is needed (Honeycomb's page doesn't say), so going over loses data for the rest of the month; it never costs money. New Relic says ingest stops until the next month. That bounds the worst case of a mistake in the budgets below to missing telemetry.
 
@@ -136,6 +139,15 @@ node perf/otel-overhead.mjs sink --port 4318     # the "on" runs: OTEL_EXPORTER_
 ## Decision
 
 **Grafana Cloud Free, with the API's OpenTelemetry SDK pushing OTLP/HTTP straight to the stack's OTLP gateway: no collector, no Prometheus server, nothing scraped and nothing hosted.** That settles the Prometheus push/pull question: push to a managed endpoint.
+
+Grafana's OTLP page recommends a collector (Alloy) for production and lists what direct SDK export gives up: transport reliability, metadata enrichment, and collector-side sampling, redaction and routing. That page names direct export for exactly our case, "when it isn't possible to deploy an OpenTelemetry Collector distribution": Render's free plan sleeps, and there is no always-on host to run one. Each gap is covered in the process or accepted:
+
+- **Sampling:** the ratio sampler and path scope (§5).
+- **Redaction:** `SpanScrubber` and `LogRedaction`, which run before export (§5, §6).
+- **Enrichment:** the resource attributes (§3).
+- **Transport:** the SDK's batching and retry. A batch lost when the instance sleeps or restarts is lost, and missing telemetry is the accepted worst case.
+
+A collector becomes the choice when an always-on host exists (Revisit, below).
 
 ### 1. Packages (all stable, pinned)
 
