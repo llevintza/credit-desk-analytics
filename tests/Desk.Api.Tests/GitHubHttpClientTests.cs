@@ -206,6 +206,22 @@ public class GitHubHttpClientTests
         Assert.Equal("http://localhost:9/gh/api/user", handler.Requests[1].Uri.ToString());
     }
 
+    [Fact]
+    public void No_type_that_carries_the_secret_or_a_user_token_prints_it_from_ToString()
+    {
+        var settings = new GitHubAccessSettings { ClientId = "client-id", ClientSecret = "s3cr3t-value" };
+        Assert.DoesNotContain("s3cr3t-value", settings.ToString(), StringComparison.Ordinal);
+
+        // A record's compiler-generated ToString() lists every property; the token request/response must not be one.
+        var carriers = new[] { typeof(GitHubAccessSettings) }
+            .Concat(typeof(GitHubHttpClient).GetNestedTypes(System.Reflection.BindingFlags.NonPublic))
+            .Where(type => type.GetProperties().Any(p => p.Name.Contains("Token", StringComparison.Ordinal)
+                || p.Name.Contains("Secret", StringComparison.Ordinal)))
+            .ToList();
+        Assert.Equal(3, carriers.Count); // the settings, the token response, the revoke request
+        Assert.All(carriers, type => Assert.Null(type.GetMethod("<Clone>$")));
+    }
+
     private static GitHubHttpClient Client(StubHandler handler) => new(new HttpClient(handler), Options);
 
     private static HttpResponseMessage Json(string body) =>

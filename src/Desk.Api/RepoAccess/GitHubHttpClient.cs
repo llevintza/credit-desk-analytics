@@ -151,9 +151,19 @@ public sealed class GitHubHttpClient(HttpClient http, GitHubAccessSettings optio
         }
     }
 
-    private sealed record RevokeRequest([property: JsonPropertyName("access_token")] string AccessToken);
+    // Classes, not records: a record's generated ToString() prints every property, so any log line, exception message
+    // or debugger display that formats one would write the user token. The test pins that no nested type is a record.
+    private sealed class RevokeRequest(string accessToken)
+    {
+        [JsonPropertyName("access_token")]
+        public string AccessToken { get; } = accessToken;
+    }
 
-    private sealed record TokenResponse([property: JsonPropertyName("access_token")] string? AccessToken);
+    private sealed class TokenResponse
+    {
+        [JsonPropertyName("access_token")]
+        public string? AccessToken { get; init; }
+    }
 
     private sealed record UserResponse(
         [property: JsonPropertyName("login")] string? Login,
