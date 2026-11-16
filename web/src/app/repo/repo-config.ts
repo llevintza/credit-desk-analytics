@@ -12,19 +12,11 @@ export interface RepoConfig {
   githubAccessEnabled: boolean;
 }
 
-/** Build defines are strings when present; missing (older builds / tests) become ''. */
-export function defineString(value: string | undefined): string {
-  return typeof value === 'string' ? value : '';
-}
-
+/** Every build defines the three (angular.json `define`; a CLI `--define` merges with them), so there is no fallback. */
 export function readRepoConfig(
-  repoUrl: string = defineString(typeof DESK_REPO_URL !== 'undefined' ? DESK_REPO_URL : undefined),
-  requestUrl: string = defineString(
-    typeof DESK_REPO_ACCESS_REQUEST_URL !== 'undefined' ? DESK_REPO_ACCESS_REQUEST_URL : undefined,
-  ),
-  enabled: string = defineString(
-    typeof DESK_GITHUB_ACCESS_ENABLED !== 'undefined' ? DESK_GITHUB_ACCESS_ENABLED : undefined,
-  ),
+  repoUrl: string = DESK_REPO_URL,
+  requestUrl: string = DESK_REPO_ACCESS_REQUEST_URL,
+  enabled: string = DESK_GITHUB_ACCESS_ENABLED,
 ): RepoConfig {
   return {
     repoUrl: repoUrl.trim(),

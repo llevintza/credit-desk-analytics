@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { shouldBootstrapAfterHandoff } from './boot-handoff';
+import { describe, expect, it, vi } from 'vitest';
+import { bootUnlessHandedOff } from './boot-handoff';
 
-describe('shouldBootstrapAfterHandoff (ADR-0035)', () => {
+describe('bootUnlessHandedOff (ADR-0035)', () => {
   it('skips bootstrap when the callback fragment was consumed', () => {
-    expect(shouldBootstrapAfterHandoff(true)).toBe(false);
+    const start = vi.fn();
+    bootUnlessHandedOff(() => true, start);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('bootstraps when there was no GitHub handoff fragment', () => {
-    expect(shouldBootstrapAfterHandoff(false)).toBe(true);
+    const start = vi.fn();
+    bootUnlessHandedOff(() => false, start);
+    expect(start).toHaveBeenCalledOnce();
   });
 });

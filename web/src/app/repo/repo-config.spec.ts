@@ -1,15 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defineString, readRepoConfig } from './repo-config';
-
-describe('defineString', () => {
-  it('keeps a string define', () => {
-    expect(defineString('https://github.com/o/r')).toBe('https://github.com/o/r');
-  });
-
-  it('turns a missing define into an empty string', () => {
-    expect(defineString(undefined)).toBe('');
-  });
-});
+import { readRepoConfig } from './repo-config';
 
 describe('readRepoConfig', () => {
   it('defaults to a plain repo link with the check off', () => {
