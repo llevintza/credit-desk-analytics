@@ -522,6 +522,29 @@ public sealed class LimitsTests(PostgresApiFactory api)
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/me", Ct)).StatusCode);
     }
 
+    [Fact]
+    public async Task Api_health_never_opens_a_database_connection()
+    {
+        // #689: the SPA's probe is as static as /health (README §7.2). Signed out or with a bearer token it reads no
+        // table and loads no key ring, so neither a cold start nor a burst of probes can wake the database.
+        await using var host = api.WithSettings(("RATE_LIMIT_PER_USER_BURST", "1"), ("RATE_LIMIT_PER_USER_PER_MIN", "1"));
+        var client = PostgresApiFactory.NewClient(host);
+        var user = await api.CreateUserAsync();
+        var token = (await PostgresApiFactory.LoginAsync(api.NewClient(), user.Email!)).AccessToken;
+        var before = api.ConnectionsOpened(host);
+        for (var i = 0; i < 10; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+            if (i % 2 == 1)
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var res = await client.SendAsync(req, Ct);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.False((await res.Content.ReadFromJsonAsync<HealthResponse>(Ct))!.Maintenance);
+        }
+        Assert.Equal(before, api.ConnectionsOpened(host));
+        Assert.Equal(0, api.ConnectionsOpened(host));
+    }
+
     [Theory]
     [InlineData("/api/health", true)]
     [InlineData("/api/health/", true)]
