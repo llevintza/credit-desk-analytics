@@ -22,8 +22,12 @@ public sealed class RepoAccessService(IGitHubClient gitHub, GitHubAccessSettings
 
         try
         {
-            var user = await gitHub.GetUserAsync(token, cancellationToken);
-            if (await gitHub.CanSeeRepositoryAsync(token, options.Repository, cancellationToken))
+            // Independent round trips, so they run together: one GitHub latency less on every check.
+            var userTask = gitHub.GetUserAsync(token, cancellationToken);
+            var canSeeTask = gitHub.CanSeeRepositoryAsync(token, options.Repository, cancellationToken);
+            await Task.WhenAll(userTask, canSeeTask);
+            var user = await userTask;
+            if (await canSeeTask)
                 return new RepoAccessVerdict(user.Login, user.Id, RepoAccessState.Collaborator);
 
             var requests = await gitHub.ListAccessRequestsAsync(token, options.IntakeRepository, user.Login, cancellationToken);

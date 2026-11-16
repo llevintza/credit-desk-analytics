@@ -42,6 +42,20 @@ public class RepoAccessServiceTests
     }
 
     [Fact]
+    public async Task The_user_and_repo_lookups_run_concurrently()
+    {
+        // /user answers only once the repo lookup has started: run one after the other, this would never finish.
+        var repoStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gitHub = new FakeGitHubClient { CanSee = true, UserWaitsFor = repoStarted.Task, OnRepo = repoStarted.SetResult };
+
+        var verdict = await new RepoAccessService(gitHub, Options)
+            .CheckAsync("code", "cb", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(RepoAccessState.Collaborator, verdict!.State);
+    }
+
+    [Fact]
     public async Task The_token_is_revoked_even_when_a_GitHub_call_fails()
     {
         var gitHub = new FakeGitHubClient { UserFailure = new GitHubException("boom") };
@@ -146,15 +160,21 @@ public class RepoAccessServiceTests
             return Task.FromResult(Token);
         }
 
-        public Task<GitHubUser> GetUserAsync(string userToken, CancellationToken cancellationToken)
+        public Task? UserWaitsFor { get; init; }
+        public Action? OnRepo { get; init; }
+
+        public async Task<GitHubUser> GetUserAsync(string userToken, CancellationToken cancellationToken)
         {
             Calls.Add($"user:{userToken}");
-            return UserFailure is null ? Task.FromResult(Ada) : Task.FromException<GitHubUser>(UserFailure);
+            if (UserWaitsFor is not null)
+                await UserWaitsFor;
+            return UserFailure is null ? Ada : throw UserFailure;
         }
 
         public Task<bool> CanSeeRepositoryAsync(string userToken, string repository, CancellationToken cancellationToken)
         {
             Calls.Add($"repo:{userToken}:{repository}");
+            OnRepo?.Invoke();
             return Task.FromResult(CanSee);
         }
 
