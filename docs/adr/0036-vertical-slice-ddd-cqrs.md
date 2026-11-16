@@ -1,0 +1,291 @@
+# ADR-0036: Target architecture: Vertical Slice + DDD + CQRS, plain DI handlers (no mediator), ArchUnitNET enforcement
+
+- **Status:** Proposed
+- **Date:** 2026-11-16
+- **Phase / PR:** epic #691, story #692 (`docs/692-adr-0036-vsa-ddd-cqrs`)
+
+## Context
+
+Today a feature is split by layer. `src/Desk.Api/<Area>` holds the endpoints (71 `.cs` files, 7.8k lines) and `src/Desk.Data/<Area>` holds the SQL, EF and repositories (85 files, 16.8k lines, about 12k of them migrations). To follow one use case, for example "submit an access request", you open `Desk.Api/AccessRequests`, `Desk.Data/App`, `Desk.Data/Auth` and `Program.cs`. Leo (2026-11-15, epic #691) wants Vertical Slice Architecture with DDD and CQRS as the standing pattern for this and every future .NET product, under the `Levisoft.<Product>.<Component>` root namespace.
+
+Constraints this ADR must respect:
+
+- **Behaviour does not move with the files.** Every rule in epic #691's "Rules that do not change" list survives: the SQL whitelist, ADR-0021 entitlements and `EntitlementArchitectureTests`, OpenAPI metadata (ADR-0019), `CancellationToken`, `decimal` money, no DDL at start-up, rate limits, cache-first reads, the free tiers, the review gate and coverage.
+- **Free tiers.** One Render free instance and one Neon Free project (1 GB, seed cap ~700 MB). There is no second database or broker.
+- **Other callers of the read handlers.** `Desk.Mcp` local-DB mode runs the API's own read endpoints in-process on the TestHost (ADR-0031 amendment, #558), so it goes through the HTTP pipeline. Hosted services (audit and retention purges, access alerts) call data code directly.
+- **The coverlet filter is `[Desk.*]*`** (root `AGENTS.md`, `ci.yml`), so a `Levisoft.*` assembly would silently drop out of coverage. The rename has to widen the filter first.
+
+This ADR decides points 1–7 of #692. It is docs plus two measurements. Nothing under `src/` changes here.
+
+## Decision table
+
+| # | Question | Decision | Section |
+|---|---|---|---|
+| 1 | Solution layout | Baseline with **one `Levisoft.CreditDesk.Features` project** (bounded contexts are folders). One project per context was measured and rejected: clean build +49%, no-op +68%, no incremental gain | [§1](#1-solution-layout) |
+| 2 | CQRS split | Commands: one EF Core aggregate, one `SaveChanges`, domain events dispatched in-process after the save. Queries: Dapper or `AsNoTracking` projections to DTOs; `GridSqlBuilder` stays the read side. **No separate read database or tables** | [§2](#2-cqrs-split) |
+| 3 | Mediator | **(a) none: plain handler classes from DI, called by the endpoint.** Cross-cutting concerns become endpoint filters, a parameter binder and the DbContext. (b) the MIT source-generated mediator is the named fallback. (c) Wolverine and (d) MediatR are rejected | [§3](#3-mediator) |
+| 4 | Enforcement | **ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in a new `Levisoft.CreditDesk.Architecture.Tests` project. `EntitlementArchitectureTests` and its allowlist are kept and extended | [§4](#4-enforcement) |
+| 5 | Carried-over rules | Each rule has a named home and a test or review check | [§5](#5-where-each-carried-over-rule-lives) |
+| 6 | Conventions and scaffold | Naming, one public type per file, `internal` by default, plus the `levisoft-slice` `dotnet new` item template (in this PR under `templates/vsa-slice/`) | [§6](#6-conventions-and-scaffold) |
+| 7 | Migration plan | `[workflows]` coverage-filter widening PR → #693 rename → `[workflows]` rules PR → #694 AccessRequests pilot plus the architecture tests → #695 one PR per context. Each step lists the governed files it touches | [§7](#7-migration-plan) |
+
+---
+
+## 1. Solution layout
+
+### Options considered
+
+1. **Horizontal (today):** `Desk.Api` (endpoints) → `Desk.Data` (everything else). The control.
+2. **Baseline from #692, one Features project:**
+   ```
+   src/
+     Levisoft.CreditDesk.Api/             host only: Program.cs, composition, middleware, auth wiring, health, limits
+     Levisoft.CreditDesk.Features/        the slices; one folder per bounded context
+       <Context>/
+         Domain/                          aggregates, value objects, domain events, invariants (no EF/Dapper/ASP.NET/Npgsql)
+         Contracts/                       the context's published read interfaces and DTOs (the only cross-context surface)
+         Persistence/                     EF model configuration for this context's aggregates
+         <UseCase>/                       <UseCase>.Endpoint.cs / .Command.cs | .Query.cs / .Handler.cs / .Validator.cs / .Response.cs
+         <Context>Module.cs               Add<Context>(IServiceCollection), Map<Context>(IEndpointRouteBuilder)
+     Levisoft.CreditDesk.SharedKernel/    Result<T>/Error, Money, Entity/AggregateRoot, IDomainEvent, PortfolioScope, policy names
+     Levisoft.CreditDesk.Infrastructure/  DbContexts + migrations, Dapper connection factory, GridSqlBuilder + column catalog,
+                                          entitlement providers + MetaCache, domain-event dispatcher, OpenTelemetry setup (ADR-0037)
+     Levisoft.CreditDesk.Seeder/ .UserAdmin/ .Mcp/
+   tests/  mirror the slice paths (Levisoft.CreditDesk.Features.Tests/<Context>/<UseCase>/…), plus Architecture.Tests
+   ```
+3. **One project per bounded context:** `Levisoft.CreditDesk.Features.<Context>` × 14, each referencing Infrastructure and the contexts whose `Contracts/` it reads. The compiler then enforces the context boundary.
+
+Changes to the #692 baseline, with reasons:
+
+- **`Contracts/` and `Persistence/` folders per context.** Cross-context reads need a published surface (point 4, rule A1). EF mapping can't sit in `Domain/` (rule A2) or in Infrastructure, because Infrastructure must not reference Features.
+- **Entitlement providers and `MetaCache` go to Infrastructure, and `PortfolioScope` goes to SharedKernel.** They are cross-cutting. The slice sees only the value it is handed (§3, §5).
+- **The host keeps `Limits/`, `Hardening/` and the health endpoints.** These are pipeline concerns, not use cases.
+
+### Evaluation
+
+The same generated C# goes into all three layouts. That is 14 contexts × 7 use cases (5 queries and 2 commands, each with Endpoint, Query or Command, Handler, Validator and Response), plus `Domain/`, `Contracts/`, `Persistence/`, a module per context, a 60-column catalog, `GridSqlBuilder` and 20 migrations of 16 tables. The total is 630 `.cs` files and 18.1k lines, against today's 156 files and 24.6k lines (the migrations are denser today). Only the project boundaries change. The package versions match `src/Desk.Data/Desk.Data.csproj` (EF Core Relational 10.0.15, Npgsql EF 10.0.3, Dapper 2.1.89), and the repo's `global.json` and `Directory.Build.props` apply (net10.0, `TreatWarningsAsErrors`). The projects are generated under `perf/out/` (gitignored), never added to `CreditDesk.slnx` and never built by CI.
+
+| Criterion (median of 7, Debug, warm build servers) | Horizontal (2 projects) | **Features (4)** | Per-context (17) |
+|---|---:|---:|---:|
+| Clean build (`--no-incremental`) | 1.32 s | **1.38 s** | 2.05 s (+49% vs Features) |
+| No-op build | 0.60 s | **0.56 s** | 0.94 s (+68%) |
+| Body edit in one handler | 1.01 s | **0.97 s** | 0.98 s (±0) |
+| Contract edit (new public member on `PositionsSummary`) | 1.13 s | **1.03 s** | 1.04 s (±0) |
+| Boundary enforced by | review | ArchUnitNET (§4) | compiler + ArchUnitNET |
+| Projects to keep in sync (csproj, slnx, `InternalsVisibleTo`, CI classifier prefixes, coverage) | 2 | 4 | 17, plus one per new context |
+
+Calibration: the real `src/Desk.Api` + `Desk.Data` takes 2.51 s clean and 0.69 s no-op in the same session, so the prototype is the right order of magnitude.
+
+Per-context projects buy no incremental-build gain at this size. Reference assemblies already stop a body edit in the single Features project from rebuilding the host, and Roslyn compiles 630 files faster than MSBuild walks 13 extra project graphs. They cost about 0.7 s on every clean build and 0.4 s on every no-op build, on every developer and CI run. On top of that come 13 more csproj and slnx entries to keep in step with `ci-changes.mjs`, the coverage filters and `InternalsVisibleTo`. The boundary they enforce is enforced as well by an ArchUnitNET slice rule (§4, A1), at test time instead of compile time. Revisit if the Features project grows past roughly 3× today's size, or if a context needs its own deployable.
+
+**How to reproduce** (Apple M5, 10 cores, 32 GB, macOS 27.2, .NET SDK 10.0.401; other agents were sharing the machine, so the raw runs vary by up to 3×, which is why the table reports medians):
+
+```
+$ node perf/vsa-build-times/measure.mjs
+# vsa-build-times: Apple M5, 10 cores, 32 GB, darwin 27.2.0, .NET SDK 10.0.401
+# 14 contexts x 7 slices, 20 migrations, median of 7 runs, Debug, warm build servers
+
+| Layout | Projects | .cs files | .cs lines | Clean | No-op | Body edit (1 handler) | Contract edit (Positions) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| horizontal | 2 | 631 | 18098 | 1.32 s | 0.60 s | 1.01 s | 1.13 s |
+| features | 4 | 630 | 18082 | 1.38 s | 0.56 s | 0.97 s | 1.03 s |
+| per-context | 17 | 630 | 18082 | 2.05 s | 0.94 s | 0.98 s | 1.04 s |
+| calibration: real src/Desk.Api + Desk.Data | 2 | 156 | 24629 | 2.51 s | 0.69 s | n/a | n/a |
+```
+
+The script writes the raw runs to stderr. For example, per-context clean: `[4.31, 2.87, 2.35, 2.05, 1.66, 1.88, 1.54]`; Features clean: `[3.51, 2.74, 1.52, 1.38, 1.19, 1.34, 1.12]`.
+
+### Decision
+
+The #692 baseline with **one `Levisoft.CreditDesk.Features` project** and bounded contexts as folders, plus the `Contracts/` and `Persistence/` folders described above.
+
+---
+
+## 2. CQRS split
+
+### Options considered
+
+1. **One model for both sides** (today's mix of EF entities and Dapper repositories, chosen per call).
+2. **Logical CQRS on one database:** commands go through EF Core aggregates and queries through projections. Same schema, same connection string.
+3. **Physical CQRS:** a separate read store (a second database, or denormalised read tables kept up to date from domain events).
+
+### Evaluation
+
+| Criterion | 1. One model | **2. Logical CQRS** | 3. Separate read store |
+|---|---|---|---|
+| Neon storage | as today | as today | wide snapshot reads (the bulk of the 343 MB, ADR-0033) would need a second copy; the 700 MB seed cap has no room for one |
+| Consistency | immediate | immediate | eventual; needs an outbox or a projector, and a hosted worker on a free instance that sleeps |
+| Grid read path (ADR-0006, -0013, -0027) | Dapper + `GridSqlBuilder` | **unchanged**: already a read model | rewritten |
+| Where invariants live | scattered across endpoints | aggregate methods | aggregate methods |
+
+The seeded snapshot tables (ADR-0003) are already a read model: written in bulk by the seeder and only read by the app. Most writes are small and transactional (access requests, grants, presets, audit). Option 2 gives each side the right tool and costs no storage.
+
+### Decision
+
+**Logical CQRS on the one Neon database.**
+
+- **Command:** the handler loads one aggregate through the context's `DbContext` (tracked), calls aggregate methods that enforce invariants and raise domain events, and calls `SaveChangesAsync` once. The DbContext is the unit of work. A command that needs two aggregates is redesigned, or it uses an explicit transaction stated in its handler, never an implicit pipeline transaction.
+- **Domain events** are collected from tracked `AggregateRoot`s by `SaveChangesAsync`, then dispatched **after** the commit to `IDomainEventHandler<T>` instances in the same DI scope. This is a ~40-line dispatcher in Infrastructure, not a mediator. Delivery is at most once and in process. A handler that must not be lost (an audit row) writes in the same `SaveChanges` instead of reacting to an event. There is no outbox, because there is no out-of-process consumer.
+- **Query:** Dapper or EF `AsNoTracking().Select(...)` into the slice's Response DTO. A query never loads an aggregate and never calls `SaveChanges`. Grid queries keep going through `GridSqlBuilder` and the column catalog. The portfolio scope is applied in SQL (`portfolio_id = ANY(@portfolios)`).
+- **A separate read database or projected read tables are out of scope** while the free tiers hold. Revisit only if a §10 latency budget can't be met from the existing tables and an index (ADR-0027 style) doesn't fix it.
+
+---
+
+## 3. Mediator
+
+### Options considered
+
+- **(a) No mediator.** `internal sealed class <UseCase>Handler` is registered in DI by the context module, injected into the Minimal API endpoint delegate and called directly. Cross-cutting concerns are endpoint filters, a parameter binder, and the DbContext.
+- **(b) Source-generated mediator (MIT):** `Mediator.SourceGenerator` / `Mediator.Abstractions` 3.0.2. `IRequest<T>`/`IRequestHandler<,>`, with dispatch generated at compile time and pipeline behaviours registered in `MediatorOptions`.
+- **(c) Wolverine** (`WolverineFx` 6.64.2, MIT) used as an in-process bus (`IMessageBus.InvokeAsync<T>`). Handlers are found by convention, with runtime or pre-generated code and middleware by policy.
+- **(d) MediatR** 15.0.0 under its community licence.
+
+### Evaluation
+
+#### Licence and maintenance (read 2026-11-16 on each project's own GitHub page; nuget.org and the vendor sites did not resolve from this machine that day)
+
+| | (a) none | (b) source-gen Mediator | (c) Wolverine | (d) MediatR |
+|---|---|---|---|---|
+| Licence | n/a | MIT (repo `LICENSE`) | MIT (repo `LICENSE`); JasperFx sells support and consulting, with no paid feature tier named | Dual: "governed by the Reciprocal Public License 1.5 (RPL1.5)" or the Lucky Penny Software commercial "License Agreement" (`LICENSE.md`). v13 release notes: "Requiring license key", "Moving from Apache license to dual commercial/OSS license". The README says a key is read from code or `MEDIATR_LICENSE_KEY`/`LUCKYPENNY_LICENSE_KEY`, and that a missing or expired key logs a warning. The community-licence eligibility terms are on luckypennysoftware.com, which was unreachable, so they are **not verified here** |
+| Latest stable (GitHub releases) | n/a | v3.0.2 (22 Mar 2026); v3.1.0-rc.1 the same day | 6.64.2 (16 Nov 2026); 7.0.0-alpha.2 (13 Nov) | v15.0.0 (Nov 2026); v14.3.0 (5 Nov) |
+| Native AOT / trimming | no reflection in our code | "Full Native AOT support without reflection or runtime code generation"; behaviours must be registered on `MediatorOptions` for AOT | `docs/guide/aot.md`: "**Status: in progress.**" AOT needs pre-generated code (`codegen write` as a build step), and its default STJ serializer "reads message types by reflection" | assembly scanning and open-generic resolution by reflection; the README makes no AOT claim |
+| Pipeline behaviours | endpoint filters (`IEndpointFilter`) on a route group; decorators for non-HTTP callers | `IPipelineBehavior<,>`, plus pre/post/exception | middleware by policy (`Before`/`After`), codegen-woven | `IPipelineBehavior<,>` open generics |
+| Navigation (F12 from endpoint to handler) | direct | via `ISender.Send`: indirect | by convention: indirect | via `ISender.Send`: indirect |
+| New dependencies | 0 | 2 packages (+ a source generator in the build) | WolverineFx + JasperFx runtime, host integration | 1 package + a licence key in every environment |
+
+RPL-1.5 is a reciprocal licence. Using MediatR without a commercial key would put the obligation to publish the source of software built with it on the table. That is a legal question this project does not need to take on, and it matches Leo's standing rule: "no MediatR by default (commercial)".
+
+#### Overhead (BenchmarkDotNet, `perf/MediatorBenchmark`)
+
+One query with one validation step, run the way an endpoint runs it: a fresh DI scope per request, resolve, dispatch, await. "Direct, no validation" is the baseline.
+
+> **PENDING:** NuGet DNS. `api.nuget.org` returned SERVFAIL from this machine's resolver on 2026-11-16, and BenchmarkDotNet, Mediator, Wolverine and MediatR are not in the local package cache. The benchmark code is in this PR. The table and the pasted output follow in a commit on this branch as soon as restore works. The coordinator has the DNS fix with Leo.
+
+```
+$ dotnet run -c Release --project perf/MediatorBenchmark -- --filter '*'
+<pending>
+```
+
+| Benchmark | Mean | Ratio | Allocated |
+|---|---:|---:|---:|
+| (a) direct handler, no validation | pending | 1.00 | pending |
+| (a) direct handler + hand-written validation | pending | | |
+| (b) source-generated mediator + behaviour | pending | | |
+| (c) Wolverine `InvokeAsync` + middleware | pending | | |
+| (d) MediatR + behaviour | pending | | |
+
+The decision below does not depend on these numbers unless (b) turns out cheaper than (a), which is not possible: (b)'s generated `Send` resolves and calls the same handler (a) calls, plus the behaviour chain. The benchmark sizes the cost of the indirection. It does not pick the winner.
+
+#### How the cross-cutting concerns map without a mediator
+
+| Concern | Where it runs in (a) |
+|---|---|
+| Validation | `<UseCase>Validator.Validate` is the handler's first line, returning `Result.Fail`. Explicit, and it runs for HTTP, MCP and hosted-service callers alike |
+| Entitlements (ADR-0021) | `PortfolioScope` is a parameter on the endpoint delegate, bound per request by `PortfolioScope.BindAsync(HttpContext)`, which calls the synchronous `IPortfolioEntitlements.For(user, meta)`. The handler receives the scope and applies it in SQL. It never sees `HttpContext` (rule A3) |
+| Logging and OTel spans (ADR-0037, #696) | ASP.NET Core and Npgsql instrumentation give the HTTP and SQL spans. One `UseCaseSpanFilter : IEndpointFilter` on each context's route group adds a `usecase` span and tag from the endpoint name |
+| Transactions | the DbContext unit of work in the command handler (§2). There is no ambient transaction behaviour |
+| Rate limits, maintenance mode, export gate | existing endpoint metadata and filters (`RequireRateLimiting`, `MaintenanceMode`, `ExportGate`), unchanged |
+| Non-HTTP callers (purge timers, alert evaluator) | call the handler class directly. Desk.Mcp local-DB mode already goes through the in-memory HTTP pipeline (ADR-0031), so it gets the filters |
+
+### Decision
+
+**(a) No mediator.** Endpoints call `internal` handler classes resolved from DI. Cross-cutting concerns are the endpoint filters, the `PortfolioScope` binder and the DbContext listed above. This keeps the main navigability goal of #691 (F12 from route to SQL), adds no dependency, and stays trimming- and AOT-clean.
+
+**Fallback:** if hosted services or other non-HTTP entry points grow to need the same behaviour chain as HTTP, switch to **(b)**. It is MIT and AOT-safe, and its handler shape (`ValueTask<T> Handle(TRequest, CancellationToken)`) is one rename away from ours. **(c)** is rejected for a request/response API: its AOT support is in progress, it adds codegen as a build step, and it brings a bus model we don't need. **(d)** is rejected on licence (RPL-1.5 or commercial key), Leo's standing rule, and reflection-based AOT behaviour.
+
+---
+
+## 4. Enforcement
+
+### Options considered
+
+1. **NetArchTest.Rules** (MIT): fluent `Types.InAssembly(...).That()...Should()`.
+2. **ArchUnitNET** (`TngTech.ArchUnitNET` + `TngTech.ArchUnitNET.xUnitV3`, Apache-2.0): a port of Java's ArchUnit, with `Slices().Matching(...)`.
+3. **Hand-written reflection and source scans** (today's `EntitlementArchitectureTests` style).
+
+### Evaluation
+
+| Criterion | NetArchTest | **ArchUnitNET** | Hand-written |
+|---|---|---|---|
+| Maintenance (GitHub releases, read 2026-11-16) | latest v1.3.2 (23 May; the page shows no year and nothing newer); before it v1.3.1 (16 May) and v1.3.0 (29 Oct) | 0.13.5 (26 Oct 2026), 0.13.4 (19 Aug 2026), steady releases | ours |
+| xUnit v3 integration (repo uses xunit.v3 4.0.1 + MTP) | plain asserts | `TngTech.ArchUnitNET.xUnitV3` package (README) | plain asserts |
+| Slice rule (A1: contexts don't reach into each other) | namespace-pair rules written per context | `Slices().Matching("Levisoft.CreditDesk.Features.(*)..")` in one rule | possible, verbose |
+| Member-level rules (A3, A5: handler parameters) | custom `ICustomRule` | built-in method and parameter predicates | reflection |
+| Release builds | reads IL | the README says to run in Debug; CI runs `-c Release` | n/a |
+
+ArchUnitNET wins on maintenance, slice rules and member predicates. The Debug caveat matters because CI tests in Release: optimisation can remove a dependency that exists only in a method body (an inlined const, for example). The mitigation is that every rule below is phrased on **types, signatures and fields**, never on method bodies, and #694 adds a seeded-violation test (a fixture assembly that breaks each rule) proving each one fails in Release. Today's source scan (`EntitlementArchitectureTests`) stays a source scan, because it matches text in any file, generated or not.
+
+### Decision
+
+**ArchUnitNET** in a new `tests/Levisoft.CreditDesk.Architecture.Tests` project (added in #694, inside the coverage filter widened in step 0 of §7). The rules:
+
+| Id | Rule | How |
+|---|---|---|
+| A1 | A context never references another context's internals. Cross-context use goes only through `<Context>.Contracts` or domain events | `Slices().Matching("Levisoft.CreditDesk.Features.(*)..")` should not depend on each other, except on types in `*.Contracts` namespaces or implementing `IDomainEvent` |
+| A2 | `*.Domain` has no reference to EF Core, Dapper, ASP.NET Core, Npgsql or Infrastructure | types in `Levisoft.CreditDesk.Features.*.Domain` should not depend on `Microsoft.EntityFrameworkCore*`, `Dapper`, `Microsoft.AspNetCore*`, `Npgsql*`, `Levisoft.CreditDesk.Infrastructure*` |
+| A3 | Handlers never take `HttpContext`, `HttpRequest`, `ClaimsPrincipal` or `IHttpContextAccessor` | classes named `*Handler` have no constructor parameter, field or method parameter of those types |
+| A4 | Every endpoint has OpenAPI metadata | runtime, not ArchUnitNET (metadata is attached at run time). The existing `OpenApiResponsesTests` completeness check (every operation in the document has a `Pinned` row keyed by its `WithName`, and declares exactly its statuses) stays. #694 adds one assertion beside it: every operation has a non-empty `summary` and at least one tag |
+| A5 | Every portfolio-owned query resolves `IPortfolioEntitlements`: its handler's `HandleAsync` takes a `PortfolioScope` | handlers in the portfolio-owned contexts (Positions, Funds, Insights, Deals, Marks, and any context added to the list) have a `PortfolioScope` parameter on `HandleAsync`, plus `EntitlementArchitectureTests` kept as is (its source scan and allowlist move to the new paths in #693/#694, with no new entry) |
+| A6 | Every `HandleAsync` takes a `CancellationToken` as its last parameter | method predicate on `*Handler` |
+| A7 | No `double`/`float` field, property or parameter in `Features`, `SharedKernel` or response DTOs (today there are none in `Desk.Api` or `Desk.Data`) | type-dependency rule on `System.Double`/`System.Single`, empty allowlist |
+| A8 | The host is the only project that references `Features`; Infrastructure never references Features or the host | assembly-dependency rules |
+| A9 | Handlers and validators are `internal` and `sealed` (handler) or `static` (validator) | visibility predicates |
+
+---
+
+## 5. Where each carried-over rule lives
+
+| Rule | Today | In the new layout | Check |
+|---|---|---|---|
+| SQL whitelist (column catalog) | `Desk.Data/Catalog/ColumnCatalog.cs`, `Desk.Data/Grid/GridSqlBuilder.cs` | `Infrastructure/Grid/` (code unchanged, moved). Slices call `GridSqlBuilder`; other slice SQL is a constant string with parameters only | existing `GridQueryTests` (moved); `src/Desk.Data/AGENTS.md` rule moves to the Infrastructure and Features area files |
+| ADR-0021 entitlements | `IPortfolioEntitlements` + providers in `Desk.Api/Positions/PortfolioEntitlements.cs`, `MetaCache` | `IPortfolioEntitlements`, providers and `MetaCache` in `Infrastructure/Entitlements/`. `PortfolioScope` (value + `BindAsync`) in SharedKernel. `For` stays synchronous with no I/O | `EntitlementArchitectureTests` (allowlist paths renamed, no new entries) + A5 + the per-endpoint stub-provider integration tests (moved with their slice) |
+| OpenAPI metadata (ADR-0019) | each `*Endpoints.cs` | `<UseCase>.Endpoint.cs`; `PipelineResponses` stays in the host | A4 (existing `OpenApiResponsesTests` + the summary/tags assertion) |
+| `CancellationToken` everywhere | convention | handler signature convention + template | A6 |
+| `decimal` money, `null` not `NaN` | convention, `WeightedAverageTests` | `SharedKernel.Money`, the aggregates and DTOs | A7 + existing weighted-average tests |
+| No DDL or seeding at start-up | `Program.cs`, `deploy/start.sh` | host `Program.cs` unchanged; migrations stay in Infrastructure and run only from the deploy job | A8 (only Infrastructure references the `Migrations` namespace) + existing start-up tests |
+| Rate limits on in every environment | `Desk.Api/Limits/RateLimiting.cs` | host `Limits/` (pipeline); policy-name constants move to SharedKernel so endpoints can name them | existing `LimitsTests`, `ProductionLimitsGuardTests` |
+| Cache-first reads, `/health` never touches the DB | `PositionsCache`, `MetaCache`, `PresetListCache`, `HealthEndpoints.cs` | slice-owned caches in their context (`Features/Positions/Caching/`), `MetaCache` in Infrastructure, health in the host | existing `FreeTierGuardrailTests`, `SmokeTests` |
+| EF: no shared DbContext across concurrency, `AsNoTracking` for reads, no captive dependencies | `src/Desk.Data/AGENTS.md` | same rules, in the Features/Infrastructure area files; the query/command split in §2 makes `AsNoTracking` the read default | review + existing tests |
+
+---
+
+## 6. Conventions and scaffold
+
+- **Namespaces = folders:** `Levisoft.CreditDesk.Features.<Context>.<UseCase>`, `…<Context>.Domain`, `…<Context>.Contracts`.
+- **Use-case names start with a verb:** `Get…`/`List…`/`Search…` for queries; `Submit…`/`Approve…`/`Update…`/`Delete…` for commands. The folder, the file prefix and the endpoint `WithName` are the same string.
+- **Files:** `<UseCase>.Endpoint.cs`, `.Query.cs` or `.Command.cs`, `.Handler.cs`, `.Validator.cs`, `.Response.cs`. **One public type per file.** A private nested type or a file-local `record` row type is fine.
+- **Visibility:** `internal` by default. `public` only for the request and response records (binding and JSON source generation), `Contracts/`, `Domain/` types that other contexts' events carry, and `<Context>Module`. Tests reach internals through `InternalsVisibleTo` on the Features project.
+- **Handlers** are `internal sealed class <UseCase>Handler` with one `Task<Result<TResponse>> HandleAsync(TRequest, [PortfolioScope,] CancellationToken)`.
+- **Tests** mirror the path: `tests/Levisoft.CreditDesk.Features.Tests/<Context>/<UseCase>/<UseCase>Tests.cs`.
+- **Scaffold:** the `levisoft-slice` item template in [`templates/vsa-slice/`](../../templates/vsa-slice/README.md) (this PR) generates the five slice files and the test file for `--kind query|command`:
+
+  ```
+  $ dotnet new install ./templates/vsa-slice
+  $ dotnet new levisoft-slice -n GetPositionsGrid --context Positions --kind query --route /api/positions/grid
+  The template "Levisoft vertical slice (ADR-0036)" was created successfully.
+  ```
+
+  Generation was checked for both kinds with `--debug:custom-hive` (paths and conditional files above). The generated code names SharedKernel and Infrastructure types that arrive with #694, so it compiles from then on. The generated handler test fails until it is written, because a skip would fail the review gate.
+
+---
+
+## 7. Migration plan
+
+Each step is its own PR. Behaviour never changes in a structure PR, and every suite stays green and unweakened.
+
+| Step | PR | Content | Governed files touched (→ needs `[workflows]` review / Helms) |
+|---|---|---|---|
+| 0 | `[workflows]` coverage widen (before #693) | Coverlet include `[Desk.*]*` → `[Desk.*]*,[Levisoft.*]*` so both names are measured during the rename; no threshold change | `.github/workflows/ci.yml` (coverlet `--coverlet-include '[Desk.*]*'`), `tests/testconfig.json` (`"include": "[Desk.*]*"`), root `AGENTS.md` (Coverlet command), `perf/coverage-gate.mjs` `isDotnetSource` (`/src/Desk.` → also `/src/Levisoft.`) with its test, `docs/agents/guidelines/tests-and-coverage.md` |
+| 1 | #693 rename | Projects, assemblies, root namespaces and folders `Desk.*` → `Levisoft.CreditDesk.*`; same files, no slice moves; `EntitlementArchitectureTests` allowlist paths renamed | Code PR: `CreditDesk.slnx`, `deploy/Dockerfile` (the `COPY`/`restore`/`publish` project paths), `deploy/start.sh` (`exec dotnet Desk.Api.dll`); `render.yaml` names no project or dll and is untouched. Paired `[workflows]` PR merged first or together: `.github/workflows/{ci,deploy,db-ops}.yml` (project paths), `.github/actions/build-db-tools/action.yml`, `.github/scripts/ci-changes.mjs` `AREA_PREFIXES` + `ci-changes.test.mjs`, `.github/CODEOWNERS`, `.github/scripts/{seed-cap-wiring,ci-image-pins,workflow-hardening}.test.mjs` |
+| 2 | `[workflows]` rules PR (with or right after #693) | Area rule files follow the new paths: `src/Desk.Api/AGENTS.md` → `src/Levisoft.CreditDesk.Api/AGENTS.md` (host rules) and a new `src/Levisoft.CreditDesk.Features/AGENTS.md` (slice rules from this ADR); `src/Desk.Data/AGENTS.md` → `src/Levisoft.CreditDesk.Infrastructure/AGENTS.md`; Seeder/UserAdmin area files renamed | every `AGENTS.md`/`CLAUDE.md` under `src/`, root `AGENTS.md` (area links, commands), `tests/AGENTS.md`, `deploy/AGENTS.md`, `.claude/skills/{add-endpoint,ef-migration-safety,perf-budgets,seeding}/SKILL.md`, `.claude/agents/{ef-migration,perf}.md`, `docs/agents/**` (README, workflow, governance, guidelines/*), `scripts/agents/test/*` fixtures that name `Desk.*` paths. Helms signs off |
+| 3 | #694 pilot: AccessRequests | SharedKernel, Infrastructure (DbContexts, migrations, `GridSqlBuilder`, entitlements, event dispatcher), the Features project with AccessRequests as slices, `Levisoft.CreditDesk.Architecture.Tests` (A1–A9 with the seeded-violation fixtures), `Levisoft.CreditDesk.Features.Tests` | `CreditDesk.slnx`; `.github/scripts/ci-changes.mjs` prefixes for the new test projects (`[workflows]` companion); the ArchUnitNET package is a new dependency (`.github/dependabot.yml` already covers nuget, no change expected) |
+| 4 | #695 × 13 | One PR per context (Positions, Funds, Insights, Deals, Marks, Auth, Admin, Audit, Limits, Retention, Analytics, Lab, RepoAccess): move the endpoints and data code into slices, move their tests to the mirrored paths, no behaviour change | none expected; if a test file moves across projects, the `changes` classifier prefixes may need a `[workflows]` companion |
+
+The `src/Desk.Api/AGENTS.md` and `src/Desk.Data/AGENTS.md` changes this ADR implies (step 2) are **not** made in this PR. They are listed as a follow-up `[workflows]` PR in its body.
+
+## Consequences
+
+- **Easier:** one folder per use case (endpoint to SQL in one place), one `dotnet new` command per new use case, invariants in aggregates instead of endpoints, and boundaries checked by tests instead of review alone. No mediator licence or codegen in the build.
+- **Harder:** a one-time move of ~150 files across 15 PRs, with path churn in governed files (§7). Cross-cutting behaviour for non-HTTP callers is explicit code (a direct call plus a decorator), not a free pipeline. ArchUnitNET rules must stay signature-level to hold in Release.
+- **Risks accepted:** domain events are at most once and in process (§2). The single Features project relies on A1 rather than the compiler for context boundaries.
+- **Revisit when:** the Features project passes ~3× today's size or a context needs its own deployable (then per-context projects, §1); non-HTTP entry points need the full behaviour chain (then (b), §3); a §10 budget can't be met from the current tables (then a read model, §2).
