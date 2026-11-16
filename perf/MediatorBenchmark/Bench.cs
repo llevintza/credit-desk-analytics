@@ -6,6 +6,7 @@ using MediatorBenchmark.WolverineOption;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Wolverine;
 
 namespace MediatorBenchmark;
@@ -51,6 +52,7 @@ public class Bench
         _mediatR = mr.BuildServiceProvider();
 
         _wolverine = Host.CreateDefaultBuilder()
+            .ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning))
             .UseWolverine(opts =>
             {
                 opts.ApplicationAssembly = typeof(WvGetQuoteHandler).Assembly;

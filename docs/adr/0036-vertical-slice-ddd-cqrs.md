@@ -191,30 +191,57 @@ The seeded snapshot tables (ADR-0003) are already a read model: written in bulk 
 | Native AOT / trimming | no reflection in our code | "Full Native AOT support without reflection or runtime code generation"; behaviours must be registered on `MediatorOptions` for AOT | `docs/guide/aot.md`: "**Status: in progress.**" AOT needs pre-generated code (`codegen write` as a build step), and its default STJ serializer "reads message types by reflection" | assembly scanning and open-generic resolution by reflection; the README makes no AOT claim |
 | Pipeline behaviours | endpoint filters (`IEndpointFilter`) on a route group; decorators for non-HTTP callers | `IPipelineBehavior<,>`, plus pre/post/exception | middleware by policy (`Before`/`After`), codegen-woven | `IPipelineBehavior<,>` open generics |
 | Navigation (F12 from endpoint to handler) | direct | via `ISender.Send`: indirect | by convention: indirect | via `ISender.Send`: indirect |
-| New dependencies | 0 | 2 packages (+ a source generator in the build) | WolverineFx + JasperFx runtime, host integration | 1 package + a licence key in every environment |
+| New dependencies | 0 | 2 packages (+ a source generator in the build) | WolverineFx + JasperFx runtime, host integration, and either `WolverineFx.RuntimeCompilation` (Roslyn at run time) or a `codegen write` build step; 6.64 core refuses to start without one (found while benchmarking) | 1 package + a licence key in every environment |
 
 RPL-1.5 is a reciprocal licence. Using MediatR without a commercial key would put the obligation to publish the source of software built with it on the table. That is a legal question this project does not need to take on, and it matches Leo's standing rule: "no MediatR by default (commercial)".
 
 #### Overhead (BenchmarkDotNet, `perf/MediatorBenchmark`)
 
-One query with one validation step, run the way an endpoint runs it: a fresh DI scope per request, resolve, dispatch, await. "Direct, no validation" is the baseline.
+One query with one validation step, run the way an endpoint runs it: a fresh DI scope per request, resolve, dispatch, await. Each option's dispatch and validation is set up as its documentation describes:
 
-> **PENDING:** NuGet DNS. `api.nuget.org` returned SERVFAIL from this machine's resolver on 2026-11-16, and BenchmarkDotNet, Mediator, Wolverine and MediatR are not in the local package cache. The benchmark code is in this PR. The table and the pasted output follow in a commit on this branch as soon as restore works. The coordinator has the DNS fix with Leo.
+- (a) a hand-written validating wrapper;
+- (b) `AddMediator` with `ServiceLifetime.Scoped` (our handlers take a scoped DbContext) and `PipelineBehaviors` on `MediatorOptions`;
+- (c) `UseWolverine` in `DurabilityMode.MediatorOnly` with a `Before` middleware;
+- (d) `AddMediatR` with `AddOpenBehavior`, run without a licence key, for evaluation only.
+
+The run is the committed project as it stands at this commit. Getting (c) to start at all took one more package. Wolverine 6.64's core no longer ships the Roslyn runtime compiler, and the host fails with "no IAssemblyGenerator (Roslyn) is registered" until `WolverineFx.RuntimeCompilation` is added or code is pre-generated with `codegen write`. That cost is part of (c), recorded in the csproj.
 
 ```
 $ dotnet run -c Release --project perf/MediatorBenchmark -- --filter '*'
-<pending>
+BenchmarkDotNet v0.15.8, macOS 27.2 (26B123) [Darwin 27.2.0]
+Apple M5, 1 CPU, 10 logical and 10 physical cores
+.NET SDK 10.0.401
+  [Host]     : .NET 10.0.12 (10.0.12, 10.0.1226.42308), Arm64 RyuJIT armv8.0-a
+  DefaultJob : .NET 10.0.12 (10.0.12, 10.0.1226.42308), Arm64 RyuJIT armv8.0-a
+
+| Method                                         | Mean      | Error     | StdDev   | Median    | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|----------------------------------------------- |----------:|----------:|---------:|----------:|------:|--------:|-------:|-------:|----------:|------------:|
+| '(a) direct handler, no validation'            |  98.22 ns | 10.506 ns | 29.46 ns |  85.97 ns |  1.07 |    0.42 | 0.0554 |      - |     464 B |        1.00 |
+| '(a) direct handler + hand-written validation' | 129.14 ns | 10.362 ns | 30.55 ns | 128.36 ns |  1.41 |    0.48 | 0.0582 |      - |     488 B |        1.05 |
+| '(b) source-generated mediator + behaviour'    | 230.23 ns | 17.470 ns | 50.13 ns | 212.16 ns |  2.52 |    0.82 | 0.1385 | 0.0002 |    1160 B |        2.50 |
+| '(c) Wolverine InvokeAsync + middleware'       | 635.43 ns | 23.170 ns | 64.97 ns | 611.96 ns |  6.95 |    1.82 | 0.1249 |      - |    1048 B |        2.26 |
+| '(d) MediatR + behaviour'                      | 139.46 ns |  4.056 ns | 11.44 ns | 137.02 ns |  1.53 |    0.39 | 0.1013 |      - |     848 B |        1.83 |
+
+// * Warnings *
+MultimodalDistribution
+  Bench.'(a) direct handler + hand-written validation': Default -> It seems that the distribution is bimodal (mValue = 3.68)
 ```
 
-| Benchmark | Mean | Ratio | Allocated |
-|---|---:|---:|---:|
-| (a) direct handler, no validation | pending | 1.00 | pending |
-| (a) direct handler + hand-written validation | pending | | |
-| (b) source-generated mediator + behaviour | pending | | |
-| (c) Wolverine `InvokeAsync` + middleware | pending | | |
-| (d) MediatR + behaviour | pending | | |
+| Option (one behaviour or validation step) | Median | Over (a) with validation | Allocated | Over (a) with validation |
+|---|---:|---:|---:|---:|
+| (a) direct + hand-written validation | 128 ns | n/a | 488 B | n/a |
+| (b) source-generated mediator, scoped | 212 ns | +84 ns | 1,160 B | +672 B |
+| (c) Wolverine | 612 ns | +484 ns | 1,048 B | +560 B |
+| (d) MediatR | 137 ns | +9 ns | 848 B | +360 B |
 
-The decision below does not depend on these numbers unless (b) turns out cheaper than (a), which is not possible: (b)'s generated `Send` resolves and calls the same handler (a) calls, plus the behaviour chain. The benchmark sizes the cost of the indirection. It does not pick the winner.
+Reading the numbers:
+
+- **Every option costs well under a microsecond per request.** The cheapest real request here, a positions cache HIT, has a 15 ms p95 budget (README §10), and a MISS goes to Postgres. So overhead can't decide between them: (c) costs 0.5 µs, (d) is within noise of (a).
+- **(b) is slower than (d) as configured.** It uses the scoped lifetime that a DbContext-taking handler forces, so the generated `Mediator` and its handler wrappers are resolved in every scope. Its README advertises its speed with the default singleton lifetime, which our handlers can't use. Either way the difference is under 0.1 µs.
+- **Allocations:** (a) adds 24 B for the validation. Every mediator roughly doubles the per-request allocation of the dispatch path (+360 B to +672 B). That is small next to a grid response, but it is pure overhead.
+- **The machine was shared with other agents** (StdDev ~25–35% of the mean on four rows, one bimodal warning), so read the medians and the ordering, not the third digit.
+
+The decision rests on navigability, dependencies, licence and AOT. The benchmark shows that choosing (a) gives up no speed, and that no option is a performance risk.
 
 #### How the cross-cutting concerns map without a mediator
 
