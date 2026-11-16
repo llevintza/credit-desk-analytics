@@ -442,7 +442,7 @@ public sealed class LimitsTests(PostgresApiFactory api)
             var result = await PositionsEndpoints.ExportAsync(new GridRequest(Columns: ["deal_name"]), http,
                 services.GetRequiredService<MetaCache>(), services.GetRequiredService<IPortfolioEntitlements>(),
                 services.GetRequiredService<GridRepository>(), gate, services.GetRequiredService<LimitsOptions>(),
-                services.GetRequiredService<ILoggerFactory>(), Ct);
+                services.GetRequiredService<ILoggerFactory>(), services.GetRequiredService<Desk.Api.Telemetry.DeskMetrics>(), Ct);
 
             var problem = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult>(result);
             Assert.Equal(StatusCodes.Status401Unauthorized, problem.StatusCode);

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Desk.Api.Analytics;
 using Desk.Api.Audit;
 using Desk.Api.Limits;
+using Desk.Api.Telemetry;
 using Desk.Data.App;
 using Desk.Data.Auth;
 using Microsoft.AspNetCore.Authentication;
@@ -66,6 +67,7 @@ public static class AuthEndpoints
         SessionStore sessions,
         TimeProvider time,
         SignInTelemetry telemetry,
+        DeskMetrics metrics,
         CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
@@ -110,6 +112,7 @@ public static class AuthEndpoints
 
         audit.Enqueue(AuditKinds.LoginSuccess, user!.Email, "/api/auth/login", StatusCodes.Status200OK, started, time);
         telemetry.Record(http, SignInOutcome.Success, user.Id, "");
+        metrics.Login(SignInOutcome.Success);
         // The bearer handler writes the AccessTokenResponse body itself.
         await http.SignInAsync(AuthSetup.Scheme, principal);
         return Results.Empty;
@@ -120,6 +123,7 @@ public static class AuthEndpoints
             // identifier is never written anywhere; the sign-in event stores only its key.
             audit.Enqueue(AuditKinds.LoginFailure, user?.UserName, "/api/auth/login", StatusCodes.Status401Unauthorized, started, time);
             telemetry.Record(http, outcome, user?.Id, user is null ? signIn.UserManager.NormalizeEmail(email) : "");
+            metrics.Login(outcome);
             return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Login failed", detail: LoginFailedDetail);
         }
     }
