@@ -568,6 +568,45 @@ public sealed class TelemetryUnitTests
         Assert.Equal(expected, SpanScrubber.WithoutQuery(url));
 
     [Fact]
+    public void Redaction_scrubs_exception_text_including_inner_exceptions()
+    {
+        var exported = new List<LogRecord>();
+        var already = new RedactedException(new InvalidOperationException("x"));
+        using (var factory = LoggerFactory.Create(b => b.AddOpenTelemetry(o =>
+               {
+                   o.AddProcessor(new LogRedaction());
+                   o.AddInMemoryExporter(exported);
+               })))
+        {
+            Exception thrown;
+            try
+            {
+                throw new InvalidOperationException("Duplicate key (lower(email))=(visitor@example.com) already exists.",
+                    new ArgumentException("user 'other.person@example.org' is locked"));
+            }
+            catch (Exception e) { thrown = e; }
+            factory.CreateLogger("t").LogError(thrown, "Write failed for {Outcome}", "refused");
+            factory.CreateLogger("t").LogError(already, "Already scrubbed");
+        }
+
+        Assert.Equal(2, exported.Count);
+        Assert.Same(already, exported[1].Exception); // not wrapped twice
+        var exception = Assert.IsType<RedactedException>(exported[0].Exception);
+        Assert.Equal("System.InvalidOperationException: Duplicate key (lower(email))=([redacted]) already exists.", exception.Message);
+        Assert.DoesNotContain("@", exception.ToString());
+        Assert.Contains("ArgumentException", exception.ToString()); // inner exceptions stay, scrubbed
+        Assert.Contains(nameof(Redaction_scrubs_exception_text_including_inner_exceptions), exception.StackTrace); // the frames stay
+        Assert.Equal("refused", TelemetryTests.Attribute(exported[0], "Outcome"));
+    }
+
+    [Theory]
+    [InlineData("mail visitor@example.com now", "mail [redacted] now")]
+    [InlineData("<a.b+c@d.example>; x@y", "<[redacted]>; [redacted]")]
+    [InlineData("no address here", "no address here")]
+    public void Scrub_replaces_email_shaped_tokens(string text, string expected) =>
+        Assert.Equal(expected, LogRedaction.Scrub(text));
+
+    [Fact]
     public void Redaction_leaves_a_record_without_attributes_alone()
     {
         var exported = new List<LogRecord>();
