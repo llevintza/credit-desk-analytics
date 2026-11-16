@@ -21,7 +21,7 @@ This ADR decides points 1–7 of #692. It is docs plus two measurements. Nothing
 
 | # | Question | Decision | Section |
 |---|---|---|---|
-| 1 | Solution layout | Baseline with **one `Levisoft.CreditDesk.Features` project** (bounded contexts are folders). One project per context was measured and rejected: clean build +54%, no-op +66%, an incremental gain of 0.16–0.34 s within run-to-run noise | [§1](#1-solution-layout) |
+| 1 | Solution layout | Baseline with **one `Levisoft.CreditDesk.Features` project** (bounded contexts are folders), plus a `Levisoft.CreditDesk.Migrations` project that nothing references, so references point one way. One project per context was measured and rejected: clean build +54%, no-op +66%, an incremental gain of 0.16–0.34 s within run-to-run noise | [§1](#1-solution-layout) |
 | 2 | CQRS split | Commands: one EF Core aggregate, one `SaveChanges`, domain events dispatched in-process after the save. Queries: Dapper or `AsNoTracking` projections to DTOs; `GridSqlBuilder` stays the read side. **No separate read database or tables** | [§2](#2-cqrs-split) |
 | 3 | Mediator | **(a) none: plain handler classes from DI, called by the endpoint.** Cross-cutting concerns become endpoint filters, a parameter binder and the DbContext. (b) the MIT source-generated mediator is the named fallback. (c) Wolverine and (d) MediatR are rejected | [§3](#3-mediator) |
 | 4 | Enforcement | **ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in a new `Levisoft.CreditDesk.Architecture.Tests` project. `EntitlementArchitectureTests` and its allowlist are kept and extended | [§4](#4-enforcement) |
