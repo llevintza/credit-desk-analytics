@@ -119,10 +119,24 @@ describe('githubAccess: destinations and the start URL', () => {
     );
   });
 
-  it('sends the page itself, without route or query, as the return URL', () => {
-    expect(startUrl({ origin: 'https://web.example', pathname: '/app/' })).toBe(
+  it('sends the base URL, without route, query or fragment, as the return URL', () => {
+    expect(startUrl('https://web.example/app/?x=1#y')).toBe(
       '/api/repo-access/github/start?return=https%3A%2F%2Fweb.example%2Fapp%2F',
     );
+  });
+
+  it('returns to the <base href> even when the visitor is on a deep route', () => {
+    const base = document.createElement('base');
+    base.href = '/credit-desk-analytics/';
+    document.head.appendChild(base);
+    window.history.pushState(null, '', '/credit-desk-analytics/positions');
+    try {
+      const back = new URL(startUrl(), 'https://api.example').searchParams.get('return');
+      expect(back).toBe(`${window.location.origin}/credit-desk-analytics/`);
+    } finally {
+      base.remove();
+      window.history.pushState(null, '', '/');
+    }
   });
 
   it('ignores a stored value that is malformed', () => {

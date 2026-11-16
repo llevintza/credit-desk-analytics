@@ -125,9 +125,14 @@ function issueUrl(issue: number | undefined): string | null {
   }
 }
 
-/** The API's sign-in route. `return` must match a GitHubAccess:ReturnUrls entry exactly. */
-export function startUrl(location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
-  const back = `${location.origin}${location.pathname}`;
+/**
+ * The API's sign-in route. `return` is the app's base URL (`<base href>`, e.g. `https://<pages host>/<repo>/`),
+ * never the current route: GitHubAccess:ReturnUrls lists base URLs and Start matches them exactly. The SPA routes
+ * on from the base once it has read the answer.
+ */
+export function startUrl(baseUri: string = document.baseURI): string {
+  const page = new URL(baseUri);
+  const back = `${page.origin}${page.pathname}`;
   const base = apiBase(typeof DESK_API_BASE_URL !== 'undefined' ? DESK_API_BASE_URL : '');
   return `${base}/api/repo-access/github/start?return=${encodeURIComponent(back)}`;
 }
