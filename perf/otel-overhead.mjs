@@ -68,7 +68,8 @@ export function startSink(port = 0) {
 
 async function freePort() {
   const probe = createServer();
-  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  // Dual stack, as Kestrel binds [::]: a port free on IPv4 alone can be taken on IPv6.
+  await new Promise((resolve) => probe.listen(0, '::', resolve));
   const { port } = probe.address();
   await new Promise((resolve) => probe.close(resolve));
   return port;
@@ -80,20 +81,27 @@ async function startOnce(dll, env, timeoutMs = 60_000) {
   const started = performance.now();
   const child = spawn('dotnet', [dll], {
     env: { ...process.env, ...env, ASPNETCORE_HTTP_PORTS: String(port), ASPNETCORE_ENVIRONMENT: 'Production' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-4000); });
+  // Tracked from the start: an exit before the kill below must not be missed.
+  const exited = new Promise((resolve) => child.once('exit', resolve));
   try {
-    while (performance.now() - started < timeoutMs) {
+    while (performance.now() - started < timeoutMs && child.exitCode === null) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/health`);
         if (res.status === 200) return performance.now() - started;
       } catch { /* not listening yet */ }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    throw new Error(`/health did not answer within ${timeoutMs} ms`);
+    throw new Error(`/health did not answer (exit code ${child.exitCode}, ${timeoutMs} ms limit); the API's stderr ends:\n${stderr}`);
   } finally {
     child.kill('SIGTERM');
-    await new Promise((resolve) => child.once('exit', resolve));
+    // Graceful shutdown flushes the exporters; past 10 s the process is killed so the next run can start.
+    const killer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    await exited;
+    clearTimeout(killer);
   }
 }
 
