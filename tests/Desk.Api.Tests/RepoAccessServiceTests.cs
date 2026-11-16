@@ -52,15 +52,23 @@ public class RepoAccessServiceTests
         Assert.Equal("revoke:tok", gitHub.Calls[^1]);
     }
 
-    [Fact]
-    public async Task A_failed_revocation_does_not_change_the_answer()
+    [Theory]
+    [MemberData(nameof(QuietRevokeFailures))]
+    public async Task A_failed_revocation_does_not_change_the_answer(Exception revokeFailure)
     {
-        var gitHub = new FakeGitHubClient { CanSee = true, RevokeFailure = new HttpRequestException("down") };
+        var gitHub = new FakeGitHubClient { CanSee = true, RevokeFailure = revokeFailure };
 
         var verdict = await new RepoAccessService(gitHub, Options).CheckAsync("code", "cb", CancellationToken.None);
 
         Assert.Equal(RepoAccessState.Collaborator, verdict!.State);
     }
+
+    public static TheoryData<Exception> QuietRevokeFailures =>
+    [
+        new HttpRequestException("down"),
+        new GitHubException("revoke refused"),
+        new OperationCanceledException("timed out"),
+    ];
 
     [Fact]
     public void No_request_is_none() =>

@@ -2,11 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   consumeCallbackFragment,
   destinationFor,
+  forgetGitHubAccess,
   getCheckError,
   getGitHubAccess,
+  githubAccessEnabled,
   rememberFor,
   resetGitHubAccessForTests,
+  setGitHubAccess,
   startUrl,
+  subscribeGitHubAccess,
+  warmUpApi,
 } from './github-access';
 import { repoConfig } from './repo-config';
 
@@ -28,8 +33,10 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(repoConfig, original);
   resetGitHubAccessForTests();
-  localStorage.clear();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 describe('githubAccess: the callback fragment (ADR-0035)', () => {
@@ -46,18 +53,28 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
     ['none', '', requestUrl],
     ['requested', '&gh_issue=12', 'https://github.com/me/intake/issues/12'],
     ['invited', '&gh_issue=3', 'https://github.com/labs/private-repo/invitations'],
-  ] as const)('stores %s for 7 days, strips the fragment and moves on', (access, extra, destination) => {
-    vi.useFakeTimers({ now: 1_000_000 });
-    const location = fakeLocation(`#gh_access=${access}&gh_login=ada&gh_id=42${extra}`);
-    const history = { replaceState: vi.fn() };
+  ] as const)(
+    'stores %s for 7 days, strips the fragment and moves on',
+    (access, extra, destination) => {
+      vi.useFakeTimers({ now: 1_000_000 });
+      const location = fakeLocation(`#gh_access=${access}&gh_login=ada&gh_id=42${extra}`);
+      const history = { replaceState: vi.fn() };
 
-    expect(consumeCallbackFragment(location, history)).toBe(true);
+      expect(consumeCallbackFragment(location, history)).toBe(true);
 
-    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/app/?x=1');
-    expect(location.replace).toHaveBeenCalledWith(destination);
-    expect(getGitHubAccess()).toMatchObject({ login: 'ada', access, expiresAt: 1_000_000 + rememberFor });
-    expect(JSON.parse(localStorage.getItem('desk.githubAccess')!)).toMatchObject({ login: 'ada', access });
-  });
+      expect(history.replaceState).toHaveBeenCalledWith(null, '', '/app/?x=1');
+      expect(location.replace).toHaveBeenCalledWith(destination);
+      expect(getGitHubAccess()).toMatchObject({
+        login: 'ada',
+        access,
+        expiresAt: 1_000_000 + rememberFor,
+      });
+      expect(JSON.parse(localStorage.getItem('desk.githubAccess')!)).toMatchObject({
+        login: 'ada',
+        access,
+      });
+    },
+  );
 
   it.each([
     ['#gh_error=denied', 'GitHub access check cancelled.'],
@@ -79,7 +96,27 @@ describe('githubAccess: the callback fragment (ADR-0035)', () => {
 describe('githubAccess: destinations and the start URL', () => {
   it('falls back to the intake form for a request when the form is not an issues/new URL', () => {
     repoConfig.repoAccessRequestUrl = 'https://example.com/request';
-    expect(destinationFor({ login: 'ada', access: 'requested', issue: 4, expiresAt: 0 })).toBe('https://example.com/request');
+    expect(destinationFor({ login: 'ada', access: 'requested', issue: 4, expiresAt: 0 })).toBe(
+      'https://example.com/request',
+    );
+  });
+
+  it('falls back to the intake form when a requested answer has no issue number', () => {
+    expect(destinationFor({ login: 'ada', access: 'requested', expiresAt: 0 })).toBe(requestUrl);
+  });
+
+  it('falls back when the intake form URL is not absolute', () => {
+    repoConfig.repoAccessRequestUrl = 'not a url';
+    expect(destinationFor({ login: 'ada', access: 'requested', issue: 4, expiresAt: 0 })).toBe(
+      'not a url',
+    );
+  });
+
+  it('strips trailing slashes before the invitations path', () => {
+    repoConfig.repoUrl = 'https://github.com/labs/private-repo///';
+    expect(destinationFor({ login: 'ada', access: 'invited', issue: 3, expiresAt: 0 })).toBe(
+      'https://github.com/labs/private-repo/invitations',
+    );
   });
 
   it('sends the page itself, without route or query, as the return URL', () => {
@@ -91,5 +128,111 @@ describe('githubAccess: destinations and the start URL', () => {
   it('ignores a stored value that is malformed', () => {
     localStorage.setItem('desk.githubAccess', '{"login":1}');
     expect(getGitHubAccess()).toBeNull();
+  });
+
+  it('ignores a stored value that is not JSON', () => {
+    localStorage.setItem('desk.githubAccess', '{');
+    expect(getGitHubAccess()).toBeNull();
+  });
+
+  it('ignores an expired stored value', () => {
+    vi.useFakeTimers({ now: 5_000 });
+    localStorage.setItem(
+      'desk.githubAccess',
+      JSON.stringify({ login: 'ada', access: 'collaborator', expiresAt: 4_000 }),
+    );
+    expect(getGitHubAccess()).toBeNull();
+  });
+
+  it('clears an answer that expires while the page is open', () => {
+    vi.useFakeTimers({ now: 1_000 });
+    setGitHubAccess({ login: 'ada', access: 'none', expiresAt: 2_000 });
+    expect(getGitHubAccess()?.access).toBe('none');
+    vi.setSystemTime(3_000);
+    expect(getGitHubAccess()).toBeNull();
+  });
+
+  it('forget clears storage and memory', () => {
+    setGitHubAccess({ login: 'ada', access: 'collaborator', expiresAt: Date.now() + 60_000 });
+    forgetGitHubAccess();
+    expect(getGitHubAccess()).toBeNull();
+    expect(localStorage.getItem('desk.githubAccess')).toBeNull();
+  });
+});
+
+describe('githubAccess: enablement, storage listeners and warm-up', () => {
+  it.each([
+    [true, requestUrl, true],
+    [true, '', false],
+    [false, requestUrl, false],
+  ] as const)('githubAccessEnabled(%s, %s) → %s', (flag, url, expected) => {
+    repoConfig.githubAccessEnabled = flag;
+    repoConfig.repoAccessRequestUrl = url;
+    expect(githubAccessEnabled()).toBe(expected);
+  });
+
+  it('survives a localStorage that throws on read and write', () => {
+    const boom = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('localStorage', {
+      getItem: boom,
+      setItem: boom,
+      removeItem: boom,
+      clear: boom,
+    });
+    expect(getGitHubAccess()).toBeNull();
+    expect(() =>
+      setGitHubAccess({ login: 'ada', access: 'none', expiresAt: Date.now() + 60_000 }),
+    ).not.toThrow();
+    expect(getGitHubAccess()?.login).toBe('ada');
+  });
+
+  it('notifies subscribers and removes the storage listener when the last one unsubscribes', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const first = vi.fn();
+    const second = vi.fn();
+
+    const stopFirst = subscribeGitHubAccess(first);
+    expect(add).toHaveBeenCalledWith('storage', expect.any(Function));
+    const stopSecond = subscribeGitHubAccess(second);
+
+    setGitHubAccess({ login: 'ada', access: 'none', expiresAt: Date.now() + 60_000 });
+    expect(first).toHaveBeenCalled();
+    expect(second).toHaveBeenCalled();
+
+    stopFirst();
+    expect(remove).not.toHaveBeenCalled();
+    stopSecond();
+    expect(remove).toHaveBeenCalledWith('storage', expect.any(Function));
+  });
+
+  it('reloads from storage when another tab writes a new answer', () => {
+    setGitHubAccess({ login: 'ada', access: 'collaborator', expiresAt: Date.now() + 60_000 });
+    const listener = vi.fn();
+    const stop = subscribeGitHubAccess(listener);
+    const next = JSON.stringify({
+      login: 'grace',
+      access: 'none',
+      expiresAt: Date.now() + 60_000,
+    });
+    localStorage.setItem('desk.githubAccess', next);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'desk.githubAccess', newValue: next }));
+    expect(getGitHubAccess()).toMatchObject({ login: 'grace', access: 'none' });
+    expect(listener).toHaveBeenCalled();
+    stop();
+  });
+
+  it('warms the API once and swallows a rejected fetch', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('asleep'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    warmUpApi();
+    warmUpApi();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/health');
+    await Promise.resolve();
   });
 });

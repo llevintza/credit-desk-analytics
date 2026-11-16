@@ -35,6 +35,41 @@ public class GitHubHttpClientTests
     }
 
     [Fact]
+    public async Task ExchangeCode_throws_when_GitHub_answers_with_an_HTTP_error()
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
+
+        await Assert.ThrowsAsync<GitHubException>(() => Client(handler).ExchangeCodeAsync("c", "cb", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetUser_throws_when_the_body_has_no_login()
+    {
+        var handler = new StubHandler(_ => Json("""{"id":42}"""));
+
+        await Assert.ThrowsAsync<GitHubException>(() => Client(handler).GetUserAsync("t", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ListAccessRequests_tolerates_null_labels_and_null_label_names()
+    {
+        var handler = new StubHandler(_ => Json("""
+            [
+              {"number":9,"state":"OPEN","labels":null},
+              {"number":8,"state":"closed","labels":[{"name":null},{"name":"status:granted"}]}
+            ]
+            """));
+
+        var issues = await Client(handler).ListAccessRequestsAsync("t", "me/intake", "ada", CancellationToken.None);
+
+        Assert.Equal([9, 8], issues.Select(i => i.Number));
+        Assert.True(issues[0].Open);
+        Assert.Empty(issues[0].Labels);
+        Assert.False(issues[1].Open);
+        Assert.Equal(["", "status:granted"], issues[1].Labels);
+    }
+
+    [Fact]
     public async Task GetUser_sends_the_user_token_and_reads_login_and_id()
     {
         var handler = new StubHandler(_ => Json("""{"login":"ada","id":42,"name":"Ada"}"""));

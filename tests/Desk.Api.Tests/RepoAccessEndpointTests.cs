@@ -158,6 +158,77 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.Equal($"{ReturnUrl}#gh_error=failed", response.Headers.Location!.OriginalString);
     }
 
+    [Theory]
+    [InlineData("error=server_error", "failed")]
+    [InlineData("", "failed")]
+    public async Task Callback_maps_other_GitHub_errors_and_a_missing_code_to_failed(string query, string expected)
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+        var suffix = string.IsNullOrEmpty(query) ? $"state={state}" : $"{query}&state={state}";
+
+        using var response = await CallbackAsync(client, cookie, suffix);
+
+        Assert.Equal($"{ReturnUrl}#gh_error={expected}", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Callback_returns_failed_when_the_HTTP_client_cannot_reach_GitHub()
+    {
+        var gitHub = new FakeGitHub { Failure = new HttpRequestException("down") };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.Equal($"{ReturnUrl}#gh_error=failed", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Callback_returns_failed_when_GitHub_times_out()
+    {
+        var gitHub = new FakeGitHub { Failure = new TaskCanceledException("timeout") };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.Equal($"{ReturnUrl}#gh_error=failed", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Callback_for_an_invitation_carries_the_issue_number()
+    {
+        var gitHub = new FakeGitHub
+        {
+            Requests = [new AccessRequestIssue(3, false, ["access-request", "status:granted"])],
+        };
+        await using var host = EnabledHost(gitHub);
+        using var client = Client(host);
+        var (state, cookie) = await StartAsync(client);
+
+        using var response = await CallbackAsync(client, cookie, $"code=c&state={state}");
+
+        Assert.EndsWith("#gh_access=invited&gh_login=ada&gh_id=42&gh_issue=3", response.Headers.Location!.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("nonce-only")]
+    [InlineData("nonce.not-a-number")]
+    [InlineData("nonce.99")]
+    public async Task Callback_with_a_corrupt_state_cookie_is_refused(string cookieValue)
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        using var client = Client(host);
+
+        using var response = await CallbackAsync(client, $"{RepoAccessEndpoints.StateCookie}={cookieValue}", "code=c&state=nonce");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task Enabled_operations_are_in_OpenAPI_with_302_400_429_503()
     {
