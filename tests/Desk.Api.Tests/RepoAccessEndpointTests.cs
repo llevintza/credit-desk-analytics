@@ -313,10 +313,61 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         Assert.NotSame(first, second);
     }
 
-    private WebApplicationFactory<Program> EnabledHost(FakeGitHub gitHub) =>
+    [Fact]
+    public async Task A_check_waiting_on_GitHub_holds_no_database_permit()
+    {
+        // One database permit in total and no queue: if the callback held it while GitHub is slow, every other /api
+        // request would get 429 until GitHub answered.
+        var github = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gitHub = new FakeGitHub { CanSee = true, ExchangeWaitsFor = github.Task };
+        await using var host = EnabledHost(gitHub, ("RATE_LIMIT_GLOBAL_CONCURRENCY", "1"), ("RATE_LIMIT_GLOBAL_QUEUE", "0"));
+        using var visitor = Client(host);
+        using var reader = PostgresApiFactory.NewClient(host);
+        var user = await api.CreateUserAsync();
+        await PostgresApiFactory.LoginAsync(reader, user.Email!);
+        var (state, cookie) = await StartAsync(visitor);
+
+        var callback = CallbackAsync(visitor, cookie, $"code=c&state={state}");
+        await gitHub.Exchanging.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        HttpResponseMessage me;
+        try
+        {
+            // Bounded, so a regression fails here instead of hanging the collection.
+            me = await reader.GetAsync("/api/me", Ct).WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        }
+        finally
+        {
+            github.SetResult();
+        }
+
+        using var done = await callback;
+        using var _ = me;
+
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        Assert.Equal($"{ReturnUrl}#gh_access=collaborator&gh_login=ada", done.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task The_GA_relay_and_both_repo_access_routes_are_marked_as_holding_no_database_permit()
+    {
+        await using var host = EnabledHost(new FakeGitHub());
+        var marked = host.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>()
+            .SelectMany(source => source.Endpoints)
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<Desk.Api.Limits.NoDatabaseEndpoint>() is not null)
+            .Select(e => e.RoutePattern.RawText)
+            .Order();
+
+        Assert.Equal(
+            ["/api/analytics/ga", $"{RepoAccessEndpoints.BasePath}/callback", $"{RepoAccessEndpoints.BasePath}/start"],
+            marked);
+    }
+
+    private WebApplicationFactory<Program> EnabledHost(FakeGitHub gitHub, params (string Key, string Value)[] settings) =>
         api.WithWebHostBuilder(b =>
         {
             ApplyEnabledSettings(b);
+            foreach (var (key, value) in settings) b.UseSetting(key, value);
             b.ConfigureTestServices(s =>
             {
                 s.RemoveAll<IGitHubClient>();
@@ -369,10 +420,17 @@ public sealed class RepoAccessEndpointTests(PostgresApiFactory api)
         public Exception? Failure { get; set; }
         public string? LastRedirectUri { get; private set; }
 
-        public Task<string?> ExchangeCodeAsync(string code, string redirectUri, CancellationToken cancellationToken)
+        /// <summary>When set, the code exchange signals <see cref="Exchanging"/> and waits for this before answering.</summary>
+        public Task? ExchangeWaitsFor { get; set; }
+        public TaskCompletionSource Exchanging { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<string?> ExchangeCodeAsync(string code, string redirectUri, CancellationToken cancellationToken)
         {
             LastRedirectUri = redirectUri;
-            return Failure is null ? Task.FromResult(Token) : Task.FromException<string?>(Failure);
+            Exchanging.TrySetResult();
+            if (ExchangeWaitsFor is not null)
+                await ExchangeWaitsFor.WaitAsync(cancellationToken);
+            return Failure is null ? Token : throw Failure;
         }
 
         public Task<GitHubUser> GetUserAsync(string userToken, CancellationToken cancellationToken) =>

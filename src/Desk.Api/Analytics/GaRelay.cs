@@ -55,7 +55,7 @@ public static partial class GaRelay
     public static RouteGroupBuilder MapGaRelayEndpoints(this RouteGroupBuilder api)
     {
         api.MapPost(Path, RelayAsync)
-            .WithMetadata(GaRelayEndpoint.Instance)
+            .WithMetadata(GaRelayEndpoint.Instance, Limits.NoDatabaseEndpoint.Instance)
             .WithTags("Analytics")
             .WithName("RelayGaEvents")
             .WithSummary("Forwards a consented batch of up to 25 GA events to the app's GA4 property, adding the pseudonymous key, country and device family.")

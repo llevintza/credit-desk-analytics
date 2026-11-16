@@ -23,7 +23,7 @@ public static class RepoAccessEndpoints
         var group = app.MapGroup(BasePath)
             .WithTags("Repo access")
             .AllowAnonymous()
-            .WithMetadata(SkipRequestAudit.Instance)
+            .WithMetadata(SkipRequestAudit.Instance, Limits.NoDatabaseEndpoint.Instance)
             .AddEndpointFilter(async (context, next) =>
             {
                 var headers = context.HttpContext.Response.Headers;
