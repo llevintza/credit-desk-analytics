@@ -51,3 +51,8 @@ No payload or latency budget is affected: the check is top-level navigation on c
 - Enabling the Pages check later needs a `[workflows]` change to pass the build defines (or equivalent), separate from this feature PR.
 - `localStorage` holds the visitor's GitHub login; "Not @login?" clears it.
 - ADR-0029 demo access is unchanged and remains the only in-app account request path.
+- **Cost: a grant gives write, not read.** While the repo belongs to a personal account, GitHub ignores `permission=pull`, and every collaborator gets push. A reviewer can push a branch or open a same-repo PR with an edited workflow. A run there can use every environment secret whose deployment-branch policy allows that branch. The `main` ruleset guards merges, not those runs. So two settings are preconditions of the first grant, on both the manual and the workflow path ([runbook, Before any grant](../runbooks/access-intake.md#before-any-grant-both-paths)):
+  - `production` deploys from `main` only, with a required reviewer.
+  - Leo records an explicit decision on the spend-capped `claude-review` key: accept the capped exposure, require approval of each run, or remove the key for the review period.
+  Agents can't read or change environment settings, so Leo makes this risk call and verifies these settings.
+- Alternatives to that cost, not taken now: move the repo to an organization, where `pull` means read-only; or offer read-only review through a fork or an archive instead of collaborator access.

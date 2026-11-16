@@ -21,16 +21,36 @@ GH_TOKEN="$(gh auth token --user llevintza)" scripts/access-intake-setup.sh
 
 A request is an issue in the intake repo with `access-request` and `status:pending`. The form assigns it to `llevintza`, so GitHub notifies you of each new request. Watching the repo (Watch → All Activity) also works, but isn't needed.
 
+### Before any grant (both paths)
+
+This check is a precondition for the manual path and for the workflow's `grant` run alike. While `credit-desk-analytics` belongs to a personal account, GitHub ignores `permission=pull`, and **every collaborator gets push**. With push, a collaborator can push a branch, or open a same-repo PR, carrying a workflow they edited. A run on that branch can use every environment secret whose deployment-branch policy allows that branch. The `main` ruleset doesn't stop this: it guards merges, not runs.
+
+Agents can't read the environment settings (the API read is denied to them), so Leo checks these by hand in **Settings → Environments** and **Settings → Secrets and variables → Actions**. Do it before the first grant, and again after any change to environments or secrets:
+
+1. **No repository-level secrets.** The Repository secrets list is empty. Deploy and database secrets live only in the `production` environment, and the Claude key lives only in `claude-review`.
+2. **`production` is unreachable from other branches.** Deployment branches and tags: *Selected branches and tags*, with `main` only. Required reviewers: you. A workflow on a collaborator's branch that names `environment: production` then fails before it gets a secret.
+3. **`claude-review` is a decision, not a default.** `claude-review.yml` uses it on PR branches by design, so limiting it to `main` would also stop the normal review. A collaborator's PR could edit that workflow and spend the key up to its cap. Pick one before granting, and note it in the request issue:
+   - accept the capped exposure for the review period;
+   - add yourself as a required reviewer on `claude-review`, which means approving every review run while a collaborator has access;
+   - remove or rotate the key until the review ends.
+
+   If none of these is acceptable, don't grant.
+4. **Write down the check.** Comment on the request issue with the date and the result (no secret values) before you grant or approve the `grant` run.
+
+If any item fails, fix the setting first, or decline. Never grant and fix later.
+
+### Granting
+
 **Until `REPO_ACCESS_TOKEN` exists**, grants are manual:
 
-0. **Before any grant on a personal-account target repo**, confirm there are no repository-level deploy secrets on `credit-desk-analytics` (they belong in the `production` environment), and that open PR branches are contained. A personal-account collaborator gets **push**; `main` still accepts changes only through reviewed PRs.
-1. Check the requester.
-2. Add them as a collaborator on the private repo: Settings → Collaborators → Add people.
-3. Close their issue with `status:granted`. Until they accept GitHub's invitation, and for at most 7 days after the issue closed (GitHub's invitation lifetime), the site's button offers them **Accept GitHub invitation**. After that an unaccepted, declined or expired invitation, or a collaborator you removed, reads as no access, and the button sends them to the request form again. A collaborator you remove within those 7 days still sees **Accept GitHub invitation** until the window ends: with only their token, the API can't tell a pending invitation from a removed collaborator.
+1. Do the check above.
+2. Check the requester.
+3. Add them as a collaborator on the private repo: Settings → Collaborators → Add people.
+4. Close their issue with `status:granted`. Until they accept GitHub's invitation, and for at most 7 days after the issue closed (GitHub's invitation lifetime), the site's button offers them **Accept GitHub invitation**. After that an unaccepted, declined or expired invitation, or a collaborator you removed, reads as no access, and the button sends them to the request form again. A collaborator you remove within those 7 days still sees **Accept GitHub invitation** until the window ends: with only their token, the API can't tell a pending invitation from a removed collaborator.
 
 To decline a request, add `status:declined`. The `decline` job comments and closes the issue, and it needs no token.
 
-**Once the token exists**, add `status:approved`, then approve the waiting `grant` run under the intake repo's Actions (the `repo-access` environment). The job invites the author, comments, labels `status:granted` and closes the issue.
+**Once the token exists**, do the check above first, then add `status:approved` and approve the waiting `grant` run under the intake repo's Actions (the `repo-access` environment). The job invites the author, comments, labels `status:granted` and closes the issue.
 
 Either way, remove the collaborator when the review is over.
 
