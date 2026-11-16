@@ -180,6 +180,32 @@ public sealed class TelemetryTests(PostgresApiFactory api)
         Assert.DoesNotContain(t.Spans.Snapshot(), s => s.Kind == ActivityKind.Server);
     }
 
+    [Theory]
+    [InlineData("1", "00", true)] // a caller asking not to be traced still is
+    [InlineData("1", "01", true)]
+    [InlineData("0", "01", false)] // a caller asking to be traced can't beat a lowered ratio
+    [InlineData("0", "00", false)]
+    public async Task An_inbound_sampled_flag_never_decides_what_is_recorded(string ratio, string flag, bool recorded)
+    {
+        var t = WithTelemetry((TelemetrySetup.SampleRatioKey, ratio));
+        await using var _ = t.Host;
+        var client = PostgresApiFactory.NewClient(t.Host);
+        var traceId = ActivityTraceId.CreateRandom();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/me");
+        request.Headers.Add("traceparent", $"00-{traceId.ToHexString()}-{ActivitySpanId.CreateRandom().ToHexString()}-{flag}");
+
+        await client.SendAsync(request, Ct);
+        // A request without the header after it: once its span (or none) is settled, this one's would be too.
+        await client.GetAsync("/api/me?after", Ct);
+        if (ratio == "1") await t.SpansAsync(s => IsServer(s, "/api/me") && s.TraceId != traceId);
+        else await Task.Delay(300, Ct);
+
+        var spans = t.Spans.Snapshot().Where(s => s.Kind == ActivityKind.Server && s.TraceId == traceId).ToList();
+        Assert.Equal(recorded, spans.Count == 1);
+        // The inbound trace id is kept when recorded, so a browser's trace joins the API's (#697).
+        if (recorded) Assert.Equal(traceId, spans[0].TraceId);
+    }
+
     [Fact]
     public async Task The_business_counters_increment_with_closed_label_values()
     {

@@ -69,7 +69,7 @@ The budget for the API is **4,000** series (the test fails above it), which leav
 
 ### Sampling ratio
 
-`OTEL_TRACES_SAMPLER_ARG`, default **1** (keep every root trace), behind a parent-based sampler. Only `/api` requests are traced; `/health` (the platform probe) never; `/health/db` at 1% of its own traces; static files and the SPA fallback never, because they are anonymous and not rate-limited, so tracing them would let anyone spend the quota.
+`OTEL_TRACES_SAMPLER_ARG`, default **1** (keep every root trace), behind a parent-based sampler that applies the same ratio to remote parents (§5). Only `/api` requests are traced; `/health` (the platform probe) never; `/health/db` at 1% of its own traces; static files and the SPA fallback never, because they are anonymous and not rate-limited, so tracing them would let anyone spend the quota.
 
 **Measured span size.** A k6 run against a local API exporting to `perf/otel-overhead.mjs sink`: the sink counted the OTLP/HTTP protobuf bodies the API sent while `perf/positions.js` ran (one user, MISS and HIT scenarios, every request traced):
 
@@ -156,7 +156,7 @@ The standard meters listed in the budget (ASP.NET Core hosting, diagnostics and 
 
 ### 5. Traces
 
-ASP.NET Core (server spans named `METHOD /route/{template}` with `http.route`), HttpClient and Npgsql, behind `ParentBased(TraceIdRatio(OTEL_TRACES_SAMPLER_ARG))`, with the path scope of the evaluation above. Query strings are redacted by both instrumentations (the SDK default since 1.11, pinned by a test): `url.query` reads `?token=Redacted`, so the GA relay's `api_secret` and the GitHub check's `creator=<login>` never reach a span. Exceptions are not recorded on spans.
+ASP.NET Core (server spans named `METHOD /route/{template}` with `http.route`), HttpClient and Npgsql, behind a parent-based sampler whose root **and remote-parent** decisions are all `TraceIdRatio(OTEL_TRACES_SAMPLER_ARG)`, with the path scope of the evaluation above. **Nothing a caller sends decides what is recorded** (A-705-1): an inbound `traceparent` flag of `-00` does not hide a request from the traces, and `-01` does not force one in past a lowered ratio. The inbound trace id is kept, so a browser trace (#697) joins the API's. Local parents (HttpClient and Npgsql under a server span) follow their parent. A test sends both flags at ratios 1 and 0. Query strings are redacted by both instrumentations (the SDK default since 1.11, pinned by a test): `url.query` reads `?token=Redacted`, so the GA relay's `api_secret` and the GitHub check's `creator=<login>` never reach a span. Exceptions are not recorded on spans.
 
 **Handler spans (ADR-0036, #694):** the `Levisoft.CreditDesk` `ActivitySource` (`TelemetrySetup.Handlers`) is registered with the tracer now. The slice pipeline or endpoint filter that #694 adds starts one activity per handler on it, with no telemetry change. This PR adds no filter, so it stays independent of #692.
 

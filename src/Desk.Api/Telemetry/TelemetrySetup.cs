@@ -60,7 +60,7 @@ public static class TelemetrySetup
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(r => r.AddAttributes(settings.ResourceAttributes()))
             .WithTracing(t => t
-                .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(settings.SampleRatio)))
+                .SetSampler(Sampler(settings.SampleRatio))
                 .AddSource(Handlers.Name)
                 .AddAspNetCoreInstrumentation(o => o.Filter = http => TraceScope.ShouldRecord(http.Request.Path, Activity.Current))
                 .AddHttpClientInstrumentation()
@@ -83,6 +83,18 @@ public static class TelemetrySetup
                     o.IncludeScopes = true;
                 });
         return settings;
+    }
+
+    /// <summary>
+    /// ADR-0037 §5 (A-705-1): what a caller sends never decides what is recorded. A remote parent's sampled flag
+    /// (<c>traceparent … -01</c> or <c>-00</c>) goes through the same trace-id ratio as a root, so nobody can hide
+    /// their requests from the traces or force them in past a lowered ratio; the inbound trace id is still kept, so a
+    /// browser's trace (#697) joins the API's. Local parents (HttpClient and Npgsql under a server span) follow it.
+    /// </summary>
+    internal static Sampler Sampler(double ratio)
+    {
+        var root = new TraceIdRatioBasedSampler(ratio);
+        return new ParentBasedSampler(root, remoteParentSampled: root, remoteParentNotSampled: root);
     }
 
     /// <summary>Logs, once at start, a sampler ratio that was set but could not be used.</summary>
