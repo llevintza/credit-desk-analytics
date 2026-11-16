@@ -137,11 +137,12 @@ public sealed class TelemetryTests(PostgresApiFactory api)
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/positions", Ct)).StatusCode);
+        await client.GetAsync("/api/health", Ct); // R705-1: whether or not #702 has mapped it yet
         // A traced request after them: once its span is out, theirs would be too.
         await client.GetAsync("/api/me", Ct);
         await t.SpansAsync(s => IsServer(s, "/api/me"));
 
-        Assert.DoesNotContain(t.Spans.Snapshot(), s => Tag(s, "url.path") is "/health" or "/positions");
+        Assert.DoesNotContain(t.Spans.Snapshot(), s => Tag(s, "url.path") is "/health" or "/positions" or "/api/health");
     }
 
     [Fact]
@@ -499,6 +500,10 @@ public sealed class TelemetryUnitTests
     [InlineData("/api/positions/query", true)]
     [InlineData("/health", false)]
     [InlineData("/healthz", false)]
+    [InlineData("/api/health", false)] // R705-1: unthrottled, like /health
+    [InlineData("/api/health/db", false)]
+    [InlineData("/API/Health", false)]
+    [InlineData("/api/healthz", true)] // a different segment is an ordinary /api path
     [InlineData("/", false)]
     [InlineData("/positions", false)]
     [InlineData("/main.js", false)]

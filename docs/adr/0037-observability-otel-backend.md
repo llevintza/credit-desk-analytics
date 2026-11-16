@@ -79,7 +79,7 @@ The budget for the API is **4,000** series (the test fails above it), which leav
 
 ### Sampling ratio
 
-`OTEL_TRACES_SAMPLER_ARG`, default **1** (keep every root trace), behind a parent-based sampler that applies the same ratio to remote parents (§5). Only `/api` requests are traced; `/health` (the platform probe) never; `/health/db` at 1% of its own traces; static files and the SPA fallback never, because they are anonymous and not rate-limited, so tracing them would let anyone spend the quota.
+`OTEL_TRACES_SAMPLER_ARG`, default **1** (keep every root trace), behind a parent-based sampler that applies the same ratio to remote parents (§5). Only `/api` requests are traced; `/health` (the platform probe) and `/api/health` (#702, unthrottled; R705-1) never; `/health/db` at 1% of its own traces; static files and the SPA fallback never, because they are anonymous and not rate-limited, so tracing them would let anyone spend the quota.
 
 **Measured span size.** A k6 run against a local API exporting to `perf/otel-overhead.mjs sink`: the sink counted the OTLP/HTTP protobuf bodies the API sent while `perf/positions.js` ran (one user, MISS and HIT scenarios, every request traced):
 

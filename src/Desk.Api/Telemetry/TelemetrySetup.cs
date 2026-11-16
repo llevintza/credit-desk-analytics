@@ -159,12 +159,15 @@ public sealed record TelemetrySettings(bool Enabled, double SampleRatio, string 
 
 /// <summary>
 /// Which server requests are traced (ADR-0037 §5): <c>/api</c> always (then the sampler decides), <c>/health/db</c>
-/// at <see cref="HealthDbRatio"/>, nothing else. <c>/health</c> is a platform probe, and static files and the SPA
+/// at <see cref="HealthDbRatio"/>, nothing else. <c>/health</c> and <c>/api/health</c> are unthrottled probes, and static files and the SPA
 /// fallback are anonymous and unlimited, so tracing them would let anyone spend the trace quota.
 /// </summary>
 public static class TraceScope
 {
     public const double HealthDbRatio = 0.01;
+
+    /// <summary>The API-prefixed liveness probe (PR #702): never traced, with everything under it.</summary>
+    public const string ApiHealth = "/api/health";
 
     private static readonly Sampler HealthDb = new TraceIdRatioBasedSampler(HealthDbRatio);
 
@@ -172,6 +175,9 @@ public static class TraceScope
     {
         if (path.StartsWithSegments("/health/db"))
             return activity is not null && KeepHealthDb(activity.TraceId);
+        // /api/health (PR #702) is an unthrottled probe like /health, so it is never traced either (R705-1).
+        if (path.StartsWithSegments(ApiHealth))
+            return false;
         return path.StartsWithSegments("/api");
     }
 
