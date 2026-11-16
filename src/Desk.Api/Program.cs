@@ -65,7 +65,8 @@ builder.Services.AddSingleton<AccessAlertOptions>();
 builder.Services.AddSingleton<AccessAlertEvaluator>();
 builder.Services.AddSingleton<GaForwarder>();
 // The handler's own logging would write the request URI, and the URI carries the GA API secret.
-builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers();
+// No trace headers to Google either (ADR-0037 §5).
+builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers().WithoutTraceHeaders();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddRetentionPurgeTimer(); // the one idle purge timer: every slot above, at most one DB wake a day (#639, #654)

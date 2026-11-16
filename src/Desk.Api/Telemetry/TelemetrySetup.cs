@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using OpenTelemetry;
+using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -56,6 +57,9 @@ public static class TelemetrySetup
         builder.Services.AddSingleton(settings);
         if (!settings.Enabled)
             return settings;
+
+        // Trace context only (A-705-2): the SDK's default also extracts and injects W3C baggage, which a caller controls.
+        Sdk.SetDefaultTextMapPropagator(new TraceContextPropagator());
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(r => r.AddAttributes(settings.ResourceAttributes()))

@@ -207,6 +207,35 @@ public sealed class TelemetryTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task Third_party_clients_send_no_trace_or_baggage_headers()
+    {
+        // GitHub access on, so its typed client is registered (settings as the repo-access tests use them).
+        var t = WithTelemetry(
+            ("GitHubAccess:Enabled", "true"), ("GitHubAccess:ClientId", "Iv1.test"), ("GitHubAccess:ClientSecret", "not-a-real-secret"),
+            ("GitHubAccess:CallbackUrl", "https://api.example/api/repo-access/github/callback"), ("GitHubAccess:Repository", "labs/private-repo"),
+            ("GitHubAccess:IntakeRepository", "me/intake"), ("GitHubAccess:ReturnUrls:0", "https://web.example/app/"));
+        await using var _ = t.Host;
+        var clients = t.Host.Services.GetRequiredService<IHttpClientFactory>();
+        using var activity = new Activity("visitor request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        activity.AddBaggage("visitor", "chosen-by-the-caller");
+
+        var ga = await HeaderCapture.SendAsync(clients.CreateClient(Desk.Api.Analytics.GaRelay.HttpClientName), Ct);
+        var gitHub = await HeaderCapture.SendAsync(clients.CreateClient(nameof(Desk.Api.RepoAccess.IGitHubClient)), Ct);
+        var plain = await HeaderCapture.SendAsync(clients.CreateClient(), Ct); // the control: the runtime does inject them
+
+        Assert.Contains("traceparent:", plain, StringComparison.OrdinalIgnoreCase);
+        foreach (var headers in new[] { ga, gitHub })
+        {
+            Assert.DoesNotContain("traceparent:", headers, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("tracestate:", headers, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("baggage:", headers, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("chosen-by-the-caller", headers, StringComparison.Ordinal);
+        }
+        // The SDK's own propagator is trace context only, so an inbound baggage header is never extracted.
+        Assert.IsType<OpenTelemetry.Context.Propagation.TraceContextPropagator>(OpenTelemetry.Context.Propagation.Propagators.DefaultTextMapPropagator);
+    }
+
+    [Fact]
     public async Task The_business_counters_increment_with_closed_label_values()
     {
         var t = WithTelemetry();
@@ -577,6 +606,44 @@ public sealed class TelemetryUnitTests
         Assert.Subset(DeskMetrics.AccessRequestOutcomes[AccessRequestAction.Reject], Outcomes(admin[split..end]));
         Assert.Contains("email_taken", Outcomes(admin[..split]));
         Assert.Contains("already_rejected", Outcomes(admin[split..end]));
+    }
+}
+
+/// <summary>A one-request HTTP/1.1 server on a loopback socket that returns the raw request head it received.</summary>
+internal static class HeaderCapture
+{
+    public static async Task<string> SendAsync(HttpClient client, CancellationToken ct)
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var serve = ServeAsync(listener, ct);
+            using var response = await client.GetAsync($"http://127.0.0.1:{port}/capture?q=1", ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await serve;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static async Task<string> ServeAsync(System.Net.Sockets.TcpListener listener, CancellationToken ct)
+    {
+        using var socket = await listener.AcceptTcpClientAsync(ct);
+        var stream = socket.GetStream();
+        var head = new System.Text.StringBuilder();
+        var buffer = new byte[4096];
+        while (!head.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+        {
+            var read = await stream.ReadAsync(buffer, ct);
+            if (read == 0) break;
+            head.Append(System.Text.Encoding.ASCII.GetString(buffer, 0, read));
+        }
+        await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), ct);
+        return head.ToString();
     }
 }
 
