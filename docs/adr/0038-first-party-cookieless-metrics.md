@@ -162,7 +162,18 @@ Other (d1) consequences: no CORS (same origin); cookies would be first-party and
 
 **Recommendation: (a), a custom domain.** For $11.17 a year it fixes three things at once, with no code in the request path: Brave's and the lists' third-party rules stop applying to the API (this ADR's beacon, #689's probe, #697's RUM), the app leaves the shared Pages origin (ADR-0034 §3a), and an `HttpOnly` same-site refresh cookie becomes possible later. It keeps the instant login paint that is the reason Pages exists. **If $0 is a hard line, (d1)**, on the condition that the signed client-address header ships first; it gets the same fixes for $0 but puts a proxy, a daily quota and new trust code in front of every API call. **(c) over (b)** if neither: the chosen path is on no list today, and (b) trades a measurable undercount for a minute's wait on every cold visit.
 
-**Decision on point 3: pending Leo** (asked on #698 via the coordinator, 2026-11-16; option (d) added at his request the same day).
+**Decision on point 3: (b), Leo's choice (2026-11-16, via the coordinator).** The SPA is served only from the Render service's `wwwroot`, on the API's own origin, and the GitHub Pages copy is retired. The trade-off, stated plainly:
+
+- **Gained, for $0:** one origin for the page and the API. Brave Shields' and the filter lists' third-party rules no longer apply to any API call: this ADR's beacon, the health probe (#689) and #697's RUM. The app leaves the shared `llevintza.github.io` origin (ADR-0034 §3a). No CORS is needed, and a host-only first-party refresh cookie becomes possible later (a separate ADR-0024 revision).
+- **Paid:** a visitor who arrives after 15 idle minutes waits **about a minute on Render's own loading page** before anything of ours paints. The login page's waking bar and maintenance message can't show during that minute, because our code isn't loaded yet. The app is down whenever Render is, and static files count against Render's free bandwidth.
+
+What it means for this ADR:
+
+- **Beacons (A-703-6):** the cold-visit wait happens before the SPA loads, so no beacon exists until the instance is up. When the SPA starts, `/api/health` answers at once and the queue opens. A beacon still never wakes the instance on its own: the page request already did. A visitor who gives up during the minute is never counted, because no code of ours ran. That is an undercount the dashboard can't see, and it is the price of (b).
+- **`Origin` check (Decision 4):** once Pages is retired, the API's own origin is the only one accepted, so `CORS_ALLOWED_ORIGINS` can be emptied.
+- **Beacon body:** `text/plain` stays (Decision 2). It costs nothing same-origin, and it keeps the endpoint working for a later cross-origin caller.
+
+Follow-ups this decision creates are listed in the PR and in Consequences. They are **not** changed here.
 
 ### 4. The server aggregates
 
@@ -233,11 +244,16 @@ Why: GPC's legal force (CCPA/CPRA and several US state laws) is an opt-out of th
   - Unique visitors are over-counted when the free instance restarts within a day; `salt_id` makes the bias visible.
   - Grafana Free's 14-day retention limits trends to two weeks unless a dashboard snapshot or a recording rule is kept; a longer view is a paid tier or a later ADR.
   - The counts depend on #696's exporter being configured on Render; while the endpoint is unset, events are counted into nothing.
-  - Decision 3 (a) adds a domain to renew and a registrar account; (b) adds a minute's wait to cold visits; (c) keeps an unmeasured third-party loss; (d1) puts a proxy with a daily quota and new client-address trust code in front of every API call.
+  - **Decision 3 is (b):** cold visits wait about a minute on Render's loading page, visitors who give up in that minute are never counted, the app is down whenever Render is, and Render serves the static files out of its free bandwidth. In return, the cost is $0 and there is one origin.
   - **Beacons and Render's sleep (A-703-6).** A visitor's page wakes the free instance through the `/api/health` probe, as today; beacons wait for that probe and never wake it on their own (Decision 2). That isn't a keep-awake pinger, since only a visit triggers it, but JS-running crawlers wake it the same way the probe already lets them, and the `bot` filter only keeps them out of the counts, not out of the wake.
-  - **Open decisions (A-703-7):** Decision 5 is settled (Leo, 2026-11-16). Decision 3 is pending; the implementation PR doesn't start until it is recorded here (by an edit before merge, or an amendment) and ADR-0037 has merged.
+  - **Open decisions (A-703-7):** Decisions 3 and 5 are both settled (Leo, 2026-11-16). The implementation PR still waits for ADR-0037 to merge.
 - **Follow-ups:**
   - Implementation PR (#698, after #696): Decisions 1, 2, 4, 5, 6 and the `/privacy` text, with the tests in Decision 4.
-  - `[workflows]` PRs: per Decision 3's outcome (`pages.yml` base href and CSP host for (a), Pages retirement for (b)); the Umami CSP host removal after parity; the optional dashboard provisioning job.
-  - Leo (`type:ops`): Decision 3's setup, if (a) or (b); dashboard import; GA4 property and Umami tag removal after parity.
+  - **From Decision 3 (b):**
+    - `[workflows]` PR (Helms signs off): retire the Pages deploy (`pages.yml`) and with it the Pages meta CSP, its `pages-script-check.mjs` and `perf/security-headers.mjs` Pages expectations. That also removes the Pages copy's `https://gateway.umami.is` host, so Decision 8's Pages-CSP step falls away.
+    - Leo (`type:ops`): move the canonical URL and the Search Console property (#683, #684) to the Render host; turn off GitHub Pages for the repo; then empty `CORS_ALLOWED_ORIGINS` on Render, so CORS narrows to same-origin only.
+    - The cross-site parts of #702 (#689: the probe written for a cross-site caller) and of #697 (the RUM relay through our own origin, and `traceparent` in CORS) simplify, because there is no second origin. `/api/health` itself stays (Decision 3).
+    - README §4 and ADR-0024 (the Pages front end) get revised for one origin, with the cold-start trade-off and the beacon effect noted above (A-703-6).
+  - `[workflows]` PR: the optional dashboard provisioning job.
+  - Leo (`type:ops`): dashboard import; GA4 property and Umami tag removal after parity.
 - **Revisit** if the series count nears 2,000 (a fifth of the free 10k), if Grafana's free tier changes, if an EasyPrivacy rule starts matching `/api/ui-events`, or if Leo wants per-user or per-country analytics again.
