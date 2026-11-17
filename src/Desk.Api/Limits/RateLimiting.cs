@@ -179,7 +179,8 @@ public static class RateLimiting
         }
     }
 
-    private static bool IsApi(HttpContext http) => http.Request.Path.StartsWithSegments("/api");
+    /// <summary>The rate-limited paths: all of <c>/api</c> but the SPA's health probe, which is as static as <c>/health</c> (#689).</summary>
+    private static bool IsApi(HttpContext http) => http.Request.Path.StartsWithSegments("/api") && !HealthEndpoints.IsSpaProbe(http);
 
     // UseRouting runs before the limiter, so the matched endpoint is known here.
     internal static bool IsExport(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<ExportEndpoint>() is not null;

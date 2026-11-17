@@ -39,8 +39,10 @@ public sealed class PipelineResponses : IOpenApiOperationTransformer
     internal static IEnumerable<(string Status, string Description)> For(ApiDescription api)
     {
         var metadata = api.ActionDescriptor.EndpointMetadata;
-        // Maintenance mode and the rate limiter act on the /api path, not on endpoint metadata.
-        var underApi = $"/{api.RelativePath}/".StartsWith("/api/", StringComparison.Ordinal);
+        // Maintenance mode and the rate limiter act on the /api path, not on endpoint metadata; the SPA's health probe
+        // is exempt from both (#689).
+        var underApi = $"/{api.RelativePath}/".StartsWith("/api/", StringComparison.Ordinal)
+            && !string.Equals($"/{api.RelativePath}", HealthEndpoints.SpaProbePath, StringComparison.OrdinalIgnoreCase);
         var authorize = metadata.OfType<IAuthorizeData>().ToList();
         var needsSession = authorize.Count > 0 && !metadata.OfType<IAllowAnonymous>().Any();
         var body = api.ParameterDescriptions.Any(p => p.Source == BindingSource.Body);

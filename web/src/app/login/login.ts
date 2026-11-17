@@ -12,7 +12,7 @@ import { RequestDemo } from './request-demo';
 
 /**
  * Sign-in (README §9.2): minimal, with a "Waking the server…" progress state while the free-tier instance
- * cold-starts (it polls /health), and the maintenance banner. When the API has demo access requests switched on
+ * cold-starts (it polls /api/health), and the maintenance banner. When the API has demo access requests switched on
  * (ADR-0029 §2: its probe answers 204), a "Request a demo account" link swaps the card for the request form (#539).
  */
 @Component({
@@ -39,13 +39,15 @@ export class Login {
     return s.kind === 'ready' && s.maintenance;
   });
   protected readonly unreachable = computed(() => this.api().kind === 'unreachable');
+  /** #689: the browser or an extension refused the probe; say so at once instead of running the 90 s bar. */
+  protected readonly blocked = computed(() => this.api().kind === 'blocked');
   /** Shell's logout failed with a 403, 5xx or network error: the server may still accept the tokens (#208). */
   protected readonly signoutUnconfirmed = inject(ActivatedRoute).snapshot.queryParamMap.get('signout') === 'unconfirmed';
   private readonly access = inject(AccessRequestService);
   private readonly ready$ = toObservable(this.api).pipe(filter((s) => s.kind === 'ready'), take(1));
   /**
    * Hidden until the probe answers 204; a 404, a 503 or a network error keeps it hidden. A probe that fails during a
-   * cold start (#639) is tried once more when /health turns ready, so the link appears without a reload.
+   * cold start (#639) is tried once more when /api/health turns ready, so the link appears without a reload.
    */
   protected readonly demoAvailable = toSignal(
     this.access.available().pipe(

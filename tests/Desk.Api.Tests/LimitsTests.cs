@@ -511,10 +511,54 @@ public sealed class LimitsTests(PostgresApiFactory api)
     [Fact]
     public async Task Static_files_and_health_are_never_rate_limited()
     {
-        await using var host = api.WithSettings(("RATE_LIMIT_PER_USER_BURST", "1"));
+        await using var host = api.WithSettings(("RATE_LIMIT_PER_USER_BURST", "1"), ("RATE_LIMIT_PER_USER_PER_MIN", "1"));
         var client = PostgresApiFactory.NewClient(host);
         for (var i = 0; i < 5; i++)
+        {
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/health", Ct)).StatusCode); // #689
+        }
+        // The probe drew nothing from this client's bucket: the next /api call still has its one token.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Api_health_never_opens_a_database_connection()
+    {
+        // #689: the SPA's probe is as static as /health (README §7.2). Signed out or with a bearer token it reads no
+        // table and loads no key ring, so neither a cold start nor a burst of probes can wake the database.
+        await using var host = api.WithSettings(("RATE_LIMIT_PER_USER_BURST", "1"), ("RATE_LIMIT_PER_USER_PER_MIN", "1"));
+        var client = PostgresApiFactory.NewClient(host);
+        var user = await api.CreateUserAsync();
+        var token = (await PostgresApiFactory.LoginAsync(api.NewClient(), user.Email!)).AccessToken;
+        var before = api.ConnectionsOpened(host);
+        for (var i = 0; i < 10; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+            if (i % 2 == 1)
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var res = await client.SendAsync(req, Ct);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.False((await res.Content.ReadFromJsonAsync<HealthResponse>(Ct))!.Maintenance);
+        }
+        Assert.Equal(before, api.ConnectionsOpened(host));
+        Assert.Equal(0, api.ConnectionsOpened(host));
+    }
+
+    [Theory]
+    [InlineData("/api/health", true)]
+    [InlineData("/api/health/", true)]
+    [InlineData("/API/Health", true)]
+    [InlineData("/api/healthz", false)]
+    [InlineData("/api/health/db", false)]
+    [InlineData("/health", false)]
+    [InlineData("/api/me", false)]
+    public void Only_the_spa_probe_path_is_exempt_from_the_api_pipeline(string path, bool probe)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Path = path;
+        Assert.Equal(probe, HealthEndpoints.IsSpaProbe(http));
+        Assert.Equal(!probe && path.StartsWith("/api", StringComparison.OrdinalIgnoreCase), MaintenanceMode.IsSessionPath(http));
     }
 
     [Fact]
@@ -572,16 +616,18 @@ public sealed class LimitsTests(PostgresApiFactory api)
         // (the key ring load would wake the database).
         var user = await api.CreateUserAsync(Roles.Admin);
         var token = (await PostgresApiFactory.LoginAsync(api.NewClient(), user.Email!)).AccessToken;
-        foreach (var path in new[] { "/health", "/positions", "/swagger/index.html", "/openapi/v1.json" })
+        foreach (var path in new[] { "/health", "/api/health", "/positions", "/swagger/index.html", "/openapi/v1.json" })
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, path);
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             var res = await client.SendAsync(req, Ct);
-            Assert.Equal(path.StartsWith("/health") || path == "/positions" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, res.StatusCode);
+            Assert.Equal(path.EndsWith("/health") || path == "/positions" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, res.StatusCode);
         }
 
         var health = await client.GetFromJsonAsync<HealthResponse>("/health", Ct);
         Assert.True(health!.Maintenance);
+        // #689: the SPA reads the flag from its /api probe, so that one must answer too, with the same body.
+        Assert.True((await client.GetFromJsonAsync<HealthResponse>("/api/health", Ct))!.Maintenance);
         Assert.Equal(0, api.ConnectionsOpened(host));
     }
 

@@ -42,6 +42,7 @@ public sealed partial class EntitlementClassificationTests(PostgresApiFactory ap
         ["/api/auth/login"] = "issues tokens for the caller's own account",
         ["/api/auth/refresh"] = "renews the caller's own tokens",
         ["/api/auth/logout"] = "ends the caller's own session",
+        ["/api/health"] = "anonymous static probe: status, build version, maintenance flag, analytics config; no table read (ADR-0021 amendment 2026-11-16, #689)",
         ["/api/me"] = "the caller's own email, roles, expiry and pseudonymous analytics key",
         ["/api/analytics/ga"] = "forwards the caller's own GA events; reads and returns no data (ADR-0034 §2, ADR-0021 amendment 2026-11-12)",
         ["/api/admin/cache/clear"] = "admin action; returns no data",
