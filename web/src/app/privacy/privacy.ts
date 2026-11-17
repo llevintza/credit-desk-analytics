@@ -18,11 +18,11 @@ import { HealthService } from '../core/health.service';
 export class Privacy {
   protected readonly analytics = inject(AnalyticsService);
   private readonly health = inject(HealthService);
-  /** Reads /health, which carries the runtime analytics config the choice below depends on. */
+  /** Reads /api/health, which carries the runtime analytics config the choice below depends on. */
   private readonly api = toSignal(this.health.state(), { initialValue: { kind: 'waking', attempt: 0 } as const });
   protected readonly choice = computed(() => {
     if (this.analytics.optedOut) return 'opted-out';
-    if (this.health.analytics() === undefined) return this.api().kind === 'unreachable' ? 'off' : 'loading';
+    if (this.health.analytics() === undefined) return this.api().kind === 'unreachable' || this.api().kind === 'blocked' ? 'off' : 'loading';
     return this.analytics.gaAvailable() ? 'available' : 'off';
   });
   protected readonly consentLabel = computed(() => {

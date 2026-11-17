@@ -71,7 +71,7 @@
 </main>
 
 <footer class="statusbar" data-testid="statusbar">
-  <span data-testid="api-state" [class]="apiLabel() === 'Ready' ? 'ok' : apiLabel() === 'Unreachable' ? 'err' : 'warn'">API {{ apiLabel() }}</span>
+  <span data-testid="api-state" [class]="apiLabel() === 'Ready' ? 'ok' : apiLabel() === 'Unreachable' || apiLabel() === 'Blocked' ? 'err' : 'warn'">API {{ apiLabel() }}</span>
   @if (status.totalRows() !== null) {
     <span class="num" data-testid="rows">Rows {{ status.visibleRows() ?? 0 }} visible / {{ status.totalRows() }} total</span>
   }

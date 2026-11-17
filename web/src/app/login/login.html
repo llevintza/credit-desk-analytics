@@ -24,6 +24,11 @@
     @if (unreachable()) {
       <div class="error" role="alert">The server isn't answering. Reload to try again.</div>
     }
+    @if (blocked()) {
+      <div class="error" role="alert" data-testid="api-blocked">
+        Your browser or an extension blocked the connection to the API. Allow it for this site and reload.
+      </div>
+    }
 
     <label>Email <input name="email" type="email" autocomplete="username" required data-testid="email" /></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required data-testid="password" /></label>

@@ -22,9 +22,12 @@ public sealed class MaintenanceMode(RequestDelegate next, IConfiguration config)
         await next(http);
     }
 
-    /// <summary>Paths that use the session (and so the database): the API and the admin-only Swagger UI / OpenAPI.</summary>
+    /// <summary>
+    /// Paths that use the session (and so the database): the API and the admin-only Swagger UI / OpenAPI. The SPA's
+    /// health probe under <c>/api</c> is not one (#689): like <c>/health</c>, it answers in maintenance mode.
+    /// </summary>
     public static bool IsSessionPath(HttpContext http) =>
-        http.Request.Path.StartsWithSegments("/api")
+        (http.Request.Path.StartsWithSegments("/api") && !HealthEndpoints.IsSpaProbe(http))
         || http.Request.Path.StartsWithSegments("/swagger")
         || http.Request.Path.StartsWithSegments("/openapi");
 

@@ -30,7 +30,7 @@ describe('Login', () => {
     const { fixture, http, q } = await render();
     expect(q('waking')?.textContent).toContain('Waking the server');
     expect((q('waking')!.querySelector('progress') as HTMLProgressElement).value).toBeGreaterThan(0);
-    http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+    http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
     await fixture.whenStable();
     expect(q('waking')).toBeNull();
     expect((fixture.componentInstance as unknown as { progress: () => number }).progress()).toBe(100);
@@ -62,7 +62,7 @@ describe('Login', () => {
 
   it('shows the maintenance banner', async () => {
     const { fixture, http, q } = await render();
-    http.expectOne('/health').flush({ status: 'ok', version: 'v', maintenance: true });
+    http.expectOne('/api/health').flush({ status: 'ok', version: 'v', maintenance: true });
     await fixture.whenStable();
     expect(q('maintenance')?.textContent).toContain('maintenance');
   });
@@ -71,16 +71,33 @@ describe('Login', () => {
     const { fixture, el, http } = await render();
     vi.useFakeTimers();
     for (let i = 0; i <= HealthService.maxAttempts; i++) {
-      http.expectOne('/health').error(new ProgressEvent('error'));
+      http.expectOne('/api/health').flush('down', { status: 503, statusText: 'Service Unavailable' });
       vi.advanceTimersByTime(HealthService.retryEveryMs);
     }
     fixture.detectChanges();
     expect(el.textContent).toContain("isn't answering");
+    expect(el.querySelector('[data-testid="api-blocked"]')).toBeNull();
+  });
+
+  it('says at once when the browser or an extension blocks the probe (#689)', async () => {
+    const { fixture, el, http } = await render();
+    vi.useFakeTimers();
+    for (let i = 0; i < HealthService.blockedAfter; i++) {
+      http.expectOne('/api/health').error(new ProgressEvent('error')); // status 0, no time passed: refused locally
+      vi.advanceTimersByTime(HealthService.retryEveryMs);
+    }
+    http.expectNone('/api/health');
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="api-blocked"]')?.textContent).toContain(
+      'Your browser or an extension blocked the connection to the API. Allow it for this site and reload.',
+    );
+    expect(el.querySelector('[data-testid="waking"]')).toBeNull();
+    expect(el.textContent).not.toContain("isn't answering");
   });
 
   it('asks for both fields, then signs in and goes to positions', async () => {
     const { fixture, el, http, q } = await render();
-    http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+    http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const track = vi.spyOn(TestBed.inject(AnalyticsService), 'track');
 
@@ -106,7 +123,7 @@ describe('Login', () => {
   ] as const) {
     it(`explains a ${status} from login`, async () => {
       const { fixture, el, http, q } = await render();
-      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
       await submit(fixture, el, 'a@example.com', 'pw');
       const req = http.expectOne('/api/auth/login');
       if (status === 0) req.error(new ProgressEvent('error'));
@@ -119,7 +136,7 @@ describe('Login', () => {
 
   it('treats a non-HTTP error like a network failure', async () => {
     const { fixture, el, http, q } = await render();
-    http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+    http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
     const auth = (await import('../core/auth.service')).AuthService;
     const { throwError } = await import('rxjs');
     vi.spyOn(TestBed.inject(auth), 'login').mockReturnValue(throwError(() => new Error('weird')));
@@ -129,7 +146,7 @@ describe('Login', () => {
 
   it('copes with a form that has no fields', async () => {
     const { fixture, el, http, q } = await render();
-    http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+    http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
     el.querySelectorAll('input').forEach((i) => i.remove());
     el.querySelector('form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
@@ -158,7 +175,7 @@ describe('Login', () => {
       await fixture.whenStable();
       expect(q('request-demo-link')).toBeNull();
       http.expectNone({ method: 'GET', url: '/api/access-requests' }); // no retry while waking
-      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
       await fixture.whenStable();
       http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
       await fixture.whenStable();
@@ -169,7 +186,7 @@ describe('Login', () => {
     it('keeps the link hidden when the re-probe after ready also says off', async () => {
       const { fixture, http, q } = await render();
       http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 404, statusText: 'Not Found' });
-      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
       await fixture.whenStable();
       http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 404, statusText: 'Not Found' });
       await fixture.whenStable();
@@ -180,7 +197,7 @@ describe('Login', () => {
     it('does not probe again when the first probe answered 204', async () => {
       const { fixture, http, q } = await render();
       http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
-      http.expectOne('/health').flush({ status: 'ok', version: 'v' });
+      http.expectOne('/api/health').flush({ status: 'ok', version: 'v' });
       await fixture.whenStable();
       expect(q('request-demo-link')).not.toBeNull();
       http.verify();
@@ -188,7 +205,7 @@ describe('Login', () => {
 
     it('shows the link on a 204, swaps to the form and back, keeping the maintenance banner', async () => {
       const { fixture, http, q } = await render();
-      http.expectOne('/health').flush({ status: 'ok', version: 'v', maintenance: true });
+      http.expectOne('/api/health').flush({ status: 'ok', version: 'v', maintenance: true });
       http.expectOne({ method: 'GET', url: '/api/access-requests' }).flush(null, { status: 204, statusText: 'No Content' });
       await fixture.whenStable();
       const link = q('request-demo-link') as HTMLButtonElement;

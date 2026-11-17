@@ -27,6 +27,18 @@ public sealed class SmokeTests(WebApplicationFactory<Program> factory) : IClassF
     }
 
     [Fact]
+    public async Task Api_health_is_the_same_anonymous_body_as_health()
+    {
+        // #689: the SPA's startup probe on an /api path. Anonymous (never a 401), and byte for byte /health's body.
+        var ct = TestContext.Current.CancellationToken;
+        var client = factory.CreateClient();
+        var alias = await client.GetAsync("/api/health", ct);
+        Assert.Equal(HttpStatusCode.OK, alias.StatusCode);
+        Assert.Equal("application/json", alias.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(await client.GetStringAsync("/health", ct), await alias.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
     public async Task Api_requires_authentication()
     {
         var res = await factory.CreateClient().GetAsync("/api/me", TestContext.Current.CancellationToken);
