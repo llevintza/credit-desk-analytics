@@ -52,7 +52,7 @@ export class Shell {
   protected readonly apiLabel = computed(() => {
     const s = this.api();
     if (s.kind === 'ready') return s.maintenance ? 'Maintenance' : 'Ready';
-    return s.kind === 'waking' ? 'Waking' : 'Unreachable';
+    return s.kind === 'waking' ? 'Waking' : s.kind === 'blocked' ? 'Blocked' : 'Unreachable';
   });
   protected readonly version = computed(() => {
     const s = this.api();

@@ -28,7 +28,7 @@ async function render(
     { portfolioId: 1, name: 'P1', fundId: 10, fundName: 'Fund A' },
     { portfolioId: 2, name: 'P2', fundId: 10, fundName: 'Fund A' },
   ]);
-  if (health !== 'none') http.expectOne('/health').flush(health);
+  if (health !== 'none') http.expectOne('/api/health').flush(health);
   await fixture.whenStable();
   const el = fixture.nativeElement as HTMLElement;
   return { fixture, el, http, q: (id: string) => el.querySelector(`[data-testid=${id}]`) };
@@ -100,11 +100,25 @@ describe('Shell', () => {
     expect(waking.el.textContent).not.toContain('build');
     vi.useFakeTimers();
     for (let i = 0; i <= HealthService.maxAttempts; i++) {
-      waking.http.expectOne('/health').error(new ProgressEvent('error'));
+      waking.http.expectOne('/api/health').flush('down', { status: 503, statusText: 'Service Unavailable' });
       vi.advanceTimersByTime(HealthService.retryEveryMs);
     }
     waking.fixture.detectChanges();
     expect(waking.q('api-state')?.textContent).toContain('Unreachable');
+    expect(waking.q('api-state')?.className).toBe('err');
+    TestBed.resetTestingModule();
+
+    // #689: a probe the browser refuses at once reads Blocked, in the error colour.
+    vi.useRealTimers(); // render awaits stability, which fake timers would hold back
+    const blocked = await render(viewer, 'none');
+    vi.useFakeTimers();
+    for (let i = 0; i < HealthService.blockedAfter; i++) {
+      blocked.http.expectOne('/api/health').error(new ProgressEvent('error'));
+      vi.advanceTimersByTime(HealthService.retryEveryMs);
+    }
+    blocked.fixture.detectChanges();
+    expect(blocked.q('api-state')?.textContent).toContain('Blocked');
+    expect(blocked.q('api-state')?.className).toBe('err');
   });
 
   it('shows rows, request time, cache status and payload in the status bar', async () => {
