@@ -19,6 +19,7 @@ public sealed class OpenApiResponsesTests(PostgresApiFactory api)
     {
         ["GET /health"] = "200",
         ["GET /health/db"] = "200,503",
+        ["GET /api/health"] = "200",
         ["POST /api/auth/login"] = "200,400,401,415,429,503",
         ["POST /api/auth/refresh"] = "200,400,401,415,429,503",
         ["POST /api/auth/logout"] = "204,401,429,503",

@@ -25,7 +25,7 @@ public sealed class AuditMiddleware(RequestDelegate next, AuditQueue queue, Time
 {
     public async Task InvokeAsync(HttpContext http)
     {
-        if (!http.Request.Path.StartsWithSegments("/api"))
+        if (!http.Request.Path.StartsWithSegments("/api") || HealthEndpoints.IsSpaProbe(http))
         {
             await next(http);
             return;

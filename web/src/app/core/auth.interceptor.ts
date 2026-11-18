@@ -11,18 +11,23 @@ import { Observable, catchError, filter, finalize, map, shareReplay, switchMap, 
 import { TokenStore, Tokens } from './token.store';
 
 export const REFRESH_URL = '/api/auth/refresh';
-/** Calls that carry their own credentials (a password or a refresh token), never a bearer token. */
-const OWN_CREDENTIALS = /^\/api\/auth\/(login|refresh)$/;
+/**
+ * Calls that never carry a bearer token: login and refresh bring their own credentials (a password or a refresh
+ * token), and the anonymous health probe (#689) must stay a simple request that can't start a refresh while the
+ * server is still waking.
+ */
+const NO_BEARER = /^\/api\/(auth\/(login|refresh)|health)$/;
 
 /**
  * Adds `Authorization: Bearer` to every API call (ADR-0024). After a reload only the refresh token is left, so the
  * first call refreshes before it goes. A 401 refreshes once and retries once; if the refresh is refused (its own
  * 401) the tokens are gone and the 401 reaches sessionInterceptor, which signs out. A retry that fails again is
  * not retried. Concurrent 401s share one refresh, and a 401 for a token a sibling already replaced just retries
- * with the new one. Other errors, the login and refresh calls, and URLs outside the API pass through untouched.
+ * with the new one. Other errors, the login and refresh calls, the health probe, and URLs outside the API pass
+ * through untouched.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  if (!req.url.startsWith('/api/') || OWN_CREDENTIALS.test(req.url)) return next(req);
+  if (!req.url.startsWith('/api/') || NO_BEARER.test(req.url)) return next(req);
   const tokens = inject(TokenStore);
   const refresher = inject(TokenRefresh);
   const send = (token: string | null) => next(token === null ? req : req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));

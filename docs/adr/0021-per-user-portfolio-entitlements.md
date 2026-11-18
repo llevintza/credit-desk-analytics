@@ -236,6 +236,12 @@ README §6 P4 and this ADR's rule list "deals" among portfolio-owned data. Phase
 - **R1 allowlist:** no entry. No handler takes `IPortfolioEntitlements` or reads the unscoped portfolio list.
 - **R4:** `EntitlementClassificationTests.Exempt` lists each path with this reason. If any of them ever returns portfolio ids or portfolio-owned rows, its exemption lapses.
 
+## Amendment (2026-11-16, #689): the SPA's health probe
+
+- **`GET /api/health`** (`src/Desk.Api/HealthEndpoints.cs`, ADR-0024 amendment 2026-11-16) is **exempt**. It is `/health`'s handler on an `/api` path, so content blockers let the Pages SPA reach it: anonymous, it returns the status, the build version, the maintenance flag and the analytics config, and reads no table.
+- **R1 allowlist:** no entry. The handler doesn't take `IPortfolioEntitlements` and never reads the unscoped portfolio list.
+- **R4:** `EntitlementClassificationTests.Exempt` lists the path with this reason. If it ever returns anything beyond `/health`'s body, its exemption lapses.
+
 ## Implementation (2026-10-16, #122)
 
 What #122 built, and where it differs in detail from the text above. Nothing here changes a ruling.

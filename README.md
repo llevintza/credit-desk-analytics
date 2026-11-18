@@ -521,7 +521,7 @@ How it's built (ADR-0015, #71/#72):
 
 ## 7. Security, accounts and resource protection
 
-The **website is public** (anyone can reach the login page). The **data is not**: everything under `/api` except `/api/auth/login`, `/api/auth/refresh`, when switched on `/api/access-requests` (§7.1), and when switched on `/api/repo-access/github/*` (§7.1a) requires a bearer access token (`/health` is outside `/api` and public).
+The **website is public** (anyone can reach the login page). The **data is not**: everything under `/api` except `/api/auth/login`, `/api/auth/refresh`, when switched on `/api/access-requests` (§7.1), and when switched on `/api/repo-access/github/*` (§7.1a) requires a bearer access token (`/health` is outside `/api` and public; `/api/health`, the SPA's copy of it, is public too, #689).
 
 ### 7.1 Accounts (invite-only, or a demo request Leo approves)
 
@@ -634,6 +634,7 @@ The **website is public** (anyone can reach the login page). The **data is not**
   | GET | `/api/admin/usage`, POST `/api/admin/cache/clear` | Admin |
   | GET | `/api/admin/access-requests?status=`, POST `…/{id}/approve`, POST `…/{id}/reject`, DELETE `…/{id}` | Admin: demo access requests (§7.1, ADR-0029; mapped only when `ACCESS_REQUESTS_ENABLED`) |
   | GET | `/health`, `/health/db` | Probes |
+  | GET | `/api/health` | The SPA's startup probe: `/health`'s body on an `/api` path content blockers let through (#689, ADR-0024 amendment); anonymous, no DB, no rate limit, answers in maintenance mode |
 
 - **Data access rules:**
   - **Dapper for dynamic-shape reads** (P1, P3, P4 lists), built by a `GridQueryBuilder` that only emits whitelisted identifiers and parameters. Unit-tested on its SQL output.
@@ -737,7 +738,7 @@ The **website is public** (anyone can reach the login page). The **data is not**
   - user menu (shows account expiry for reviewer accounts)
 - **Left nav:** Positions, Fund Performance, Insights, Deals, Performance Lab, Usage (admin).
 - **Status bar** (bottom): visible/total rows, last request ms, `X-Cache` HIT/MISS, payload size, API state (Ready / Waking / Maintenance).
-- **Login page:** minimal and branded. While the free-tier instance cold-starts, it shows "Waking the server…" with progress and polls `/health`.
+- **Login page:** minimal and branded. While the free-tier instance cold-starts, it shows "Waking the server…" with progress and polls `/api/health` (#689: Brave Shields blocks a cross-site `…/health`). When the browser or an extension refuses the probe (three fast status-0 failures, about 4 s) it says so instead of running the bar.
 
 ### 9.3 Keyboard
 
@@ -1287,4 +1288,5 @@ Per-area CI ([ADR-0023](docs/adr/0023-per-area-ci-jobs.md)): a heavy job skipped
 | Search Console verification and canonical link (#683, #684, epic #645) | this PR | In review: the Search Console HTML file goes in `web/public/` unchanged (`docs/deployment-setup.md`), and `npm run build` checks the output carries exactly that file, well-formed, or none; `<link rel="canonical">` names the Pages URL of each route (no query string), so the Render copy isn't indexed separately |
 | Pages CSP allows the Umami gateway (`[workflows]`, #657, epic #645, ADR-0034 §3) | this PR | In review (Helms signs off): the Pages meta CSP that `pages.yml` writes into `index.html` and `404.html` gains one exact host, `connect-src 'self' <API origin> https://gateway.umami.is`, so the SPA's own Umami sender works on Pages; `script-src` stays `'self'`, no script host, the #355 allowlist unchanged; `pages-good` fixtures and `perf/security-headers.mjs --pages` expect the same policy. After it is live, `ANALYTICS_UMAMI_WEBSITE_ID` may be set on Render (R664-1) |
 | GitHub-verified repo access button (ADR-0035) | this PR | In review: one pill on login + shell; opt-in GitHub App Metadata check (`/api/repo-access/github/start|callback`); public intake scaffolding in `tools/access-intake/`; flags off until owner runbook (`docs/runbooks/access-intake.md`); distinct from ADR-0029 demo accounts |
+| Brave blocks the login probe (#689, epic #645, ADR-0024/ADR-0034 amendments) | this PR | In review: `GET /api/health` serves `/health`'s body for the SPA (anonymous, no DB, no rate limit, no audit, answers in maintenance mode; `/health` and `/health/db` unchanged for platform probes and the deploy smoke); `HealthService` polls it without a bearer and stops as `blocked` after three status-0 failures under 500 ms each (~4 s), with "Your browser or an extension blocked the connection to the API. Allow it for this site and reload." on the login page and "API Blocked" in the status bar. Brave check pending (Leo) |
 | Backend OpenTelemetry (ADR-0037, #696, epic #691) | this PR | In review: [ADR-0037](docs/adr/0037-observability-otel-backend.md) picks Grafana Cloud Free over OTLP push (no collector). The API exports traces (ASP.NET Core `/api` only, HttpClient, Npgsql; parent-based ratio from `OTEL_TRACES_SAMPLER_ARG`, `/health/db` 1%, `/health` never), metrics (standard meters + `Levisoft.CreditDesk` counters with closed labels; budget 4,000 of 10k series, pinned by a test) and redacted logs with trace ids, only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (off in local, CI and tests). Owner step: Leo creates the stack and token and sets the three variables in Render |

@@ -50,15 +50,19 @@ describe('authInterceptor and the token refresh (ADR-0024)', () => {
   it('adds the access token to API calls only', async () => {
     setup();
     tokens.set(pair(1));
-    const calls = [get('/api/me'), get('/health'), get('favicon.ico')];
+    const calls = [get('/api/me'), get('/health'), get('/api/health'), get('favicon.ico')];
     const api = ctl.expectOne('/api/me');
     expect(bearer(api)).toBe('Bearer access-1');
     api.flush(me);
     const health = ctl.expectOne('/health');
+    // #689: the SPA's probe is anonymous; a bearer would make it a preflighted request.
+    const probe = ctl.expectOne('/api/health');
     const icon = ctl.expectOne('favicon.ico');
     expect(bearer(health)).toBeNull();
+    expect(bearer(probe)).toBeNull();
     expect(bearer(icon)).toBeNull();
     health.flush({});
+    probe.flush({});
     icon.flush('');
     await Promise.all(calls);
   });
