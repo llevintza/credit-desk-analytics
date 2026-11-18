@@ -1,6 +1,6 @@
 # ADR-0039: The budgets k6 gate compares main and head on one runner (ABBA), with the absolute budget where the runner can measure it
 
-- **Status:** Proposed (policy B, Tech Coordinator 2026-11-18; Helms and Leo make the final call in review)
+- **Status:** Accepted. Policy B was chosen by Tech Coordinator on 2026-11-18 and accepted by Helms in the governance review of PR #722 at `8dda5aa0` (comment 6994551750), on Leo's behalf under the 2026-10-07 delegation. Helms required the H722-01 risks; head-only blocking (A-722-1) was added after Archie's review. Any change to the 2.0 ms line, the × 1.15 + 10 ms bound or the head-only rule needs an amendment to this ADR. Leo can take the decision back.
 - **Date:** 2026-11-18
 - **Phase / PR:** [workflows] follow-up (#706; data from #707)
 
