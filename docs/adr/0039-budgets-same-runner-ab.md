@@ -39,18 +39,24 @@ Within option 1, three policies for the 150 ms absolute budget were put to Tech 
 
 ### The gate (`.github/scripts/budgets-gate.mjs`, run from main's checkout)
 
-| Check | Blocks on |
+Only the head arm can fail the gate (A-722-1, Archie's review). On a push to `main` the head is the new main, so main's own push run is what blocks on main's breaches.
+
+| Check (head arm) | Blocks on |
 |---|---|
-| Every round finished (k6 exit 0 or 99) with a summary, checks > 0 and 0 failed | every runner |
-| Per MISS scenario: head p95 ≤ main p95 × 1.15 + 10 ms (means of each arm's two rounds) | every runner |
-| HIT p95 < 15 ms on both arms | every runner |
-| MISS p95 < 150 ms on both arms | fast-class runner (main HIT p95 < 2.0 ms) |
-| MISS p95 < 150 ms on both arms | slow-class runner: `::warning::` "inconclusive", not a pass mark |
+| Every head round finished (k6 exit 0 or 99) with a summary, checks > 0 and 0 failed, every p95 present | every runner |
+| Per MISS scenario: head p95 ≤ main p95 × 1.15 + 10 ms (means of each arm's two rounds) | every runner with a usable main arm |
+| Head HIT p95 < 15 ms | every runner |
+| Head MISS p95 < 150 ms | fast-class runner (main HIT p95 < 2.0 ms), or no usable main arm |
+| Head MISS p95 < 150 ms | slow-class runner: `::warning::` "inconclusive", not a pass mark |
+| Main arm: a MISS over 150 ms, a HIT over 15 ms, a failed check, a crash or a missing p95 | never: a `::warning::` that names main ("main is red, which main's own push run reports") |
 
-Two additions keep it from being looser than #87:
+Three rules keep it from being looser than #87:
 
-- **The head arm also meets 150 ms on a fast runner.** Without this, a PR could pass the relative bound at 159 ms against main's 130 ms, and main's own push run would then go red on the next fast runner.
+- **The head arm meets 150 ms on a fast runner.** Without this, a PR could pass the relative bound at 159 ms against main's 130 ms, and main's own push run would then go red on the next fast runner.
 - **The runner class comes from main's arm only,** so a head that slows HIT down cannot reclassify the runner as slow and escape the absolute check.
+- **No usable main arm means no comparison and no class.** If any main round crashed, failed a check or lacks a p95, the head is judged by every absolute budget, as under #87. The head never passes without being judged.
+
+**Why main's breaches don't block a PR (A-722-1).** If they did, then once main breached (say All MISS 160 ms on a fast runner), the PR that fixes it forward (120 ms on the same runner) would fail on main's 160 ms. `budgets` is required, so nothing short of a ruleset bypass would unblock main, and every unrelated PR on a fast runner would be red for main's state too. Main's push run already reports the breach on main's own commit, and README §10's fix-forward rule takes it from there.
 
 **Why 2.0 ms.** Every one of the 57 CI runs with HIT p95 < 2.0 ms measured All MISS ≤ 140.1 ms; none breached. The 2.0 ms band itself is mixed (107–150 ms, one run at 150.1), and so is 2.1 ms (112–197 ms), so the line sits where the historical data shows no breach on unchanged code. The cost is that a 2.0 ms runner (about 30% of history) reports the budget instead of enforcing it. The relative bound still holds there.
 
@@ -122,8 +128,9 @@ The ≥ 10-run acceptance on a no-op PR (issue #706) needs CI runs that agents c
 
 `budgets` measures main (`HEAD^1`) and the head on one runner in ABBA order, and main's copy of `budgets-gate.mjs` judges the four rounds:
 
-- **On every runner:** the relative bound (× 1.15 + 10 ms) per MISS scenario, HIT < 15 ms and every k6 check.
-- **On a fast-class runner** (main HIT p95 < 2.0 ms): the 150 ms MISS budgets on both arms.
+- **Only the head arm blocks;** main's breaches are warnings that name main.
+- **On every runner:** the relative bound (× 1.15 + 10 ms) per MISS scenario, head HIT < 15 ms and every head k6 check.
+- **On a fast-class runner** (main HIT p95 < 2.0 ms), or with no usable main arm: the 150 ms MISS budgets on the head.
 - **On a slow-class runner:** those budgets are reported as inconclusive.
 
 A push to `main` runs the same comparison against the previous main. A main side without the script fails closed to the #87 rule. No budget value changes.
@@ -133,7 +140,8 @@ A push to `main` runs the same comparison against the previous main. A main side
 - **Easier:** a docs-only or Dependabot PR no longer goes red because it drew a slow runner. Main deploys again without manual re-runs. A regression is named in the step summary ("REGRESSION", the bound and both arms' means) instead of looking like runner noise.
 - **Harder, and the risks we accept:**
   - The job is about twice as long (about 10 min instead of 4.5).
-  - The main arm runs on the head's migrated schema. That is the §14.4 expand/contract guarantee, now also tested on every PR: a contract migration that breaks main's code fails the main arm's checks.
+  - The main arm runs on the head's migrated schema, which the §14.4 expand/contract guarantee requires main's code to accept. A contract migration that breaks main's code shows as a "main is red" warning on the PR, and its head is then judged by the absolute budgets. That warning is the only early signal, not a block: the migration rules in `src/Desk.Data/AGENTS.md` and review stay the control.
+  - **Fix forward stays open:** a PR that repairs a main over budget passes `budgets` as long as the head itself is within the gate. Main's red push run, not every PR, carries main's breach.
   - Both arms use the head's `perf/positions.js`, so a PR that changes the k6 script changes the load on both arms. That keeps the comparison fair, and review is the control.
   - A burst of external load during the head's rounds can still fail the relative gate (local A/A cycle 1, above). The README §10 first-breach rule (one re-run by Leo or Tech Coordinator) still applies.
   - On a slow-class runner the absolute budget isn't enforced. It is enforced on the next fast-class run, PR or push. The fast class was 6 of 31 runs since 11-16, so a main that drifts past 150 ms is caught within a few runs, not on the merge that caused it.

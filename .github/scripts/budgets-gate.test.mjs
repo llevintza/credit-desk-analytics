@@ -65,8 +65,10 @@ test("slow runner, unchanged code (#706 band, main itself over 150 ms): passes, 
   assert.equal(r.runner, "slow");
   assert.equal(r.ok, true, r.failures.join("\n"));
   // All MISS over 150 on both arms: one warning each; Risk MISS stays under budget.
-  assert.equal(r.warnings.length, 2);
-  for (const w of r.warnings) assert.match(w, /MISS, All preset.*over the 150 ms budget, inconclusive on a slow-class runner \(main HIT p95 2\.9 ms, fast below 2 ms\)/);
+  assert.deepEqual(r.warnings, [
+    "MISS, All preset, whole book: head arm p95 270 ms is over the 150 ms budget, inconclusive on a slow-class runner (main HIT p95 2.9 ms, fast below 2 ms)",
+    "MISS, All preset, whole book: main arm p95 265 ms is over the 150 ms budget, inconclusive on a slow-class runner",
+  ]);
 });
 
 test("the deliberately slowed head fails on a slow runner (relative bound) and on a fast one", () => {
@@ -87,12 +89,25 @@ test("fast runner: within the relative bound but over 150 ms on the head arm sti
   assert.deepEqual(r.failures, ["MISS, All preset, whole book: head arm p95 155 ms is over the 150 ms budget on a fast-class runner"]);
 });
 
-test("fast runner: main arm over 150 ms fails even when the head is no slower", () => {
-  const r = evaluate(abba({ risk: 60, hit: 1.9, all: 151 }, { risk: 60, hit: 1.9, all: 151 }));
-  assert.equal(r.runner, "fast");
-  assert.equal(r.ok, false);
-  assert.equal(r.failures.length, 2);
-  assert.match(r.failures[0], /main arm p95 151 ms is over the 150 ms budget on a fast-class runner/);
+test("A-722-1: on a fast runner a main arm over 150 ms is main's breach (a warning); the head over it still fails", () => {
+  const both = evaluate(abba({ risk: 60, hit: 1.9, all: 151 }, { risk: 60, hit: 1.9, all: 151 }));
+  assert.equal(both.runner, "fast");
+  assert.equal(both.ok, false);
+  assert.deepEqual(both.failures, ["MISS, All preset, whole book: head arm p95 151 ms is over the 150 ms budget on a fast-class runner"]);
+  assert.match(both.warnings.join("\n"), /main arm p95 151 ms is over the 150 ms budget on a fast-class runner \(main is red, which main's own push run reports; this PR is not blamed; fix forward per README §10\)/);
+});
+
+test("A-722-1: the fix-forward PR passes while main is over budget on a fast runner", () => {
+  // Main All MISS 160 ms (red on its own push run); the fix measures 120 ms on the same runner.
+  const r = evaluate(abba({ risk: 60, hit: 1.5, all: 160 }, { risk: 60, hit: 1.5, all: 120 }));
+  assert.equal(r.ok, true, r.failures.join("\n"));
+  assert.equal(r.verdicts[ALL], "ok (main OVER)");
+  assert.match(render(r), /\| MISS, All preset, whole book \| 160 \| 120 \| 194 \| 150 \| ok \(main OVER\) \|/);
+  assert.match(render(r), /::warning::k6 budgets gate: MISS, All preset, whole book: main arm p95 160 ms/);
+  // The same on a slow runner: main's breach is inconclusive, not blamed on the PR.
+  const slow = evaluate(abba({ ...SLOW_MAIN }, { risk: 120, hit: 2.9, all: 140 }));
+  assert.equal(slow.ok, true);
+  assert.equal(slow.verdicts[ALL], "ok (main inconclusive)");
 });
 
 test("the runner class comes from main's HIT only: exactly 2.0 ms is slow; a slow head HIT can't flip it", () => {
@@ -100,11 +115,16 @@ test("the runner class comes from main's HIT only: exactly 2.0 ms is slow; a slo
   assert.equal(evaluate(abba({ ...FAST_MAIN, hit: 1.99 }, { ...FAST_MAIN, hit: 9 })).runner, "fast");
 });
 
-test("HIT over 15 ms on either arm fails on any runner", () => {
+test("HIT over 15 ms on the head fails on any runner; main's HIT over 15 ms is a warning", () => {
   const head = evaluate(abba(SLOW_MAIN, { ...SLOW_MAIN, hit: 15 }));
   assert.deepEqual(head.failures, ["HIT, Risk preset: head arm p95 15 ms is over the 15 ms budget"]);
+  assert.equal(head.verdicts[HIT], "OVER");
   const both = evaluate(abba({ ...SLOW_MAIN, hit: 16 }, { ...SLOW_MAIN, hit: 16 }));
-  assert.equal(both.failures.filter((f) => /HIT.*over the 15 ms budget/.test(f)).length, 2);
+  assert.deepEqual(both.failures, ["HIT, Risk preset: head arm p95 16 ms is over the 15 ms budget"]);
+  const mainOnly = evaluate(abba({ ...SLOW_MAIN, hit: 16 }, SLOW_MAIN));
+  assert.equal(mainOnly.ok, true, mainOnly.failures.join("\n"));
+  assert.equal(mainOnly.verdicts[HIT], "ok (main OVER)");
+  assert.match(mainOnly.warnings.join("\n"), /HIT, Risk preset: main arm p95 16 ms is over the 15 ms budget \(main is red/);
 });
 
 test("the bound is inclusive and uses the ABBA means", () => {
@@ -123,29 +143,55 @@ test("the bound is inclusive and uses the ABBA means", () => {
   assert.equal(evaluate(rounds).ok, false);
 });
 
-test("a failed check, a missing summary, a crashed round or a missing p95 fails", () => {
+test("on the head arm, a failed check, a missing summary, a crashed round or a missing p95 fails", () => {
   const rounds = abba(FAST_MAIN, FAST_MAIN);
   rounds[1] = { ...rounds[1], summary: summary(FAST_MAIN, { passes: 10, fails: 2 }), rc: 99 };
   rounds[2] = { ...rounds[2], rc: 107 };
-  rounds[3] = { ...rounds[3], summary: null, rc: 108, error: "k6 produced no summary" };
   const r = evaluate(rounds);
   assert.equal(r.ok, false);
   assert.match(r.failures.join("\n"), /round 2 \(head\): 2 k6 check\(s\) failed/);
   assert.match(r.failures.join("\n"), /round 3 \(head\): k6 did not complete \(exit 107/);
-  assert.match(r.failures.join("\n"), /round 4 \(main\): k6 produced no summary, k6 exit 108/);
-  assert.equal(r.arms.main[ALL], null);
 
   const nochecks = abba(FAST_MAIN, FAST_MAIN);
-  nochecks[0].summary.metrics.checks.values = { passes: 0, fails: 0 };
-  assert.match(evaluate(nochecks).failures.join("\n"), /round 1 \(main\): no k6 checks ran/);
   delete nochecks[1].summary.metrics.checks;
   assert.match(evaluate(nochecks).failures.join("\n"), /round 2 \(head\): no k6 checks ran/);
+  nochecks[2].summary.metrics.checks.values = { passes: 0, fails: 0 };
+  assert.match(evaluate(nochecks).failures.join("\n"), /round 3 \(head\): no k6 checks ran/);
 
   const nop95 = abba(FAST_MAIN, FAST_MAIN);
   delete nop95[2].summary.metrics[HIT];
   const r2 = evaluate(nop95);
   assert.match(r2.failures.join("\n"), /round 3 \(head\): no p95 for HIT, Risk preset/);
   assert.match(render(r2), /\| HIT, Risk preset \| 1\.5 \| n\/a \| n\/a \| 15 \| no data \|/);
+});
+
+test("A-722-1: a broken main arm is main's problem; the head is then judged by the absolute budgets (fail closed)", () => {
+  // Main's checks fail (e.g. main broke a k6 assertion), main crashes, or main has no summary: warnings only.
+  const rounds = abba(FAST_MAIN, FAST_MAIN);
+  rounds[0] = { ...rounds[0], summary: summary(FAST_MAIN, { passes: 10, fails: 2 }), rc: 99 };
+  rounds[3] = { ...rounds[3], summary: null, rc: 108, error: "k6 produced no summary" };
+  const r = evaluate(rounds);
+  assert.equal(r.ok, true, r.failures.join("\n"));
+  assert.equal(r.runner, "unknown");
+  assert.match(r.warnings.join("\n"), /round 1 \(main\): 2 k6 check\(s\) failed .*\(main is red, which main's own push run reports; this PR is not blamed\)/);
+  assert.match(r.warnings.join("\n"), /round 4 \(main\): k6 produced no summary, k6 exit 108 \(main is red/);
+  assert.match(r.warnings.join("\n"), /the main arm is unusable, so the head is judged by the absolute budgets on every scenario/);
+  assert.match(render(r), /Runner class: \*\*unknown\*\* \(main arm mean HIT p95 n\/a ms; fast below 2 ms; main arm unusable\)/);
+  assert.match(render(r), /\| MISS, Risk preset, whole book \| n\/a \| 60 \| n\/a \| 150 \| ok \|/);
+  // With no usable main arm, a head over 150 ms fails on any runner (no "slow runner" escape).
+  const noMain = abba(SLOW_MAIN, SLOW_MAIN);
+  noMain[0].summary.metrics.checks.values = { passes: 0, fails: 0 };
+  const r2 = evaluate(noMain);
+  assert.equal(r2.ok, false);
+  assert.deepEqual(r2.failures, ["MISS, All preset, whole book: head arm p95 265 ms is over the 150 ms budget on an unclassified runner (no usable main arm)"]);
+  assert.equal(r2.verdicts[ALL], "OVER");
+  // A main arm with a usable check count but a missing p95 is unusable too.
+  const nop95 = abba(FAST_MAIN, FAST_MAIN);
+  delete nop95[0].summary.metrics[ALL];
+  const r3 = evaluate(nop95);
+  assert.equal(r3.runner, "unknown");
+  assert.equal(r3.ok, true);
+  assert.match(r3.warnings.join("\n"), /round 1 \(main\): no p95 for MISS, All preset/);
 });
 
 test("rc 99 alone (the absolute thresholds crossed on a slow runner) does not fail the gate", () => {

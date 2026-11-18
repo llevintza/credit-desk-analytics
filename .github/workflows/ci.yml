@@ -702,10 +702,12 @@ jobs:
       # #706 (ADR-0039): the hosted runner pool is multi-modal (All MISS p95 about 75-140 ms on fast runners, 190-280 ms
       # on slow ones, unchanged code), so one k6 run on one arm can't tell a regression from a slow runner. k6 runs four
       # rounds on this runner, ABBA: main (8081), head (8080), head, main, each the full 3 x 30 s script, each with its
-      # own summary file. Main's copy of budgets-gate.mjs then blocks on: every round complete with every check passing;
-      # per MISS scenario, head p95 <= main p95 x 1.15 + 10 ms (means of the two rounds); HIT < 15 ms on both arms; and,
-      # on a fast-class runner (main's HIT p95 < 2.0 ms), the 150 ms MISS budgets on both arms. On a slow-class runner
-      # those budgets are a ::warning:: (inconclusive), never a pass mark. Blocking (#87): no continue-on-error.
+      # own summary file. Main's copy of budgets-gate.mjs then blocks on the head arm only (A-722-1): every head round
+      # complete with every check passing; per MISS scenario, head p95 <= main p95 x 1.15 + 10 ms (means of the two
+      # rounds); head HIT < 15 ms; and, on a fast-class runner (main's HIT p95 < 2.0 ms) or with no usable main arm, the
+      # 150 ms MISS budgets on the head. On a slow-class runner those budgets are a ::warning:: (inconclusive), never a
+      # pass mark. Main's own breaches are "main is red" warnings (main's push run blocks on them), so a fix-forward PR
+      # can pass. Blocking (#87): no continue-on-error.
       # A main side without budgets-gate.mjs (a base older than #706) fails closed to the #87 gate: every head round
       # must pass k6's own absolute thresholds and checks (exit 0).
       - name: API latency p95 (k6)

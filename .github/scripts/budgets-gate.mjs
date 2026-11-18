@@ -3,12 +3,16 @@
  * one seeded database, k6 rounds in ABBA order (main, head, head, main). A slow runner slows both
  * arms, so the head is judged against main measured on the same machine at the same time.
  *
- * Blocking on every runner:
- *   - every round completed (k6 exit 0 or 99) and wrote its summary, with every check passing;
- *   - per MISS scenario, the head arm's mean p95 <= main's mean p95 x RELATIVE.factor + RELATIVE.slackMs;
- *   - HIT p95 under its budget on both arms.
- * Blocking only on a fast-class runner (main arm's mean HIT p95 < FAST_HIT_P95_MS): the README §10
- * MISS budgets on both arms. On a slow-class runner they are reported as inconclusive (a warning).
+ * Only the head arm can fail the gate (A-722-1): main's own breaches are reported as "main is red" warnings,
+ * which main's own push run already enforces, so a PR that fixes main forward can pass.
+ * Blocking on every runner, head arm:
+ *   - every head round completed (k6 exit 0 or 99) and wrote its summary, with every check passing;
+ *   - per MISS scenario, the head's mean p95 <= main's mean p95 x RELATIVE.factor + RELATIVE.slackMs;
+ *   - HIT p95 under its budget.
+ * Blocking only on a fast-class runner (main arm's mean HIT p95 < FAST_HIT_P95_MS): the README §10 MISS
+ * budgets on the head. On a slow-class runner they are reported as inconclusive (a warning).
+ * When the main arm is unusable (a crashed round, failed checks, a missing p95), there is nothing to compare
+ * with and no runner class: the head is judged by the absolute #87 budgets on every scenario, fail closed.
  *
  * Usage: node budgets-gate.mjs <dir>. The dir holds round-<n>-<arm>.json (perf/positions.js
  * handleSummary with SUMMARY_JSON) and round-<n>-<arm>.rc (k6's exit code) for arm main or head.
@@ -86,15 +90,24 @@ export function evaluate(rounds) {
   }
   if (failures.length) return { ok: false, usable: false, runner: null, failures, warnings, arms: {}, rounds };
 
+  // Round problems: the head's fail the gate; main's are "main is red" warnings and make main unusable (A-722-1).
+  const mainIsRed = "main is red, which main's own push run reports; this PR is not blamed";
+  let mainUsable = true;
   for (const r of rounds) {
     const where = `round ${r.n} (${r.arm})`;
-    if (r.error) failures.push(`${where}: ${r.error}${r.rc != null && Number.isFinite(r.rc) ? `, k6 exit ${r.rc}` : ""}`);
-    else if (r.rc !== 0 && r.rc !== 99) failures.push(`${where}: k6 did not complete (exit ${r.rc}: 104 config, 107 script exception, 108 abort)`);
+    const problems = [];
+    if (r.error) problems.push(`${where}: ${r.error}${r.rc != null && Number.isFinite(r.rc) ? `, k6 exit ${r.rc}` : ""}`);
+    else if (r.rc !== 0 && r.rc !== 99) problems.push(`${where}: k6 did not complete (exit ${r.rc}: 104 config, 107 script exception, 108 abort)`);
     if (r.summary) {
       const c = r.summary.metrics?.checks?.values;
-      if (!c || !(c.passes > 0)) failures.push(`${where}: no k6 checks ran`);
-      else if (c.fails !== 0) failures.push(`${where}: ${c.fails} k6 check(s) failed (HIT/MISS header, whole book, book size or HTTP 200)`);
-      for (const s of SCENARIOS) if (p95(r.summary, s.key) == null) failures.push(`${where}: no p95 for ${s.label}`);
+      if (!c || !(c.passes > 0)) problems.push(`${where}: no k6 checks ran`);
+      else if (c.fails !== 0) problems.push(`${where}: ${c.fails} k6 check(s) failed (HIT/MISS header, whole book, book size or HTTP 200)`);
+      for (const s of SCENARIOS) if (p95(r.summary, s.key) == null) problems.push(`${where}: no p95 for ${s.label}`);
+    }
+    if (r.arm === "head") failures.push(...problems);
+    else if (problems.length) {
+      mainUsable = false;
+      warnings.push(...problems.map((p) => `${p} (${mainIsRed})`));
     }
   }
 
@@ -108,30 +121,50 @@ export function evaluate(rounds) {
     }
   }
   const mainHit = arms.main[SCENARIOS[1].key];
-  const runner = mainHit == null ? "unknown" : mainHit < FAST_HIT_P95_MS ? "fast" : "slow";
+  // No usable main arm: no runner class and nothing to compare with, so the head meets every absolute budget.
+  const runner = !mainUsable || mainHit == null ? "unknown" : mainHit < FAST_HIT_P95_MS ? "fast" : "slow";
+  if (runner === "unknown") {
+    warnings.push("the main arm is unusable, so the head is judged by the absolute budgets on every scenario (the #87 rule, fail closed)");
+  }
 
+  const verdicts = {};
   for (const s of SCENARIOS) {
-    const main = arms.main[s.key];
+    const main = runner === "unknown" ? null : arms.main[s.key];
     const head = arms.head[s.key];
-    if (main == null || head == null) continue; // already a failure above
-    if (s.kind === "hit") {
-      for (const arm of ARMS) {
-        if (!(arms[arm][s.key] < s.budgetMs)) failures.push(`${s.label}: ${arm} arm p95 ${ms(arms[arm][s.key])} ms is over the ${s.budgetMs} ms budget`);
-      }
+    if (head == null) {
+      verdicts[s.key] = "no data"; // already a failure above
       continue;
     }
-    const bound = main * RELATIVE.factor + RELATIVE.slackMs;
-    if (!(head <= bound)) {
+    const over = !(head < s.budgetMs);
+    if (s.kind === "hit") {
+      if (over) failures.push(`${s.label}: head arm p95 ${ms(head)} ms is over the ${s.budgetMs} ms budget`);
+      if (main != null && !(main < s.budgetMs)) warnings.push(`${s.label}: main arm p95 ${ms(main)} ms is over the ${s.budgetMs} ms budget (${mainIsRed})`);
+      verdicts[s.key] = over ? "OVER" : main != null && !(main < s.budgetMs) ? "ok (main OVER)" : "ok";
+      continue;
+    }
+    const bound = main == null ? null : main * RELATIVE.factor + RELATIVE.slackMs;
+    const regression = bound != null && !(head <= bound);
+    if (regression) {
       failures.push(`${s.label}: head p95 ${ms(head)} ms is over main ${ms(main)} ms x ${RELATIVE.factor} + ${RELATIVE.slackMs} = ${ms(bound)} ms (a regression on the same runner)`);
     }
-    for (const arm of ARMS) {
-      const v = arms[arm][s.key];
-      if (v < s.budgetMs) continue;
-      if (runner === "fast") failures.push(`${s.label}: ${arm} arm p95 ${ms(v)} ms is over the ${s.budgetMs} ms budget on a fast-class runner`);
-      else warnings.push(`${s.label}: ${arm} arm p95 ${ms(v)} ms is over the ${s.budgetMs} ms budget, inconclusive on a ${runner}-class runner (main HIT p95 ${ms(mainHit)} ms, fast below ${FAST_HIT_P95_MS} ms)`);
+    // The absolute budget on the head: blocking on a fast-class runner and when there is no usable main arm.
+    if (over && runner !== "slow") {
+      failures.push(`${s.label}: head arm p95 ${ms(head)} ms is over the ${s.budgetMs} ms budget on a${runner === "fast" ? " fast-class runner" : "n unclassified runner (no usable main arm)"}`);
+    } else if (over) {
+      warnings.push(`${s.label}: head arm p95 ${ms(head)} ms is over the ${s.budgetMs} ms budget, inconclusive on a slow-class runner (main HIT p95 ${ms(mainHit)} ms, fast below ${FAST_HIT_P95_MS} ms)`);
     }
+    const mainOver = main != null && !(main < s.budgetMs);
+    if (mainOver) {
+      warnings.push(runner === "fast"
+        ? `${s.label}: main arm p95 ${ms(main)} ms is over the ${s.budgetMs} ms budget on a fast-class runner (${mainIsRed}; fix forward per README §10)`
+        : `${s.label}: main arm p95 ${ms(main)} ms is over the ${s.budgetMs} ms budget, inconclusive on a slow-class runner`);
+    }
+    verdicts[s.key] = regression ? "REGRESSION"
+      : over ? (runner === "slow" ? "inconclusive (slow runner)" : "OVER")
+        : mainOver ? (runner === "fast" ? "ok (main OVER)" : "ok (main inconclusive)")
+          : "ok";
   }
-  return { ok: failures.length === 0, usable: true, runner, failures, warnings, arms, rounds };
+  return { ok: failures.length === 0, usable: true, runner, failures, warnings, arms, verdicts, rounds };
 }
 
 /** The step-summary markdown for a result. */
@@ -152,24 +185,18 @@ export function render(result) {
     out.push("");
   }
   if (result.usable) {
-    out.push(`Runner class: **${result.runner}** (main arm mean HIT p95 ${ms(result.arms.main[SCENARIOS[1].key])} ms; fast below ${FAST_HIT_P95_MS} ms).`);
+    out.push(`Runner class: **${result.runner}** (main arm mean HIT p95 ${ms(result.arms.main[SCENARIOS[1].key])} ms; fast below ${FAST_HIT_P95_MS} ms${result.runner === "unknown" ? "; main arm unusable" : ""}).`);
     out.push("");
     out.push("| Scenario | main p95 ms (mean) | head p95 ms (mean) | Head bound ms | Budget p95 ms | Result |");
     out.push("|---|---:|---:|---:|---:|---|");
     for (const s of SCENARIOS) {
       const main = result.arms.main[s.key];
       const head = result.arms.head[s.key];
-      const bound = s.kind === "hit" ? null : main == null ? null : main * RELATIVE.factor + RELATIVE.slackMs;
-      let verdict;
-      if (main == null || head == null) verdict = "no data";
-      else if (s.kind === "hit") verdict = main < s.budgetMs && head < s.budgetMs ? "ok" : "OVER";
-      else if (!(head <= bound)) verdict = "REGRESSION";
-      else if (main >= s.budgetMs || head >= s.budgetMs) verdict = result.runner === "fast" ? "OVER" : "inconclusive (slow runner)";
-      else verdict = "ok";
-      out.push(`| ${s.label} | ${ms(main)} | ${ms(head)} | ${s.kind === "hit" ? "n/a" : ms(bound)} | ${s.budgetMs} | ${verdict} |`);
+      const bound = s.kind === "hit" || main == null || result.runner === "unknown" ? null : main * RELATIVE.factor + RELATIVE.slackMs;
+      out.push(`| ${s.label} | ${ms(main)} | ${ms(head)} | ${ms(bound)} | ${s.budgetMs} | ${result.verdicts[s.key]} |`);
     }
     out.push("");
-    out.push(`Gate: head <= main x ${RELATIVE.factor} + ${RELATIVE.slackMs} ms per MISS scenario and HIT under budget on both arms, on every runner; the MISS budgets block on a fast-class runner and are a warning on a slow one (ADR-0039).`);
+    out.push(`Gate (head arm only; main's breaches are warnings): head <= main x ${RELATIVE.factor} + ${RELATIVE.slackMs} ms per MISS scenario and HIT under budget, on every runner; the MISS budgets block on a fast-class runner, or with no usable main arm, and are a warning on a slow one (ADR-0039).`);
     out.push("");
   }
   out.push(result.ok ? "k6 gate: passed." : `k6 gate: FAILED (${result.failures.length}).`);
