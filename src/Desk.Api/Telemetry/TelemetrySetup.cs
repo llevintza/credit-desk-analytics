@@ -166,8 +166,8 @@ public static class TraceScope
 {
     public const double HealthDbRatio = 0.01;
 
-    /// <summary>The API-prefixed liveness probe (PR #702): never traced, with everything under it.</summary>
-    public const string ApiHealth = "/api/health";
+    /// <summary>The SPA's liveness probe (#702, <see cref="HealthEndpoints.SpaProbePath"/>): never traced, with everything under it.</summary>
+    public const string ApiHealth = HealthEndpoints.SpaProbePath;
 
     private static readonly Sampler HealthDb = new TraceIdRatioBasedSampler(HealthDbRatio);
 
