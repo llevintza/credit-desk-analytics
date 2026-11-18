@@ -30,7 +30,7 @@ async function render(health: object, navigator?: AnalyticsEnv['navigator']) {
   const el = fixture.nativeElement as HTMLElement;
   const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
   if (!navigator) expect(q('privacy-choice')?.textContent).toContain('Checking the server');
-  http.expectOne('/health').flush(health);
+  http.expectOne('/api/health').flush(health);
   await fixture.whenStable();
   return { fixture, q };
 }
@@ -60,12 +60,12 @@ describe('Privacy (ADR-0034 §8)', () => {
     expect(q('privacy-allow')).toBeNull();
   });
 
-  it('says GA is off when the server is unreachable', async () => {
+  it.each(['unreachable', 'blocked'])('says GA is off when the server is %s', async (kind) => {
     TestBed.configureTestingModule({
       imports: [Privacy],
       providers: [
         provideHttpClient(), provideHttpClientTesting(), provideRouter([]), { provide: ANALYTICS_ENV, useValue: env() },
-        { provide: HealthService, useValue: { analytics: signal(undefined), state: () => of({ kind: 'unreachable' }) } },
+        { provide: HealthService, useValue: { analytics: signal(undefined), state: () => of({ kind }) } },
       ],
     });
     const fixture = TestBed.createComponent(Privacy);

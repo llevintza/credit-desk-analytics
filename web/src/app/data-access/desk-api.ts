@@ -23,8 +23,9 @@ export class DeskApi {
   private readonly inFlight = new Set<InFlight>();
   private readonly observer = this.observeTimings();
 
+  /** The SPA's startup probe (#689): `/health`'s body on an `/api` path, which content blockers let through. */
   health(): Observable<Health> {
-    return this.http.get<Health>('/health');
+    return this.http.get<Health>('/api/health');
   }
 
   login(email: string, password: string): Observable<Tokens> {
