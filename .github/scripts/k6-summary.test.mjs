@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { SCENARIOS, evaluate, p95, render } from "./budgets-gate.mjs";
 
 // #271: perf/positions.js writes its own summary with handleSummary() (k6 v2 discourages
-// --summary-export), and the budgets job's jq reads that shape. The fixture is the `metrics` part of a
+// --summary-export), and the budgets job's gate (budgets-gate.mjs, #706) reads that shape. The fixture is the `metrics` part of a
 // real handleSummary `data` object from a local k6 run of perf/positions.js (scale 1.0, trimmed to the
 // metrics the step reads; the setup_data and state parts are left out on purpose).
 const root = new URL("../../", import.meta.url);
@@ -65,35 +65,25 @@ test("handleSummary lists each crossed threshold, or says all passed", () => {
   assert.doesNotMatch(out, /all passed/);
 });
 
-test("ci.yml: the k6 step uses handleSummary's file, not --summary-export", () => {
+test("ci.yml: the k6 step uses handleSummary's file per round, not --summary-export (#706)", () => {
   const script = k6Step();
   assert.doesNotMatch(CI, /--summary-export/);
-  assert.match(script, /-e SUMMARY_JSON=\/out\/k6\.json/);
+  assert.match(script, /-e SUMMARY_JSON="\/out\/round-\$n-\$arm\.json"/);
   assert.match(script, /run --quiet - < perf\/positions\.js/);
+  // The summary is judged by the gate script now, not by jq in the step.
+  assert.equal(jqPrograms(script).length, 0);
 });
 
-test("ci.yml: the step summary's jq reads the handleSummary shape (fixture)", () => {
-  const file = handleSummary({ SUMMARY_JSON: "/out/k6.json" })(DATA)["/out/k6.json"];
-  const [table, checks] = jqPrograms(k6Step());
-  assert.ok(table && checks, "two jq programs in the k6 step");
-  const run = (prog) => {
-    const r = spawnSync("jq", ["-r", prog.replace(/'\\''/g, "'")], { input: file, encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-    return r.stdout.trim().split("\n");
-  };
-  const rows = run(table);
-  const v = (k) => METRICS[k].values;
-  const ms = (x) => String(Math.round(x * 10) / 10);
-  const row = (label, k, budget) => {
-    const t = v(k);
-    return `| ${label} | ${ms(t["p(50)"])} | ${ms(t["p(95)"])} | ${ms(t.max)} | ${budget} | ${t["p(95)"] < budget ? "ok" : "OVER"} |`;
-  };
-  assert.deepEqual(rows, [
-    row("MISS, Risk preset, whole book", "http_req_duration{scenario:miss}", 150),
-    row("HIT, Risk preset", "http_req_duration{scenario:hit}", 15),
-    row("MISS, All preset, whole book", "all_miss", 150),
-  ]);
-  assert.ok(rows.every((r) => !/n\/a|no data/.test(r)), "every cell has data");
-  const c = v("checks");
-  assert.equal(run(checks)[0].startsWith(`Checks: ${c.passes} passed, ${c.fails} failed`), true);
+test("ci.yml: the gate reads the handleSummary shape (fixture): every p95 and the checks, in ABBA rounds", () => {
+  const file = JSON.parse(handleSummary({ SUMMARY_JSON: "/out/round-1-main.json" })(DATA)["/out/round-1-main.json"]);
+  for (const s of SCENARIOS) assert.equal(p95(file, s.key), METRICS[s.key].values["p(95)"], s.label);
+  const rounds = ["main", "head", "head", "main"].map((arm, i) => ({ n: i + 1, arm, rc: 0, summary: file, error: null }));
+  const r = evaluate(rounds);
+  assert.deepEqual(r.failures, []);
+  assert.equal(r.runner, METRICS["http_req_duration{scenario:hit}"].values["p(95)"] < 2 ? "fast" : "slow");
+  const out = render(r);
+  for (const s of SCENARIOS) assert.match(out, new RegExp(`\\| ${s.label} \\| [\\d.]+ \\| [\\d.]+ \\| (?:[\\d.]+|n/a) \\| ${s.budgetMs} \\| ok \\|`), s.label);
+  assert.doesNotMatch(out, /no data/);
+  const c = METRICS.checks.values;
+  assert.match(out, new RegExp(`\\| 1 \\| main \\| 0 \\| [\\d.]+ \\| [\\d.]+ \\| [\\d.]+ \\| ${c.passes} passed, ${c.fails} failed \\|`));
 });

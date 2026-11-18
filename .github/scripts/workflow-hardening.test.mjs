@@ -144,14 +144,144 @@ test("#278: gate-tests runs the security-headers tests, and each #67 script agai
   assert.doesNotMatch(GATE + headers + each, /continue-on-error|\|\| true/);
 });
 
-test("#256 item 2: k6 errors are rc-specific and the compose logs follow a k6 failure", () => {
+test("#256 item 2, #706: k6 errors are rc-specific and the compose logs of both arms follow a k6 failure", () => {
   const k6 = stepBlock(BUDGETS, "API latency p95 (k6)");
   assert.match(k6, /^ {8}id: k6$/m);
+  // The same-runner gate (#706) and its fail-closed fallback (the #87 messages).
+  assert.match(k6, /if \[ "\$rc" -eq 1 \]; then\n\s+echo "::error::k6 p95 budgets: the same-runner gate failed/);
+  assert.match(k6, /echo "::error::k6 budgets gate could not judge the rounds \(exit \$rc\)/);
   assert.match(k6, /if \[ "\$rc" -eq 99 \]; then\n\s+echo "::error::k6 p95 budgets: a threshold was crossed or a check failed \(exit 99\)/);
   assert.match(k6, /echo "::error::k6 did not complete \(exit \$rc: config, script or setup error\)/);
-  // The "(non-zero: …)" legend only when rc != 0.
   assert.doesNotMatch(k6, /echo "k6 exit code: \$rc \(non-zero/);
-  assert.match(BUDGETS, /- if: failure\(\) \|\| steps\.k6\.outcome == 'failure'\n {8}run: docker compose logs/);
+  assert.match(BUDGETS, /- if: failure\(\) \|\| steps\.k6\.outcome == 'failure'\n {8}run: docker compose -f docker-compose\.yml -f "\$RUNNER_TEMP\/budgets-limits\.yml" -f "\$RUNNER_TEMP\/budgets-main-arm\.yml" logs\n/);
+});
+
+test("#706: the main arm is HEAD^1, built beside the head on this runner, and judged by main's gate script", () => {
+  // HEAD and its parents only; HEAD^1 checked out under RUNNER_TEMP (outside the head's build context), fail closed.
+  assert.match(BUDGETS, /persist-credentials: false\n {10}# HEAD and its parents: HEAD\^1 is the main arm \(#706\)\.\n {10}fetch-depth: 2\n/);
+  const arm = stepBlock(BUDGETS, "Check out the main arm (HEAD^1)");
+  assert.match(arm, /main_sha=\$\(git rev-parse --verify --quiet 'HEAD\^1\^\{commit\}'\) \|\| \{ echo "::error::HEAD has no first parent[^"]*"; exit 1; \}/);
+  assert.match(arm, /git worktree add --detach "\$RUNNER_TEMP\/main" "\$main_sha"/);
+  assert.match(arm, /echo "MAIN_SHA=\$main_sha" >> "\$GITHUB_ENV"/);
+  // The main app extends the head's app service (no second connection string), on 8081, same raised limits.
+  const svc = stepBlock(BUDGETS, "Main arm service on port 8081 (CI env only)");
+  assert.match(svc, /extends:\n\s+file: "\$GITHUB_WORKSPACE\/docker-compose\.yml"\n\s+service: app\n/);
+  assert.match(svc, /context: "\$RUNNER_TEMP\/main"\n\s+dockerfile: deploy\/Dockerfile\n\s+args:\n\s+APP_VERSION: "\$MAIN_SHA"/);
+  assert.match(svc, /RATE_LIMIT_PER_USER_PER_MIN: "100000"\n\s+RATE_LIMIT_PER_USER_BURST: "100000"\n\s+ports: !override \["8081:8080"\]/);
+  assert.doesNotMatch(svc, /Password|POSTGRES_PASSWORD|DATABASE_URL/);
+  assert.match(BUDGETS, /run: docker compose -f docker-compose\.yml -f "\$RUNNER_TEMP\/budgets-limits\.yml" -f "\$RUNNER_TEMP\/budgets-main-arm\.yml" up -d --build\n/);
+  // Order: main arm checked out, then the service file, then the one compose up.
+  const at = (s) => BUDGETS.indexOf(s);
+  assert.ok(at("- name: Check out the main arm") < at("- name: Main arm service") && at("- name: Main arm service") < at("up -d --build"));
+  // ABBA, each round on its own summary file and exit code; the gate from the main side, never the head copy.
+  const k6 = stepBlock(BUDGETS, "API latency p95 (k6)");
+  assert.match(k6, /for arm in main head head main; do/);
+  assert.match(k6, /if \[ "\$arm" = main \]; then port=8081; else port=8080; fi/);
+  assert.match(k6, /-e SUMMARY_JSON="\/out\/round-\$n-\$arm\.json"/);
+  assert.match(k6, /echo "\$round_rc" > "\$RUNNER_TEMP\/k6\/round-\$n-\$arm\.rc"/);
+  assert.match(k6, /gate="\$RUNNER_TEMP\/main\/\.github\/scripts\/budgets-gate\.mjs"/);
+  assert.doesNotMatch(k6, /node \.github\/scripts\/budgets-gate|node "?\.\/?\.github/);
+});
+
+/** The k6 step's script, dedented, with docker, curl and sleep stubbed: each round copies <arm>.json and exits <arm>.rc. */
+function runK6Step({ gate, main, head, healthRc = 0 }) {
+  const k6 = stepBlock(BUDGETS, "API latency p95 (k6)");
+  const body = /\n {8}run: \|\n((?: {10}.*\n?|\s*\n)+)/.exec(k6)[1].split("\n").map((l) => l.slice(10)).join("\n");
+  const tmp = mkdtempSync(join(tmpdir(), "k6-step-"));
+  const fix = join(tmp, "fixtures");
+  mkdirSync(fix);
+  for (const [arm, r] of [["main", main], ["head", head]]) {
+    writeFileSync(join(fix, `${arm}.rc`), String(r.rc));
+    if (r.summary) writeFileSync(join(fix, `${arm}.json`), JSON.stringify(r.summary));
+  }
+  if (gate) {
+    mkdirSync(join(tmp, "main/.github/scripts"), { recursive: true });
+    writeFileSync(join(tmp, "main/.github/scripts/budgets-gate.mjs"), readFileSync(new URL("./budgets-gate.mjs", import.meta.url)));
+  }
+  const stubs = [
+    `docker() { case " $* " in *" version "*) echo "k6 stub"; return 0;; esac`,
+    `  local f=""; for a in "$@"; do case "$a" in SUMMARY_JSON=/out/*) f="\${a#SUMMARY_JSON=/out/}";; esac; done`,
+    `  local arm="\${f%.json}"; arm="\${arm##*-}"; cat > /dev/null`,
+    `  if [ -f "$FIX/$arm.json" ]; then cp "$FIX/$arm.json" "$RUNNER_TEMP/k6/$f"; fi`,
+    `  return "$(cat "$FIX/$arm.rc")"; }`,
+    `curl() { return ${healthRc}; }; sleep() { :; }`,
+  ].join("\n");
+  const summary = join(tmp, "summary");
+  writeFileSync(summary, "");
+  const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", `${stubs}\n${body}`], {
+    cwd: new URL("../../", import.meta.url).pathname,
+    env: { PATH: process.env.PATH, RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: summary, FIX: fix, MAIN_SHA: "abc123" },
+    encoding: "utf8",
+  });
+  return { status: r.status, out: r.stdout + r.stderr, summary: readFileSync(summary, "utf8"), rounds: readdirSync(join(tmp, "k6")).sort() };
+}
+const K6_METRICS = JSON.parse(readFileSync(new URL("./fixtures/k6-handle-summary-metrics.json", import.meta.url), "utf8"));
+const k6Summary = (risk, hit, all, fails = 0) => {
+  const m = structuredClone(K6_METRICS);
+  m["http_req_duration{scenario:miss}"].values["p(95)"] = risk;
+  m["http_req_duration{scenario:hit}"].values["p(95)"] = hit;
+  m.all_miss.values["p(95)"] = all;
+  m.checks.values.fails = fails;
+  return { metrics: m };
+};
+
+test("#706: the k6 step runs ABBA and passes unchanged code on a fast runner and on a slow one", () => {
+  const fast = runK6Step({ gate: true, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 0, summary: k6Summary(61, 1.5, 132) } });
+  assert.equal(fast.status, 0, fast.out);
+  assert.deepEqual(fast.rounds, ["round-1-main.json", "round-1-main.rc", "round-2-head.json", "round-2-head.rc", "round-3-head.json", "round-3-head.rc", "round-4-main.json", "round-4-main.rc"]);
+  assert.match(fast.summary, /Rounds: 1 main, 2 head, 3 head, 4 main\./);
+  assert.match(fast.summary, /Runner class: \*\*fast\*\*/);
+  assert.match(fast.summary, /k6 gate: passed\./);
+  assert.doesNotMatch(fast.summary, /^::/m);
+  assert.doesNotMatch(fast.out, /::error::/);
+  assert.match(fast.out, /::group::k6 round 1: main arm \(localhost:8081\)/);
+  assert.match(fast.out, /::group::k6 round 2: head arm \(localhost:8080\)/);
+  // The #706 slow band: main itself over 150 ms, k6 exit 99 from the absolute thresholds. Passes, with warnings.
+  const slow = runK6Step({ gate: true, main: { rc: 99, summary: k6Summary(130, 2.9, 265) }, head: { rc: 99, summary: k6Summary(131, 2.9, 268) } });
+  assert.equal(slow.status, 0, slow.out);
+  assert.match(slow.summary, /inconclusive \(slow runner\)/);
+  assert.match(slow.out, /^::warning::k6 budgets gate: MISS, All preset/m);
+  assert.doesNotMatch(slow.out, /::error::/);
+});
+
+test("#706: the k6 step fails a regression, a fast-runner breach, a failed check and a crashed round", () => {
+  const regression = runK6Step({ gate: true, main: { rc: 99, summary: k6Summary(130, 2.9, 265) }, head: { rc: 99, summary: k6Summary(175, 2.9, 268) } });
+  assert.equal(regression.status, 1);
+  assert.match(regression.summary, /\| MISS, Risk preset, whole book \| 130 \| 175 \| 159\.5 \| 150 \| REGRESSION \|/);
+  assert.match(regression.out, /^::error::k6 budgets gate: MISS, Risk preset/m);
+  assert.match(regression.out, /::error::k6 p95 budgets: the same-runner gate failed/);
+  const breach = runK6Step({ gate: true, main: { rc: 0, summary: k6Summary(60, 1.5, 140) }, head: { rc: 99, summary: k6Summary(60, 1.5, 155) } });
+  assert.equal(breach.status, 1);
+  assert.match(breach.out, /head arm p95 155 ms is over the 150 ms budget on a fast-class runner/);
+  const check = runK6Step({ gate: true, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 99, summary: k6Summary(60, 1.5, 130, 3) } });
+  assert.equal(check.status, 1);
+  assert.match(check.out, /round 2 \(head\): 3 k6 check\(s\) failed/);
+  const crash = runK6Step({ gate: true, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 107 } });
+  assert.equal(crash.status, 1);
+  assert.match(crash.out, /round 2 \(head\): k6 produced no summary, k6 exit 107/);
+});
+
+test("#706: no gate on the main side fails closed to the #87 rule on every head round (exit 0, 99, 107)", () => {
+  const ok = runK6Step({ gate: false, main: { rc: 99, summary: k6Summary(130, 2.9, 265) }, head: { rc: 0, summary: k6Summary(60, 1.5, 130) } });
+  assert.equal(ok.status, 0, ok.out);
+  assert.match(ok.summary, /has no \.github\/scripts\/budgets-gate\.mjs, so the same-runner gate can't run\. Fail closed/);
+  assert.match(ok.summary, /\| round-1-main \| 99 \|\n\| round-2-head \| 0 \|\n\| round-3-head \| 0 \|\n\| round-4-main \| 99 \|/);
+  assert.doesNotMatch(ok.out, /::error::/);
+  const breach = runK6Step({ gate: false, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 99, summary: k6Summary(60, 1.5, 155) } });
+  assert.equal(breach.status, 99);
+  assert.match(breach.out, /::error::k6 p95 budgets: a threshold was crossed or a check failed \(exit 99\)/);
+  assert.doesNotMatch(breach.out, /did not complete/);
+  const crash = runK6Step({ gate: false, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 107 } });
+  assert.equal(crash.status, 107);
+  assert.match(crash.out, /::error::k6 did not complete \(exit 107: config, script or setup error\)/);
+  assert.doesNotMatch(crash.out, /threshold was crossed/);
+});
+
+test("#706: the main arm's /health wait fails closed before any k6 round", () => {
+  const down = runK6Step({ gate: true, healthRc: 7, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 0, summary: k6Summary(60, 1.5, 130) } });
+  assert.equal(down.status, 1);
+  assert.match(down.out, /::error::app \/health never came up/);
+  assert.deepEqual(down.rounds, []);
 });
 
 test("#87: the k6 step is blocking: no continue-on-error, so a p95 breach fails budgets", () => {
@@ -161,37 +291,6 @@ test("#87: the k6 step is blocking: no continue-on-error, so a p95 breach fails 
   assert.doesNotMatch(k6, /\|\| true|^\s+exit 0$/m);
   assert.match(k6, /\n {10}exit "\$rc"\n/);
   assert.doesNotMatch(BUDGETS, /non-blocking|until #87/i);
-});
-
-test("#256 item 2: the k6 step's rc handling, run for 0, 99 and 107 (MIN_BOOK=abc)", () => {
-  const k6 = stepBlock(BUDGETS, "API latency p95 (k6)");
-  const body = /\n {8}run: \|\n((?: {10}.*\n?|\s*\n)+)/.exec(k6)[1].split("\n").map((l) => l.slice(10)).join("\n");
-  // Everything after the docker run: the summary, the annotations and the exit.
-  const tail = body.slice(body.indexOf("|| rc=$?") + "|| rc=$?".length);
-  const tmp = mkdtempSync(join(tmpdir(), "k6-rc-"));
-  const run = (rc) => {
-    const summary = join(tmp, `summary-${rc}`);
-    const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", `rc=${rc}\n${tail}`], {
-      env: { PATH: process.env.PATH, RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: summary },
-      encoding: "utf8",
-    });
-    return { status: r.status, out: r.stdout, summary: readFileSync(summary, "utf8") };
-  };
-  const ok = run(0);
-  assert.equal(ok.status, 0);
-  assert.doesNotMatch(ok.out, /::error::/);
-  assert.match(ok.summary, /k6 exit code: 0\./);
-  assert.doesNotMatch(ok.summary, /non-zero|did not complete|threshold/);
-  const breach = run(99);
-  assert.equal(breach.status, 99);
-  assert.match(breach.out, /::error::k6 p95 budgets: a threshold was crossed or a check failed \(exit 99\)/);
-  assert.doesNotMatch(breach.out, /did not complete/);
-  const script = run(107);
-  assert.equal(script.status, 107);
-  assert.match(script.out, /::error::k6 did not complete \(exit 107: config, script or setup error\)/);
-  assert.doesNotMatch(script.out, /threshold was crossed/);
-  assert.match(script.summary, /k6 did not complete: 104 config, 107 script exception, 108 abort/);
-  assert.match(script.summary, /\| k6 produced no summary \|/);
 });
 
 const REVIEW = jobBlock(WORKFLOWS.find(([f]) => f === "claude-review.yml")[1], "review");
