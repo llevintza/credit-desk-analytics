@@ -8,6 +8,8 @@
 //
 // Both apps need the per-user limit raised for the run (RATE_LIMIT_PER_USER_PER_MIN / _BURST), as in CI.
 // Prints one line per cycle (per-arm mean p95s, head/main ratio, runner class, gate verdict) and a JSON summary.
+// OUT must be a directory Docker can mount: with colima only the home directory is shared into the VM, so keep the
+// default (perf/out/abba, gitignored); a /tmp path mounts as an empty directory and every round reads as "no summary".
 import { spawnSync } from "node:child_process";
 import { mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -36,7 +38,9 @@ for (let c = 1; c <= CYCLES; c++) {
     const n = i + 1;
     const url = arm === "main" ? MAIN_URL : HEAD_URL;
     const r = spawnSync("docker", [
-      "run", "--rm", "-i", "--add-host=host.docker.internal:host-gateway", "-v", `${dir}:/out`,
+      // As in CI: k6 writes the summary as this user, so the mounted directory needs no extra permissions.
+      "run", "--rm", "-i", "--user", `${process.getuid()}:${process.getgid()}`,
+      "--add-host=host.docker.internal:host-gateway", "-v", `${dir}:/out`,
       "-e", `BASE_URL=${inContainer(url)}`, "-e", "DESK_EMAIL", "-e", "DESK_PASSWORD",
       "-e", `SUMMARY_JSON=/out/round-${n}-${arm}.json`, k6Image, "run", "--quiet", "-",
     ], { stdio: [openSync(script, "r"), "pipe", "inherit"], encoding: "utf8" });
