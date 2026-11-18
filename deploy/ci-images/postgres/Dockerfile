@@ -2,4 +2,4 @@
 # the digest. docker-compose.yml builds from this directory, the CI `api` job and perf scripts read this line,
 # and the Testcontainers fixtures read it through tests/Shared/PostgresImage.cs. `ci-image-pins.test.mjs`
 # fails on a second copy anywhere in the repository.
-FROM postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+FROM postgres:17-alpine@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
