@@ -437,6 +437,12 @@ jobs:
             --test-coverage-lines=80 --test-coverage-branches=80 \
             --test-coverage-include=.github/scripts/budgets-gate.mjs \
             .github/scripts/budgets-gate.test.mjs
+      - name: Budgets local ABBA runner, local-only guard (#706 H722-03, ≥80% line/branch)
+        run: |
+          node --test --experimental-test-coverage \
+            --test-coverage-lines=80 --test-coverage-branches=80 \
+            --test-coverage-include=perf/budgets-abba.mjs \
+            perf/budgets-abba.test.mjs
       - name: Workflow hardening tests (#137, #139, #155, #256, #257)
         run: node --test .github/scripts/workflow-hardening.test.mjs
       - name: Perf jobs wiring and the wire-bytes check (#198, #348)
