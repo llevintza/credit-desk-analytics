@@ -184,7 +184,7 @@ test("#706: the main arm is HEAD^1, built beside the head on this runner, and ju
 });
 
 /** The k6 step's script, dedented, with docker, curl and sleep stubbed: each round copies <arm>.json and exits <arm>.rc. */
-function runK6Step({ gate, main, head, healthRc = 0 }) {
+function runK6Step({ gate, main, head, healthRc = 0, mainScript = true }) {
   const k6 = stepBlock(BUDGETS, "API latency p95 (k6)");
   const body = /\n {8}run: \|\n((?: {10}.*\n?|\s*\n)+)/.exec(k6)[1].split("\n").map((l) => l.slice(10)).join("\n");
   const tmp = mkdtempSync(join(tmpdir(), "k6-step-"));
@@ -194,6 +194,11 @@ function runK6Step({ gate, main, head, healthRc = 0 }) {
     writeFileSync(join(fix, `${arm}.rc`), String(r.rc));
     if (r.summary) writeFileSync(join(fix, `${arm}.json`), JSON.stringify(r.summary));
   }
+  // Main's copy of the k6 script (H722-02): a marker the docker stub records from stdin.
+  if (mainScript) {
+    mkdirSync(join(tmp, "main/perf"), { recursive: true });
+    writeFileSync(join(tmp, "main/perf/positions.js"), "// main-side k6 script\n");
+  }
   if (gate) {
     mkdirSync(join(tmp, "main/.github/scripts"), { recursive: true });
     writeFileSync(join(tmp, "main/.github/scripts/budgets-gate.mjs"), readFileSync(new URL("./budgets-gate.mjs", import.meta.url)));
@@ -201,7 +206,7 @@ function runK6Step({ gate, main, head, healthRc = 0 }) {
   const stubs = [
     `docker() { case " $* " in *" version "*) echo "k6 stub"; return 0;; esac`,
     `  local f=""; for a in "$@"; do case "$a" in SUMMARY_JSON=/out/*) f="\${a#SUMMARY_JSON=/out/}";; esac; done`,
-    `  local arm="\${f%.json}"; arm="\${arm##*-}"; cat > /dev/null`,
+    `  local arm="\${f%.json}"; arm="\${arm##*-}"; cat >> "$FIX/stdin"`,
     `  if [ -f "$FIX/$arm.json" ]; then cp "$FIX/$arm.json" "$RUNNER_TEMP/k6/$f"; fi`,
     `  return "$(cat "$FIX/$arm.rc")"; }`,
     `curl() { return ${healthRc}; }; sleep() { :; }`,
@@ -213,7 +218,9 @@ function runK6Step({ gate, main, head, healthRc = 0 }) {
     env: { PATH: process.env.PATH, RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: summary, FIX: fix, MAIN_SHA: "abc123" },
     encoding: "utf8",
   });
-  return { status: r.status, out: r.stdout + r.stderr, summary: readFileSync(summary, "utf8"), rounds: readdirSync(join(tmp, "k6")).sort() };
+  const stdin = existsSync(join(fix, "stdin")) ? readFileSync(join(fix, "stdin"), "utf8") : "";
+  const rounds = existsSync(join(tmp, "k6")) ? readdirSync(join(tmp, "k6")).sort() : [];
+  return { status: r.status, out: r.stdout + r.stderr, summary: readFileSync(summary, "utf8"), rounds, stdin };
 }
 const K6_METRICS = JSON.parse(readFileSync(new URL("./fixtures/k6-handle-summary-metrics.json", import.meta.url), "utf8"));
 const k6Summary = (risk, hit, all, fails = 0) => {
@@ -275,6 +282,17 @@ test("#706: no gate on the main side fails closed to the #87 rule on every head 
   assert.equal(crash.status, 107);
   assert.match(crash.out, /::error::k6 did not complete \(exit 107: config, script or setup error\)/);
   assert.doesNotMatch(crash.out, /threshold was crossed/);
+});
+
+test("#706 H722-02: every round feeds k6 main's copy of perf/positions.js; none on the main side fails closed", () => {
+  const ok = runK6Step({ gate: true, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 0, summary: k6Summary(60, 1.5, 130) } });
+  assert.equal(ok.status, 0, ok.out);
+  assert.equal(ok.stdin, "// main-side k6 script\n".repeat(4));
+  const none = runK6Step({ gate: true, mainScript: false, main: { rc: 0, summary: k6Summary(60, 1.5, 130) }, head: { rc: 0, summary: k6Summary(60, 1.5, 130) } });
+  assert.equal(none.status, 1);
+  assert.match(none.out, /::error::the main arm \(abc123\) has no perf\/positions\.js to measure with/);
+  assert.equal(none.stdin, "");
+  assert.deepEqual(none.rounds, []);
 });
 
 test("#706: the main arm's /health wait fails closed before any k6 round", () => {

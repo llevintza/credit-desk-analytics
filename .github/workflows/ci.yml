@@ -724,6 +724,10 @@ jobs:
           k6_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/k6/Dockerfile)
           # Log the pinned image's version (#270): the summary numbers belong to this k6.
           docker run --rm "$k6_image" version
+          # Both arms run main's copy of the k6 script (H722-02, A-722-3): the load, the checks and the summary writer
+          # come from the same side as the gate, never from the PR. No copy on the main side: fail closed.
+          k6_script="$RUNNER_TEMP/main/perf/positions.js"
+          [ -f "$k6_script" ] || { echo "::error::the main arm ($MAIN_SHA) has no perf/positions.js to measure with"; exit 1; }
           # The main arm's app (8081) came up with the head's; the head's /health was checked in the payload step.
           ok=; for _ in $(seq 1 60); do curl -fsS --max-time 5 localhost:8081/health >/dev/null && { ok=1; break; }; sleep 2; done; [ -n "$ok" ] || { echo "::error::app /health never came up"; exit 1; }
           n=0
@@ -735,7 +739,7 @@ jobs:
             docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/k6":/out \
               -e BASE_URL="http://localhost:$port" -e DESK_EMAIL -e DESK_PASSWORD -e SUMMARY_JSON="/out/round-$n-$arm.json" \
               "$k6_image" \
-              run --quiet - < perf/positions.js || round_rc=$?
+              run --quiet - < "$k6_script" || round_rc=$?
             echo "$round_rc" > "$RUNNER_TEMP/k6/round-$n-$arm.rc"
             echo "::endgroup::"
           done

@@ -69,7 +69,10 @@ test("ci.yml: the k6 step uses handleSummary's file per round, not --summary-exp
   const script = k6Step();
   assert.doesNotMatch(CI, /--summary-export/);
   assert.match(script, /-e SUMMARY_JSON="\/out\/round-\$n-\$arm\.json"/);
-  assert.match(script, /run --quiet - < perf\/positions\.js/);
+  // Main's copy of the script for both arms (H722-02), never the head's perf/positions.js.
+  assert.match(script, /k6_script="\$RUNNER_TEMP\/main\/perf\/positions\.js"\n/);
+  assert.match(script, /run --quiet - < "\$k6_script"/);
+  assert.doesNotMatch(script, /< perf\/positions\.js/);
   // The summary is judged by the gate script now, not by jq in the step.
   assert.equal(jqPrograms(script).length, 0);
 });
