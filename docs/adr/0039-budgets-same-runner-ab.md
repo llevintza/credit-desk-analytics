@@ -6,7 +6,7 @@
 
 ## Context
 
-`budgets` runs `perf/positions.js` (k6, 1 VU, 3 × 30 s: Risk MISS, HIT, All MISS) once against the head's compose stack seeded at scale 1.0, and since #87 a p95 over 150 / 15 ms fails it. `budgets` is a required check on `main` (ruleset 25285930), so it gates both merging and deploying.
+`budgets` runs `perf/positions.js` (k6, 1 VU, 3 × 30 s: Risk MISS, HIT, All MISS) once against the head's compose stack seeded at scale 1.0, and since #87 a p95 over 150 / 15 ms fails it. k6 is the budget gate; the Performance Lab is a demo and a first look ([ADR-0028](0028-performance-lab-switches-and-measurement.md)). `budgets` is a required check on `main` (ruleset 25285930), so it gates both merging and deploying.
 
 The hosted runner pool is **multi-modal**. The same code lands in distinct bands, and every scenario and every step moves together, including steps with no PR code in them. The table counts 123 CI runs from 2026-11-11 to 11-18 (`gh run list` and the k6 job logs, read-only):
 
