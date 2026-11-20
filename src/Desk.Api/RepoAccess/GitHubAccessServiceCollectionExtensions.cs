@@ -1,3 +1,5 @@
+using Desk.Api.Telemetry;
+
 namespace Desk.Api.RepoAccess;
 
 /// <summary>
@@ -15,7 +17,8 @@ public static class GitHubAccessServiceCollectionExtensions
         settings.Validate();
         // The one settings object every consumer reads, so GitHub's default URLs and the credentials live in one place.
         builder.Services.AddSingleton(settings);
-        builder.Services.AddHttpClient<IGitHubClient, GitHubHttpClient>(http => http.Timeout = TimeSpan.FromSeconds(15));
+        // No traceparent or baggage to GitHub (ADR-0037 §5).
+        builder.Services.AddHttpClient<IGitHubClient, GitHubHttpClient>(http => http.Timeout = TimeSpan.FromSeconds(15)).WithoutTraceHeaders();
         // Transient like the typed client it holds: a singleton would capture one HttpClient for the process's
         // life, so its handler would never be recycled and github.com's DNS never refreshed (no captive dependencies).
         builder.Services.AddTransient<IRepoAccessService, RepoAccessService>();

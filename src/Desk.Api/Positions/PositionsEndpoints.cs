@@ -6,6 +6,7 @@ using Desk.Api.Audit;
 using Desk.Api.Auth;
 using Desk.Api.Lab;
 using Desk.Api.Limits;
+using Desk.Api.Telemetry;
 using Desk.Data.Catalog;
 using Desk.Data.Grid;
 using Microsoft.Extensions.Caching.Memory;
@@ -49,7 +50,7 @@ public static class PositionsEndpoints
 
     internal static async Task<IResult> QueryAsync(
         GridRequest request, HttpContext http, MetaCache metaCache, IPortfolioEntitlements entitlements,
-        GridRepository grid, PositionsCache cache, DatabasePermits permits, TimeProvider time, CancellationToken ct)
+        GridRepository grid, PositionsCache cache, DatabasePermits permits, TimeProvider time, DeskMetrics metrics, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
         var meta = await metaCache.GetAsync(ct);
@@ -72,7 +73,11 @@ public static class PositionsEndpoints
         var etag = $"W/\"{query.AsOf:yyyy-MM-dd}:{meta.DataVersion}:{hash}:{tag}\"";
         http.Response.Headers.Vary = HeaderNames.Accept;
         if (CachedResponse.TryHit(http, cache, etag, contentType, started) is { } hit)
+        {
+            metrics.GridQuery(format, cacheHit: true);
             return hit;
+        }
+        metrics.GridQuery(format, cacheHit: false);
 
         // Totals depend on the filter, not on paging or sort: the first block of a view computes them and every later
         // block of that view reads only its indexed page. The first view reads its page and its totals on two
@@ -103,7 +108,7 @@ public static class PositionsEndpoints
 
     internal static async Task<IResult> ExportAsync(
         GridRequest request, HttpContext http, MetaCache metaCache, IPortfolioEntitlements entitlements,
-        GridRepository grid, ExportGate gate, LimitsOptions limits, ILoggerFactory loggers, CancellationToken ct)
+        GridRepository grid, ExportGate gate, LimitsOptions limits, ILoggerFactory loggers, DeskMetrics metrics, CancellationToken ct)
     {
         // The rate limiter already refuses this caller; checked again here so the gate is never keyed on a missing
         // id, whichever way the request got in (#361).
@@ -127,10 +132,12 @@ public static class PositionsEndpoints
         switch (gate.TryBegin(user))
         {
             case ExportGate.Result.UserBusy:
+                metrics.Export(ExportOutcome.UserBusy);
                 http.Response.Headers.RetryAfter = "5";
                 return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Export already running",
                     detail: "Wait for your current export to finish.");
             case ExportGate.Result.Full:
+                metrics.Export(ExportOutcome.Full);
                 http.Response.Headers.RetryAfter = "10";
                 return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many exports",
                     detail: "Other exports are running. Try again shortly.");
@@ -140,10 +147,12 @@ public static class PositionsEndpoints
         {
             var rows = await WriteCsvAsync(http, grid, query with { Offset = 0, Limit = limits.ExportMaxRows }, meta, deadline.Token);
             if (http.Features.Get<AuditFeature>() is { } audit) audit.Rows = rows;
+            metrics.Export(ExportOutcome.Completed);
             return Results.Empty;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            metrics.Export(ExportOutcome.TimedOut);
             loggers.CreateLogger(typeof(PositionsEndpoints)).LogWarning(
                 "Export for {User} stopped at its {Seconds} s deadline", http.User.Identity!.Name, limits.ExportTimeout.TotalSeconds);
             if (!http.Response.HasStarted)

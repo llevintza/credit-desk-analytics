@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Desk.Api.Audit;
 using Desk.Api.Auth;
+using Desk.Api.Telemetry;
 using Desk.Data.App;
 using Desk.Data.Auth;
 using Desk.Data.Sources;
@@ -155,9 +156,10 @@ public static class AccessRequestAdminEndpoints
         AccessRequestRetention retention,
         TimeProvider time,
         ILoggerFactory loggers,
+        DeskMetrics metrics,
         CancellationToken ct)
     {
-        var result = await ApproveCoreAsync(id, http, db, users, sources, demo, audit, time, loggers, ct);
+        var result = await ApproveCoreAsync(id, http, db, users, sources, demo, audit, time, loggers, metrics, ct);
         await retention.PurgeAfterWriteAsync(db, loggers, ct);
         return result;
     }
@@ -172,6 +174,7 @@ public static class AccessRequestAdminEndpoints
         AuditQueue audit,
         TimeProvider time,
         ILoggerFactory loggers,
+        DeskMetrics metrics,
         CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
@@ -184,6 +187,7 @@ public static class AccessRequestAdminEndpoints
         {
             audit.Enqueue(AuditKinds.AccessRequestDecision, admin, endpoint, status, started, time);
             log.LogInformation("Access request {RequestId} approve: {Outcome}", id, outcome);
+            metrics.AccessRequest(AccessRequestAction.Approve, outcome);
             return result;
         }
 
@@ -258,15 +262,17 @@ public static class AccessRequestAdminEndpoints
     }
 
     internal static async Task<IResult> RejectAsync(
-        long id, HttpContext http, AppDbContext db, AuditQueue audit, AccessRequestRetention retention, TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
+        long id, HttpContext http, AppDbContext db, AuditQueue audit, AccessRequestRetention retention, TimeProvider time, ILoggerFactory loggers,
+        DeskMetrics metrics, CancellationToken ct)
     {
-        var result = await RejectCoreAsync(id, http, db, audit, time, loggers, ct);
+        var result = await RejectCoreAsync(id, http, db, audit, time, loggers, metrics, ct);
         await retention.PurgeAfterWriteAsync(db, loggers, ct);
         return result;
     }
 
     private static async Task<IResult> RejectCoreAsync(
-        long id, HttpContext http, AppDbContext db, AuditQueue audit, TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
+        long id, HttpContext http, AppDbContext db, AuditQueue audit, TimeProvider time, ILoggerFactory loggers, DeskMetrics metrics,
+        CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
         var admin = http.User.Identity!.Name;
@@ -275,6 +281,7 @@ public static class AccessRequestAdminEndpoints
         {
             audit.Enqueue(AuditKinds.AccessRequestDecision, admin, endpoint, status, started, time);
             loggers.CreateLogger(LogCategory).LogInformation("Access request {RequestId} reject: {Outcome}", id, outcome);
+            metrics.AccessRequest(AccessRequestAction.Reject, outcome);
             return result;
         }
 
