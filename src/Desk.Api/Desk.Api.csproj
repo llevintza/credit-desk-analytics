@@ -5,7 +5,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MaxMind.Db" Version="5.2.0" />
+    <PackageReference Include="MaxMind.Db" Version="5.3.0" />
     <PackageReference Include="MessagePack" Version="3.1.12" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <!-- ADR-0037: OpenTelemetry over OTLP; nothing is registered unless OTEL_EXPORTER_OTLP_ENDPOINT is set. -->
