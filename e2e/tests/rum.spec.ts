@@ -54,11 +54,18 @@ test('API calls carry traceparent (never baggage); the collector gets route temp
   const api = apiRequests(page);
   bodies.length = 0;
 
-  await page.goto('/deals?id=42#row');
+  await page.goto('/positions?id=42#row');
   await expect(page.getByTestId('api-state')).toHaveText('API Ready');
-  await expect.poll(() => api.length).toBeGreaterThan(0);
+  // The SDK is a lazy chunk, loaded after the first paint: the boot calls can leave before it patches fetch. Its first
+  // item at the collector (the view) says it's running; from then on every API call is traced.
+  await expect.poll(() => bodies.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  const from = api.length;
+  await page.getByRole('link', { name: /Deals/ }).click();
+  await expect(page).toHaveURL(/\/deals$/);
+  await expect.poll(() => api.length).toBeGreaterThan(from);
+  const traced = api.slice(from);
 
-  for (const r of api) {
+  for (const r of traced) {
     const h = await r.allHeaders();
     expect(h['traceparent'], r.url()).toMatch(TRACEPARENT);
     expect(h['baggage'], r.url()).toBeUndefined();
@@ -68,12 +75,13 @@ test('API calls carry traceparent (never baggage); the collector gets route temp
   await expect.poll(() => bodies.some((b) => b.includes('resourceSpans')), { timeout: 15_000 }).toBe(true);
   const sent = bodies.join('\n');
   const { origin } = new URL(page.url());
+  expect(sent).toContain(`"url":"${origin}/positions"`);
   expect(sent).toContain(`"url":"${origin}/deals"`);
   expect(sent).not.toMatch(/\?id=42|#row/);
   expect(sent).not.toContain('Mozilla/'); // no User-Agent
   if (process.env.DESK_EMAIL) expect(sent).not.toContain(process.env.DESK_EMAIL);
   // A trace id the API saw is in the browser's spans: one trace from the browser to the API.
-  const traceIds = await Promise.all(api.map(async (r) => (await r.allHeaders())['traceparent']!.split('-')[1]));
+  const traceIds = await Promise.all(traced.map(async (r) => (await r.allHeaders())['traceparent']!.split('-')[1]));
   expect(traceIds.some((id) => sent.includes(id))).toBe(true);
 
   // No RUM cookie or storage key (the app's own refresh token is the one sessionStorage entry it keeps).
