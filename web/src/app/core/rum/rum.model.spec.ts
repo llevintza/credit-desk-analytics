@@ -118,6 +118,10 @@ describe('scrubbing (#697 privacy)', () => {
       ),
     ).toBe(`Http failure response for ${API}/api/deals/:id: 500 Internal`);
     expect(scrubText('/api/deals/42?x=1')).toBe('/api/deals/:id');
+    expect(scrubText('GET "/api/deals/7#f" failed (href=/deals?id=3).')).toBe(
+      'GET "/api/deals/:id" failed (href=/deals).',
+    );
+    expect(scrubText('as of 1/2/2026, a / b')).toBe('as of 1/2/2026, a / b');
     expect(scrubText('plain text with 42 numbers')).toBe('plain text with 42 numbers');
   });
 

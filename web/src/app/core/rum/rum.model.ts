@@ -76,17 +76,21 @@ export function scrubUrl(url: string): string {
 }
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s"'<>()[\]{}]+/gi;
+/** A root-relative path at the start of the text or after a space, quote, bracket or `=`: `GET /api/deals/42?x=1`. */
+const PATH_IN_TEXT = /(^|[\s"'(=])(\/[^\s"'<>()[\]{}]*)/g;
 const EMAIL = /[^\s@"'<>()[\]{},;:]+@[^\s@"'<>()[\]{},;:]+\.[a-z]{2,}/gi;
 
-/** Free text (an error message, a console line, a span attribute) with URLs scrubbed and addresses removed. */
+/** `scrubUrl`, with sentence punctuation after the URL (Angular's "… for <url>: 500 …") kept outside it. */
+function scrubTrailing(u: string): string {
+  const tail = /[:.,;!?]+$/.exec(u)?.[0] ?? '';
+  return scrubUrl(u.slice(0, u.length - tail.length)) + tail;
+}
+
+/** Free text (an error message, a console line, a span attribute) with URLs and paths scrubbed, addresses removed. */
 export function scrubText(text: string): string {
-  if (/^\/[^\s]*$/.test(text)) return scrubUrl(text); // a bare root-relative path such as `http.target`
-  // Sentence punctuation after a URL (Angular's "… for <url>: 500 …") stays outside it.
   return text
-    .replace(URL_IN_TEXT, (u) => {
-      const tail = /[:.,;!?]+$/.exec(u)?.[0] ?? '';
-      return scrubUrl(u.slice(0, u.length - tail.length)) + tail;
-    })
+    .replace(URL_IN_TEXT, scrubTrailing)
+    .replace(PATH_IN_TEXT, (_, lead: string, path: string) => lead + scrubTrailing(path))
     .replace(EMAIL, '[email]');
 }
 
