@@ -1,6 +1,7 @@
 import {
   ConsoleInstrumentation,
   ErrorsInstrumentation,
+  InternalLoggerLevel,
   LogLevel,
   ViewInstrumentation,
   WebVitalsInstrumentation,
@@ -61,6 +62,9 @@ export function startFaro(
     webVitalsInstrumentation: { trackAttributionSources: false },
     trackResources: false,
     preventGlobalExposure: true,
+    // A blocked or unreachable collector is the visitor's business: no console errors from the SDK itself (the browser
+    // still logs the failed request), as the app's other senders drop failures silently.
+    internalLoggerLevel: InternalLoggerLevel.OFF,
     beforeSend: (item) => scrubItem(item as RumItem, start.pageUrl()) as typeof item,
   });
   // The tracer samples a session only when this flag is "true"; the scrubber drops it from what is sent.

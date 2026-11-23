@@ -1,4 +1,4 @@
-import type { BrowserConfig, Faro, TransportItem } from '@grafana/faro-web-sdk';
+import { InternalLoggerLevel, type BrowserConfig, type Faro, type TransportItem } from '@grafana/faro-web-sdk';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { startFaro } from './rum.faro';
 import { propagationTargets } from './rum.model';
@@ -58,6 +58,7 @@ describe('startFaro (#697)', () => {
     expect(config.trackResources).toBe(false);
     expect(config.webVitalsInstrumentation).toEqual({ trackAttributionSources: false });
     expect(config.preventGlobalExposure).toBe(true);
+    expect(config.internalLoggerLevel).toBe(InternalLoggerLevel.OFF); // a blocked collector logs nothing of ours
     expect(config.consoleInstrumentation?.disabledLevels).toHaveLength(5); // all but error
     expect(config.consoleInstrumentation?.disabledLevels).not.toContain('error');
   });
