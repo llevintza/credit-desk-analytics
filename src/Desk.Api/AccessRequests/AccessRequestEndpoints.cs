@@ -5,6 +5,7 @@ using Desk.Api.Audit;
 using Desk.Api.Auth;
 using Desk.Api.Limits;
 using Desk.Api.Retention;
+using Desk.Api.Telemetry;
 using Desk.Data.App;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -92,6 +93,7 @@ public static class AccessRequestEndpoints
         RetentionNudge nudge,
         TimeProvider time,
         ILoggerFactory loggers,
+        DeskMetrics metrics,
         CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
@@ -100,14 +102,15 @@ public static class AccessRequestEndpoints
 
         // Bots get the same 202 as everyone, and nothing is stored, audited or read.
         if (!string.IsNullOrEmpty(request.Website))
-            return Accepted(log, "honeypot");
+            return Accepted(log, metrics, "honeypot");
         if (request.StartedAt is not { } startedAt || now - startedAt < AccessRequestOptions.MinFillTime)
-            return Accepted(log, "too_fast");
+            return Accepted(log, metrics, "too_fast");
 
         var errors = Errors(request);
         if (errors.Count > 0)
         {
             log.LogInformation("Access request {Outcome}", "invalid");
+            metrics.AccessRequest(AccessRequestAction.Submit, "invalid");
             return Results.ValidationProblem(errors);
         }
         var valid = new Valid(NormalizeEmail(request.Email)!, Text(request.Name), Text(request.Purpose));
@@ -152,6 +155,7 @@ public static class AccessRequestEndpoints
         if (full is { } count)
         {
             log.LogWarning("Access request {Outcome}: {Pending} pending, cap {Max}", outcome, count, options.MaxPending);
+            metrics.AccessRequest(AccessRequestAction.Submit, outcome);
             audit.Enqueue(AuditKinds.AccessRequest, null, AuditEndpoint, StatusCodes.Status503ServiceUnavailable, started, time);
             http.Response.Headers.RetryAfter = AccessRequestOptions.PendingCapRetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Requests are paused",
@@ -159,12 +163,13 @@ public static class AccessRequestEndpoints
         }
 
         audit.Enqueue(AuditKinds.AccessRequest, null, AuditEndpoint, StatusCodes.Status202Accepted, started, time);
-        return Accepted(log, outcome);
+        return Accepted(log, metrics, outcome);
     }
 
-    private static IResult Accepted(ILogger log, string outcome)
+    private static IResult Accepted(ILogger log, DeskMetrics metrics, string outcome)
     {
         log.LogInformation("Access request {Outcome}", outcome);
+        metrics.AccessRequest(AccessRequestAction.Submit, outcome);
         return TypedResults.Accepted((string?)null, Received);
     }
 
