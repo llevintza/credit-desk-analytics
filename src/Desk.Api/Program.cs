@@ -19,10 +19,12 @@ using Desk.Data.Marks;
 using Desk.Api.Positions;
 using Desk.Api.RepoAccess;
 using Desk.Api.Retention;
+using Desk.Api.Telemetry;
 using Desk.Data.Grid;
 using Desk.Data;
 using Desk.Data.App;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -33,6 +35,8 @@ if (!builder.Environment.IsDevelopment())
     builder.Logging.ClearProviders();
     builder.Logging.AddJsonConsole(o => o.IncludeScopes = true);
 }
+// ADR-0037: OTLP traces, metrics and logs, only when OTEL_EXPORTER_OTLP_ENDPOINT is set; the console sink above stays.
+builder.AddDeskTelemetry();
 
 builder.Services.AddDeskData(builder.Configuration);
 builder.Services.AddDeskAuth();
@@ -61,7 +65,8 @@ builder.Services.AddSingleton<AccessAlertOptions>();
 builder.Services.AddSingleton<AccessAlertEvaluator>();
 builder.Services.AddSingleton<GaForwarder>();
 // The handler's own logging would write the request URI, and the URI carries the GA API secret.
-builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers();
+// No trace headers to Google either (ADR-0037 §5).
+builder.Services.AddHttpClient(GaRelay.HttpClientName).RemoveAllLoggers().WithoutTraceHeaders();
 builder.Services.AddSingleton<DbHealthProbe>();
 builder.Services.AddHostedService<AuditWriter>();
 builder.Services.AddRetentionPurgeTimer(); // the one idle purge timer: every slot above, at most one DB wake a day (#639, #654)
@@ -106,6 +111,7 @@ var app = builder.Build();
 app.Services.GetRequiredService<AnalyticsKeys>();
 app.Services.GetRequiredService<AnalyticsOptions>();
 app.Services.GetRequiredService<AccessAlertOptions>();
+app.LogTelemetrySettings();
 
 // Order matters: CORS answers preflights before anything else can refuse them; maintenance answers before anything
 // that can reach the database; rate limiting partitions by the authenticated user; the audit middleware sees only
@@ -190,6 +196,9 @@ public static class DeskReadServices
         services.AddSingleton<PositionsCache>();
         services.AddSingleton<PresetListCache>();
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, DeskJsonContext.Default));
+        // The positions handlers count grid queries (ADR-0037); with no telemetry provider listening that's a no-op.
+        services.AddMetrics();
+        services.TryAddSingleton<DeskMetrics>();
         return services;
     }
 }

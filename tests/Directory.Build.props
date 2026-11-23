@@ -5,7 +5,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="coverlet.MTP" Version="10.1.0" />
+    <PackageReference Include="coverlet.MTP" Version="10.1.1" />
     <PackageReference Include="xunit.v3" Version="4.0.3" />
     <Using Include="Xunit" />
     <!-- Authoritative coverlet settings (no CompilerGeneratedAttribute default). -->
