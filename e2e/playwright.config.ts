@@ -5,12 +5,14 @@ import { defineConfig, devices } from '@playwright/test';
  * with an account from Desk.UserAdmin in DESK_EMAIL / DESK_PASSWORD (never committed), and an admin account in
  * DESK_ADMIN_EMAIL / DESK_ADMIN_PASSWORD for the admin project's *.admin.spec.ts (#278).
  */
-// The ADR-0009 and ADR-0028 (PERF) and ADR-0014 (DEMO_SESSION) measurement runs are opt-in: without their
-// variable they are not collected at all, so the default run reports 0 skipped (#210). Each spec keeps its own
-// test.skip guard as a backstop.
+// The ADR-0009 and ADR-0028 (PERF) and ADR-0014 (DEMO_SESSION) measurement runs and the #697 RUM check are
+// opt-in: without their variable they are not collected at all, so the default run reports 0 skipped (#210). The
+// measurement specs keep their own test.skip guard as a backstop.
 const optIn = [
   ...(process.env.PERF ? [] : ['**/perf.spec.ts', '**/perf-lab.spec.ts']),
   ...(process.env.DEMO_SESSION ? [] : ['**/demo-session.spec.ts']),
+  // #697: the RUM spec needs a stack whose SPA was built with RUM_COLLECTOR_URL (a loopback URL the spec serves).
+  ...(process.env.RUM_COLLECTOR_URL ? [] : ['**/rum.spec.ts']),
 ];
 
 export default defineConfig({
