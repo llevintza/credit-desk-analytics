@@ -96,6 +96,26 @@ public sealed class CorsTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task A_preflight_allows_w3c_trace_context_but_not_baggage()
+    {
+        // #697: the browser RUM sends traceparent (and tracestate) to the API origin only; baggage is never allowed
+        // (ADR-0037 A-705-2), so a browser that asked for it would have the call refused.
+        await using var host = Host();
+        var client = PostgresApiFactory.NewClient(host);
+
+        var res = await client.SendAsync(Preflight("/api/positions/query", Pages, "POST", "authorization,content-type,traceparent,tracestate"), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal(Pages, Header(res, "Access-Control-Allow-Origin"));
+        var allowed = Header(res, "Access-Control-Allow-Headers")!;
+        Assert.Contains("traceparent", allowed, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("tracestate", allowed, StringComparison.OrdinalIgnoreCase);
+
+        var withBaggage = await client.SendAsync(Preflight("/api/positions/query", Pages, "POST", "traceparent,baggage"), Ct);
+        Assert.DoesNotContain("baggage", Header(withBaggage, "Access-Control-Allow-Headers") ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(CorsSetup.AllowedHeaders, h => h.Equals("baggage", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task A_preflight_from_another_origin_is_answered_without_cors_headers()
     {
         await using var host = Host();
