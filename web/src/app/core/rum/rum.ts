@@ -50,7 +50,7 @@ export function startRum(): void {
   const router = inject(Router);
   const load = inject(RUM_LOADER);
   const apiBase = inject(API_BASE_URL);
-  const pageOrigin = doc.defaultView?.location.origin ?? '';
+  const pageOrigin = doc.defaultView!.location.origin;
   const base = pageOrigin + basePath(doc.baseURI);
   let pattern = '/';
   let rum: RumHandle | null = null;
