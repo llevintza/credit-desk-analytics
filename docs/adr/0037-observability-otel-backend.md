@@ -223,3 +223,61 @@ What stays: the route template, method, status, our own host on server spans, th
 - The 50 GB trace and log quotas are far above the API's traffic; the series budget is the one to watch, and the test pins it.
 - Revisit when: the series count nears 4,000 (drop a histogram's label or bounds), a second instance runs per build (make `service.instance.id` per instance), the free tier changes, or Render becomes always-on (a collector becomes possible).
 - **Owner step (Leo):** create the Grafana Cloud stack and an OTLP token (Connections → OpenTelemetry), set `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` in the Render dashboard, then confirm API traces, metrics and logs in Grafana. Agents never touch production.
+
+## Frontend (#697, 2026-11-23)
+
+The browser half of the decision above: Frontend Observability on the same Grafana Cloud stack, fed by the Grafana Faro Web SDK, which is OpenTelemetry-based. This section records the choices the decision didn't settle. The reusable pattern for other static sites is [`docs/observability/static-sites.md`](../observability/static-sites.md).
+
+### F1. Packages (pinned, all Apache-2.0)
+
+| Package | Version | Why |
+|---|---|---|
+| `@grafana/faro-web-sdk` | 2.13.0 | errors, console, Web Vitals, views, transport |
+| `@grafana/faro-web-tracing` | 2.13.0 | OpenTelemetry fetch/XHR instrumentation, W3C trace context |
+| `@opentelemetry/core` | 2.12.1 (the version faro-web-tracing resolves) | the `W3CTraceContextPropagator`, passed explicitly so a changed SDK default can't add `baggage` |
+
+2.13.0, not 2.14.0: 2.14.0 was 13 days old on the day of the choice, and the repo takes a release once it's at least two weeks old. Dependabot's npm updates move them with the rest.
+
+### F2. What runs, and what doesn't
+
+The instrumentations are listed, not taken from `getWebInstrumentations()`: errors, console (`console.error` only), Web Vitals (attribution sources off), views, and tracing. Left out because each stores or reads something the privacy rules forbid: session tracking (a session id in `sessionStorage`), performance (a navigation id in `sessionStorage`, and every resource URL), user actions and frustration signals (the clicked element), CSP reports (blocked URLs). There is no session replay in this SDK. The session is a random id in memory, set once per page load, so a reload or a new tab is a new session; there is no cookie and no storage key (the e2e test checks both).
+
+`beforeSend` runs `scrubItem` on every item: the page URL becomes origin + base + route template; every other URL loses its query and fragment and has each path segment with a digit or `@` replaced by `:id` (file names are kept, so stack frames still map to chunks); email-shaped text becomes `[email]`; and the user, User-Agent and client-address keys are dropped, including the OTLP resource attributes `user_agent.original` and `process.runtime.version`, where the tracing package copies the User-Agent (§5 drops it from the API's spans for the same reason).
+
+### F3. Propagation (A-705-2 in the browser)
+
+`traceparent` and `tracestate` go only to URLs matching `^<API origin>(?:[/?#]|$)`: the API's origin from `API_BASE_URL` on the Pages copy, the page's own origin on the API-served copy. Look-alike hosts, other ports and the origin inside another URL's query don't match (Vitest). OpenTelemetry's fetch instrumentation also always propagates to the page's own origin; on Pages that origin serves files only. No `baggage`. The API's CORS policy allows the two headers, and §5's sampler keeps the inbound trace id while making its own decision, so a browser can't force or hide an API trace. The e2e test confirms a browser trace id reaches the API, and that a third-party request carries no trace header.
+
+### F4. Loading: a lazy chunk, after the first paint
+
+The SDK is a chunk of its own, imported only when the build sets a collector URL. The initializer doesn't wait for it, so RUM never delays the first paint, and a build without a collector (local, tests, CI, forks) never downloads it. The cost: the API calls made at start-up, before the chunk has loaded and patched `fetch`, aren't traced, and an error thrown in that window isn't reported. Web Vitals are unaffected (their observers read buffered entries). The e2e test asserts from the first item at the collector onwards.
+
+| `ng build` (production), Brotli q1 as served (`scripts/bundle-budget.mjs`) and gzip -9 | Initial JS + CSS, br q1 | Initial, gzip | Faro chunk (lazy), br q1 / gzip |
+|---|---:|---:|---:|
+| main before this change (`4d44a01`) | 131.2 KB | 102.2 KB | — |
+| this change, RUM off (no `RUM_COLLECTOR_URL`) | 133.4 KB | 103.9 KB | built, never requested |
+| this change, RUM on | 133.4 KB | 103.9 KB | 85.5 KB / 67.6 KB |
+
+The change adds 2.2 KB (Brotli q1) / 1.7 KB (gzip) to the initial download, RUM on or off: the initializer, the scrubber, the router hook, and a chunk graph that splits differently around the new dynamic import. With RUM on, 68 KB gzip more follows after the first paint. README §10's initial budget is 500 KB; the initial download stays at 133.4 KB.
+
+```
+cd web && npm run build                                                        # RUM off
+cd web && RUM_COLLECTOR_URL=http://localhost:4697/collect npm run build        # RUM on
+node ../perf/bundle-gzip.mjs dist/web/browser                                  # gzip -9; Brotli q1 is npm run build's own line
+```
+
+### F5. Sampling
+
+Every session is sampled. Frontend Observability's free tier is 50k sessions a month (the free-tier table above); with one session per page load, the demo's traffic is far below that. The Faro SDK pushes logs, events, measurements and traces, not OTLP metrics, so it doesn't draw on the 6,000-series headroom left for the frontend in the series budget. If sessions ever near the quota, the in-memory session's `isSampled` flag is the switch (a random draw per page load); that is a code change, not a setting.
+
+### F6. Configuration
+
+`RUM_COLLECTOR_URL` (the app's collector endpoint, which carries the app key in its path: public by design, not a secret) and `RUM_APP_NAME` (default `levisoft.creditdesk.web`) are build-time values, empty in git. `web/scripts/ng-build.mjs` turns them into `--define`s and fails the build on a malformed URL (https only, or http on a loopback host for the e2e fake). The API reads the same `RUM_COLLECTOR_URL` at start and adds only its origin to `connect-src` (`SecurityHeaders.CollectorOrigin`); unset, the CSP is unchanged. Wiring the variables into the Pages workflow and the Docker build is a governed change, in its own `[workflows]` PR.
+
+### F7. Ad blockers
+
+The collector's host is on common filter lists, so some RUM is lost. **Accepted for now** (issue #697's option A): RUM is a sample. A same-site relay (option B) only helps once the SPA and the API share a site, which ADR-0038's same-site move brings; it becomes a candidate then. Measuring the loss (API requests against RUM sessions per day) needs production traffic, so it is a follow-up for Leo.
+
+### F8. Owner step (Leo)
+
+Create the Frontend Observability app on the stack, allow the SPA's origins (`https://llevintza.github.io` and the Render host), set `RUM_COLLECTOR_URL` and `RUM_APP_NAME` as described in the `[workflows]` PR, and confirm one trace from the browser span to the API and the database in Grafana.
