@@ -26,7 +26,9 @@
               "DESK_API_BASE_URL": "\"\"",
               "DESK_REPO_URL": "\"https://github.com/llevintza/credit-desk-analytics\"",
               "DESK_REPO_ACCESS_REQUEST_URL": "\"\"",
-              "DESK_GITHUB_ACCESS_ENABLED": "\"false\""
+              "DESK_GITHUB_ACCESS_ENABLED": "\"false\"",
+              "DESK_RUM_COLLECTOR_URL": "\"\"",
+              "DESK_RUM_APP_NAME": "\"\""
             },
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",

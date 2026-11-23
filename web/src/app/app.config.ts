@@ -5,6 +5,7 @@ import { routes } from './app.routes';
 import { apiBaseInterceptor } from './core/api-base';
 import { authInterceptor } from './core/auth.interceptor';
 import { sessionInterceptor } from './core/session.interceptor';
+import { provideRum } from './core/rum/rum';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -18,5 +19,7 @@ export const appConfig: ApplicationConfig = {
       withNoXsrfProtection(),
       withInterceptors([sessionInterceptor, authInterceptor, apiBaseInterceptor]),
     ),
+    // #697: frontend RUM; a no-op unless the build sets a collector URL.
+    provideRum(),
   ],
 };
