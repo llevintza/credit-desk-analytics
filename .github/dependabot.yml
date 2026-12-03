@@ -15,6 +15,24 @@ updates:
           - "Microsoft.Extensions.*"
           - "System.*"
           - "dotnet-ef"
+      # Families that move together (ADR-0040, #745). The first matching group wins, so dotnet-platform keeps its
+      # packages. Majors still need their own deliberate PR: the Npgsql majors are ignored below, and any other
+      # major arrives as its family's PR, never mixed into an unrelated one.
+      # Npgsql and its EF provider release together; the provider alone fails NU1605 against an older Npgsql (#737).
+      npgsql:
+        patterns:
+          - "Npgsql"
+          - "Npgsql.*"
+      # The OpenTelemetry .NET packages ship on one version (ADR-0037).
+      opentelemetry:
+        patterns:
+          - "OpenTelemetry"
+          - "OpenTelemetry.*"
+      # Testcontainers core and its modules share a version.
+      testcontainers:
+        patterns:
+          - "Testcontainers"
+          - "Testcontainers.*"
     ignore:
       # .NET majors move only through their own [workflows] PR with an ADR: global.json, TargetFramework, every
       # setup-dotnet step, both deploy/Dockerfile images and the README together (#616, #606). Patches still flow.
@@ -34,6 +52,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
         update-types: ["version-update:semver-major"]
+      # Npgsql.OpenTelemetry's major is Npgsql's: 11.x needs Npgsql 11, so it moves with the Npgsql and EF Core major
+      # in that same [workflows] PR (#738). Its patches still flow, in the npgsql group.
+      - dependency-name: "Npgsql.OpenTelemetry"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /web
     schedule:
@@ -52,6 +74,11 @@ updates:
       ag-grid:
         patterns:
           - "ag-grid-*"
+      # @vitest/coverage-v8 peer-depends on the exact vitest version, so they move together (#741/#743, #732/#733).
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
     ignore:
       # Lift when Angular and typescript-eslint support TS 7 and TS 7.1 ships the compiler API. See closed #101.
       - dependency-name: typescript
