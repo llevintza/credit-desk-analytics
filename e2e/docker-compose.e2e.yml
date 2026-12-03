@@ -5,9 +5,16 @@
 # AUDIT_FLUSH_SECONDS 1 (default 30, ADR-0022) lets the admin Usage spec see its own requests within a refresh (#278).
 # ANALYTICS_KEY_SECRET comes from the caller's environment, never a value here: unset (CI) keeps the sign-in telemetry
 # off; a locally generated one lets the Access monitor spec see its own sign-ins (#649).
+# RUM_COLLECTOR_URL (#697), from the caller's environment and empty by default: set to a loopback URL such as
+# http://localhost:4319/collect, it builds the SPA with RUM on (a deploy/Dockerfile build arg) and adds that origin to
+# the API's CSP; e2e/tests/rum.spec.ts serves the fake collector there.
 services:
   app:
+    build:
+      args:
+        RUM_COLLECTOR_URL: "${RUM_COLLECTOR_URL:-}"
     environment:
+      RUM_COLLECTOR_URL: "${RUM_COLLECTOR_URL:-}"
       RATE_LIMIT_PER_USER_PER_MIN: "6000"
       RATE_LIMIT_PER_USER_BURST: "1000"
       RATE_LIMIT_LOGIN_PER_IP_PER_MIN: "100"

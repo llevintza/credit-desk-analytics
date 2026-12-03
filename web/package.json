@@ -4,10 +4,10 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build && node scripts/bundle-budget.mjs && node scripts/site-verification.mjs",
+    "build": "node scripts/ng-build.mjs && node scripts/bundle-budget.mjs && node scripts/site-verification.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "npm run test:tooling && ng test",
-    "test:tooling": "node --test --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-include='eslint-rules/**/*.js' --test-coverage-exclude='**/*.test.mjs' --test-coverage-lines=80 --test-coverage-branches=80 scripts/bundle-budget.test.mjs scripts/contrast-check.test.mjs scripts/site-verification.test.mjs eslint-rules/no-unmanaged-subscribe.test.mjs",
+    "test:tooling": "node --test --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-include='eslint-rules/**/*.js' --test-coverage-exclude='**/*.test.mjs' --test-coverage-lines=80 --test-coverage-branches=80 scripts/bundle-budget.test.mjs scripts/contrast-check.test.mjs scripts/ng-build.test.mjs scripts/site-verification.test.mjs eslint-rules/no-unmanaged-subscribe.test.mjs",
     "lint": "ng lint"
   },
   "private": true,
@@ -20,7 +20,10 @@
     "@angular/platform-browser": "^22.2.5",
     "@angular/router": "^22.2.5",
     "@fontsource-variable/inter": "5.3.0",
+    "@grafana/faro-web-sdk": "2.13.0",
+    "@grafana/faro-web-tracing": "2.13.0",
     "@msgpack/msgpack": "3.1.3",
+    "@opentelemetry/core": "2.12.1",
     "ag-grid-angular": "36.3.0",
     "ag-grid-community": "36.3.0",
     "rxjs": "~7.8.0",

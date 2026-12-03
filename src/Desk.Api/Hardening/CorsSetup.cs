@@ -14,10 +14,12 @@ public static class CorsSetup
     public const string ConfigKey = "CORS_ALLOWED_ORIGINS";
 
     /// <summary>
-    /// Request headers the SPA sends: the token, JSON bodies, the positions grid's conditional request, and the
-    /// Performance Lab's switches (ADR-0028).
+    /// Request headers the SPA sends: the token, JSON bodies, the positions grid's conditional request, the
+    /// Performance Lab's switches (ADR-0028), and W3C trace context from the browser's RUM (#697, ADR-0037 A-705-2),
+    /// so a browser span and the API's spans form one trace. Never <c>baggage</c>.
     /// </summary>
-    public static readonly string[] AllowedHeaders = ["Authorization", "Content-Type", "If-None-Match", Lab.LabSwitches.CacheHeader, Lab.LabSwitches.EncodingHeader];
+    public static readonly string[] AllowedHeaders =
+        ["Authorization", "Content-Type", "If-None-Match", Lab.LabSwitches.CacheHeader, Lab.LabSwitches.EncodingHeader, "traceparent", "tracestate"];
     /// <summary>
     /// Response headers the SPA reads: the 429 wait, the status bar's cache and server time, the grid's ETag, the
     /// export's truncation, and the encoding a lab run forced.

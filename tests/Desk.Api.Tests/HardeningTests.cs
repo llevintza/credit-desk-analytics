@@ -38,6 +38,48 @@ public sealed class HardeningTests(PostgresApiFactory api)
     }
 
     [Fact]
+    public async Task The_rum_collector_origin_joins_connect_src_only_when_configured()
+    {
+        // #697: the collector URL comes from RUM_COLLECTOR_URL; only its origin reaches the policy.
+        await using var host = api.WithSettings((SecurityHeaders.RumCollectorKey, "https://Collector.Example.test/collect/app-key?x=1"));
+        var res = await PostgresApiFactory.NewClient(host).GetAsync("/positions", Ct);
+        var csp = res.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("connect-src 'self' https://gateway.umami.is https://collector.example.test;", csp);
+        Assert.DoesNotContain("app-key", csp);
+        Assert.Equal(SecurityHeaders.AppCspFor("https://collector.example.test"), csp);
+        Assert.Contains("script-src 'self';", csp); // a collector is never a script source
+
+        // Swagger keeps its own policy, with no collector.
+        var swagger = await PostgresApiFactory.NewClient(host).GetAsync("/swagger", Ct);
+        Assert.DoesNotContain("collector", swagger.Headers.GetValues("Content-Security-Policy").Single());
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("not a url", null)]
+    [InlineData("/collect", null)]
+    [InlineData("http://collector.example.test/collect", null)]        // plain http off loopback
+    [InlineData("ftp://collector.example.test/", null)]
+    [InlineData("https://user:pw@collector.example.test/collect", null)] // credentials
+    [InlineData("https://collector.example.test; script-src *", null)]   // no directive smuggled in
+    [InlineData(" https://collector.example.test/collect/k ", "https://collector.example.test")]
+    [InlineData("https://collector.example.test:8443/c", "https://collector.example.test:8443")]
+    [InlineData("http://localhost:4319/collect", "http://localhost:4319")]
+    [InlineData("http://127.0.0.1:4319/collect", "http://127.0.0.1:4319")]
+    public void The_collector_origin_is_https_or_loopback_and_scheme_host_port_only(string? raw, string? expected)
+    {
+        Assert.Equal(expected, SecurityHeaders.CollectorOrigin(raw));
+        var csp = SecurityHeaders.AppCspFor(SecurityHeaders.CollectorOrigin(raw));
+        if (expected is null)
+            Assert.Equal(SecurityHeaders.AppCsp, csp);
+        else
+            Assert.Contains($"connect-src 'self' https://gateway.umami.is {expected};", csp);
+        Assert.DoesNotContain("script-src *", csp);
+    }
+
+    [Fact]
     public async Task Hsts_is_sent_over_https_outside_development()
     {
         // HSTS skips localhost by design; use a real-looking host.
