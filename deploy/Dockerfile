@@ -2,7 +2,7 @@
 # Multi-stage: Angular build -> .NET publish (SPA copied into wwwroot) -> slim runtime (README §13.2).
 
 # The node pin, once (ADR-0032): the web build and the geoip download both start from it.
-FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS node-base
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS node-base
 
 FROM node-base AS web
 WORKDIR /web
@@ -11,7 +11,7 @@ RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:fe0fd4e93bd2fbb47c883b7a6369e5c8d3db8bf01cdc5981f6ee35fbdf3ff4fb AS api
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 AS api
 WORKDIR /src
 COPY global.json Directory.Build.props CreditDesk.slnx ./
 COPY src/Desk.Api/Desk.Api.csproj src/Desk.Api/
@@ -53,7 +53,7 @@ RUN set -eu; mkdir -p /geoip; \
     chmod 0644 /geoip/dbip-country-lite.mmdb /geoip/NOTICE; \
     echo "GeoIP: DB-IP $month verified and unpacked ($(wc -c < /geoip/dbip-country-lite.mmdb) bytes)."
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:bfd912c83295ce66d4b706ebb8541b9f14259b0e76fbb88b2751f58ce2399d2e AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586 AS runtime
 WORKDIR /app
 COPY --from=api /out ./
 # Empty unless built with GEOIP_COUNTRY_DB=dbip; start.sh sets GEOIP_COUNTRY_DB_PATH only when the file is here.
