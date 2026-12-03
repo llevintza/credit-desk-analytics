@@ -13,7 +13,8 @@ RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:fe0fd4e93bd2fbb47c883b7a6369e5c8d3db8bf01cdc5981f6ee35fbdf3ff4fb AS api
 WORKDIR /src
-COPY global.json Directory.Build.props CreditDesk.slnx ./
+# Directory.Packages.props holds every NuGet version (Central Package Management, ADR-0040): restore needs it.
+COPY global.json Directory.Build.props Directory.Packages.props CreditDesk.slnx ./
 COPY src/Desk.Api/Desk.Api.csproj src/Desk.Api/
 COPY src/Desk.Data/Desk.Data.csproj src/Desk.Data/
 RUN dotnet restore src/Desk.Api/Desk.Api.csproj
