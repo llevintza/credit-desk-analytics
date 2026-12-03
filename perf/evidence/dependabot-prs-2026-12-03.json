@@ -1,0 +1,1165 @@
+[
+  {
+    "number": 97,
+    "state": "CLOSED",
+    "createdAt": "2026-10-07T23:44:17Z",
+    "headRefName": "dependabot/docker_compose/postgres-18-alpine",
+    "title": "build(deps): Bump postgres from 17-alpine to 18-alpine",
+    "files": [
+      "docker-compose.yml"
+    ]
+  },
+  {
+    "number": 98,
+    "state": "CLOSED",
+    "createdAt": "2026-10-07T23:44:26Z",
+    "headRefName": "dependabot/docker/deploy/node-26-alpine",
+    "title": "build(deps): Bump node from 22-alpine to 26-alpine in /deploy",
+    "files": [
+      "deploy/Dockerfile"
+    ]
+  },
+  {
+    "number": 99,
+    "state": "MERGED",
+    "createdAt": "2026-10-07T23:44:34Z",
+    "headRefName": "dependabot/docker/deploy/ci-images/gitleaks/zricethezav/gitleaks-v8.30.1",
+    "title": "[workflows] build(deps): bump gitleaks to v8.30.1 (image + CI pins)",
+    "files": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/gitleaks.yml",
+      "README.md",
+      "deploy/ci-images/gitleaks/Dockerfile",
+      "docs/adr/0018-coverage-gates-and-ci-hardening.md"
+    ]
+  },
+  {
+    "number": 100,
+    "state": "MERGED",
+    "createdAt": "2026-10-07T23:44:56Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.71.0",
+    "title": "build(deps-dev): Bump typescript-eslint from 8.69.0 to 8.71.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 101,
+    "state": "CLOSED",
+    "createdAt": "2026-10-07T23:45:02Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-7.0.2",
+    "title": "build(deps-dev): Bump typescript from 6.0.3 to 7.0.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 206,
+    "state": "MERGED",
+    "createdAt": "2026-10-08T10:37:45Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/Microsoft.Extensions.TimeProvider.Testing-10.10.0",
+    "title": "Bump Microsoft.Extensions.TimeProvider.Testing from 10.0.0 to 10.10.0",
+    "files": [
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj"
+    ]
+  },
+  {
+    "number": 264,
+    "state": "MERGED",
+    "createdAt": "2026-10-08T12:14:26Z",
+    "headRefName": "dependabot/docker/deploy/ci-images/k6/grafana/k6-2.3.0",
+    "title": "build(deps): Bump grafana/k6 from 1.3.0 to 2.3.0 in /deploy/ci-images/k6",
+    "files": [
+      "deploy/ci-images/k6/Dockerfile"
+    ]
+  },
+  {
+    "number": 368,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:01:12Z",
+    "headRefName": "dependabot/npm_and_yarn/web/sass-1.105.1",
+    "title": "build(deps-dev): Bump sass from 1.104.1 to 1.105.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 369,
+    "state": "CLOSED",
+    "createdAt": "2026-10-14T22:01:28Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular/compiler-cli-22.2.2",
+    "title": "build(deps-dev): Bump @angular/compiler-cli from 22.2.1 to 22.2.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 370,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:04:26Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.248",
+    "title": "build(deps): Bump anthropics/claude-code-action from 1.0.245 to 1.0.248",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 371,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:04:50Z",
+    "headRefName": "dependabot/github_actions/actions/setup-node-7.1.0",
+    "title": "build(deps): Bump actions/setup-node from 7.0.0 to 7.1.0",
+    "files": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/pages.yml"
+    ]
+  },
+  {
+    "number": 372,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:05:19Z",
+    "headRefName": "dependabot/docker/deploy/dotnet/sdk-0d99ebf",
+    "title": "build(deps): Bump dotnet/sdk from `e70cdb7` to `0d99ebf` in /deploy",
+    "files": [
+      "deploy/Dockerfile"
+    ]
+  },
+  {
+    "number": 373,
+    "state": "CLOSED",
+    "createdAt": "2026-10-14T22:05:37Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular/compiler-22.2.2",
+    "title": "build(deps): Bump @angular/compiler from 22.2.1 to 22.2.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 374,
+    "state": "CLOSED",
+    "createdAt": "2026-10-14T22:05:43Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular/core-22.2.2",
+    "title": "build(deps): Bump @angular/core from 22.2.1 to 22.2.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 375,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:05:56Z",
+    "headRefName": "dependabot/docker/deploy/dotnet/aspnet-d563377",
+    "title": "build(deps): Bump dotnet/aspnet from `222759b` to `d563377` in /deploy",
+    "files": [
+      "deploy/Dockerfile"
+    ]
+  },
+  {
+    "number": 376,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:06:04Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/Microsoft.AspNetCore.Mvc.Testing-10.0.13",
+    "title": "Bump Microsoft.AspNetCore.Mvc.Testing from 10.0.12 to 10.0.13",
+    "files": [
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj"
+    ]
+  },
+  {
+    "number": 377,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:06:27Z",
+    "headRefName": "dependabot/nuget/src/Desk.Api/MessagePack-3.1.12",
+    "title": "Bump MessagePack from 3.1.11 to 3.1.12",
+    "files": [
+      "src/Desk.Api/Desk.Api.csproj"
+    ]
+  },
+  {
+    "number": 378,
+    "state": "CLOSED",
+    "createdAt": "2026-10-14T22:07:03Z",
+    "headRefName": "dependabot/nuget/src/Desk.Data/Microsoft.AspNetCore.DataProtection.EntityFrameworkCore-10.0.13",
+    "title": "Bump Microsoft.AspNetCore.DataProtection.EntityFrameworkCore from 10.0.12 to 10.0.13",
+    "files": [
+      "src/Desk.Data/Desk.Data.csproj"
+    ]
+  },
+  {
+    "number": 379,
+    "state": "CLOSED",
+    "createdAt": "2026-10-14T22:07:13Z",
+    "headRefName": "dependabot/nuget/src/Desk.Data/multi-ec65fcc0d6",
+    "title": "Bump Microsoft.AspNetCore.Identity.EntityFrameworkCore and Microsoft.EntityFrameworkCore.Relational",
+    "files": [
+      "src/Desk.Data/Desk.Data.csproj"
+    ]
+  },
+  {
+    "number": 380,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:07:28Z",
+    "headRefName": "dependabot/nuget/src/Desk.Api/Microsoft.AspNetCore.OpenApi-10.0.13",
+    "title": "Bump Microsoft.AspNetCore.OpenApi from 10.0.12 to 10.0.13",
+    "files": [
+      "src/Desk.Api/Desk.Api.csproj"
+    ]
+  },
+  {
+    "number": 381,
+    "state": "MERGED",
+    "createdAt": "2026-10-14T22:07:39Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-eslint-22.6.0",
+    "title": "build(deps-dev): Bump angular-eslint from 22.5.0 to 22.6.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 385,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T17:05:48Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-c66a71f6fd",
+    "title": "build(deps): Bump the angular group in /web with 7 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 386,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T17:05:53Z",
+    "headRefName": "dependabot/npm_and_yarn/web/prettier-3.9.10",
+    "title": "build(deps-dev): Bump prettier from 3.9.9 to 3.9.10 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 387,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T17:08:50Z",
+    "headRefName": "dependabot/nuget/src/Desk.Data/dotnet-platform-cf32225f4b",
+    "title": "Bump the dotnet-platform group with 9 updates",
+    "files": [
+      "src/Desk.Data/Desk.Data.csproj",
+      "src/Desk.Seeder/Desk.Seeder.csproj",
+      "src/Desk.UserAdmin/Desk.UserAdmin.csproj",
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj",
+      "tests/Desk.Data.Tests/Desk.Data.Tests.csproj",
+      "tests/Desk.Seeder.Tests/Desk.Seeder.Tests.csproj"
+    ]
+  },
+  {
+    "number": 388,
+    "state": "CLOSED",
+    "createdAt": "2026-10-15T17:11:01Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/multi-b64f44d453",
+    "title": "Bump Testcontainers.PostgreSql from 4.15.0 to 4.16.0",
+    "files": []
+  },
+  {
+    "number": 389,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T17:37:48Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/Testcontainers.PostgreSql-4.16.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.15.0 to 4.16.0",
+    "files": [
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj"
+    ]
+  },
+  {
+    "number": 390,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T17:37:59Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Data.Tests/Testcontainers.PostgreSql-4.16.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.15.0 to 4.16.0",
+    "files": [
+      "tests/Desk.Data.Tests/Desk.Data.Tests.csproj"
+    ]
+  },
+  {
+    "number": 391,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T17:38:13Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Seeder.Tests/Testcontainers.PostgreSql-4.16.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.15.0 to 4.16.0",
+    "files": [
+      "tests/Desk.Seeder.Tests/Desk.Seeder.Tests.csproj"
+    ]
+  },
+  {
+    "number": 392,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T20:13:32Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest/coverage-v8-5.0.4",
+    "title": "chore(deps-dev): Bump @vitest/coverage-v8 from 5.0.3 to 5.0.4 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 393,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T20:13:50Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.71.2",
+    "title": "chore(deps-dev): Bump typescript-eslint from 8.71.0 to 8.71.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 394,
+    "state": "MERGED",
+    "createdAt": "2026-10-15T20:15:11Z",
+    "headRefName": "dependabot/nuget/tests/xunit.v3-4.0.2",
+    "title": "Bump xunit.v3 from 4.0.1 to 4.0.2",
+    "files": [
+      "tests/Directory.Build.props"
+    ]
+  },
+  {
+    "number": 397,
+    "state": "CLOSED",
+    "createdAt": "2026-10-15T20:42:40Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest-5.0.4",
+    "title": "chore(deps-dev): Bump vitest from 5.0.3 to 5.0.4 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 438,
+    "state": "MERGED",
+    "createdAt": "2026-10-16T15:10:52Z",
+    "headRefName": "dependabot/npm_and_yarn/e2e/playwright/test-1.64.0",
+    "title": "chore(deps-dev): Bump @playwright/test from 1.63.0 to 1.64.0 in /e2e",
+    "files": [
+      "e2e/package-lock.json",
+      "e2e/package.json"
+    ]
+  },
+  {
+    "number": 439,
+    "state": "MERGED",
+    "createdAt": "2026-10-16T15:11:58Z",
+    "headRefName": "dependabot/nuget/dot-config/dotnet-platform-6dedd665b2",
+    "title": "Bump the dotnet-platform group with 1 update",
+    "files": [
+      ".config/dotnet-tools.json"
+    ]
+  },
+  {
+    "number": 563,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:24:17Z",
+    "headRefName": "dependabot/docker/deploy/dotnet-images-a36c38021a",
+    "title": "[workflows] build(deps): Bump the dotnet-images group across 1 directory with 2 updates",
+    "files": [
+      "deploy/Dockerfile"
+    ]
+  },
+  {
+    "number": 564,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:24:19Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.253",
+    "title": "[workflows] build(deps): Bump anthropics/claude-code-action from 1.0.248 to 1.0.253",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 565,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:24:30Z",
+    "headRefName": "dependabot/npm_and_yarn/e2e/axe-core/playwright-4.14.0",
+    "title": "build(deps-dev): Bump @axe-core/playwright from 4.13.0 to 4.14.0 in /e2e",
+    "files": [
+      "e2e/package-lock.json",
+      "e2e/package.json"
+    ]
+  },
+  {
+    "number": 566,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:24:38Z",
+    "headRefName": "dependabot/npm_and_yarn/e2e/playwright/test-1.64.1",
+    "title": "build(deps-dev): Bump @playwright/test from 1.64.0 to 1.64.1 in /e2e",
+    "files": [
+      "e2e/package-lock.json",
+      "e2e/package.json"
+    ]
+  },
+  {
+    "number": 567,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:25:36Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-a31bb5b33a",
+    "title": "build(deps): Bump the angular group in /web with 9 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 568,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:25:49Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest/coverage-v8-5.0.5",
+    "title": "build(deps-dev): Bump @vitest/coverage-v8 from 5.0.4 to 5.0.5 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 569,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:25:58Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest-5.0.5",
+    "title": "build(deps-dev): Bump vitest from 5.0.4 to 5.0.5 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 570,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:26:04Z",
+    "headRefName": "dependabot/npm_and_yarn/web/eslint-10.13.0",
+    "title": "build(deps-dev): Bump eslint from 10.12.0 to 10.13.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 571,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:26:12Z",
+    "headRefName": "dependabot/npm_and_yarn/web/sass-1.105.2",
+    "title": "build(deps-dev): Bump sass from 1.105.1 to 1.105.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 572,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:26:20Z",
+    "headRefName": "dependabot/npm_and_yarn/web/jsdom-30.1.3",
+    "title": "build(deps-dev): Bump jsdom from 30.1.2 to 30.1.3 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 573,
+    "state": "MERGED",
+    "createdAt": "2026-10-21T21:26:36Z",
+    "headRefName": "dependabot/nuget/src/Desk.Api/Swashbuckle.AspNetCore.SwaggerUI-10.3.1",
+    "title": "Bump Swashbuckle.AspNetCore.SwaggerUI from 10.3.0 to 10.3.1",
+    "files": [
+      "src/Desk.Api/Desk.Api.csproj"
+    ]
+  },
+  {
+    "number": 587,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:24:42Z",
+    "headRefName": "dependabot/docker/deploy/dotnet-images-a36c38021a",
+    "title": "[workflows] build(deps): Bump the dotnet-images group across 1 directory with 2 updates",
+    "files": [
+      "deploy/Dockerfile"
+    ]
+  },
+  {
+    "number": 588,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:24:43Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.262",
+    "title": "[workflows] build(deps): Bump anthropics/claude-code-action from 1.0.253 to 1.0.262",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 589,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:24:46Z",
+    "headRefName": "dependabot/docker/deploy/node-fe4f6d7",
+    "title": "[workflows] build(deps): Bump node from `0a7108b` to `fe4f6d7` in /deploy",
+    "files": [
+      "deploy/Dockerfile"
+    ]
+  },
+  {
+    "number": 590,
+    "state": "CLOSED",
+    "createdAt": "2026-10-28T21:24:57Z",
+    "headRefName": "dependabot/docker/deploy/ci-images/k6/grafana/k6-2dd4756",
+    "title": "[workflows] build(deps): Bump grafana/k6 from `9c2dee7` to `2dd4756` in /deploy/ci-images/k6",
+    "files": []
+  },
+  {
+    "number": 591,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:25:27Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-ab85311f32",
+    "title": "build(deps-dev): Bump the angular group in /web with 2 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 592,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:25:43Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.72.0",
+    "title": "build(deps-dev): Bump typescript-eslint from 8.71.2 to 8.72.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 593,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:25:55Z",
+    "headRefName": "dependabot/npm_and_yarn/web/sass-1.106.1",
+    "title": "build(deps-dev): Bump sass from 1.105.2 to 1.106.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 594,
+    "state": "MERGED",
+    "createdAt": "2026-10-28T21:29:54Z",
+    "headRefName": "dependabot/nuget/dot-config/dotnet-platform-a8d49b5eb1",
+    "title": "Bump the dotnet-platform group with 13 updates",
+    "files": [
+      ".config/dotnet-tools.json",
+      "src/Desk.Api/Desk.Api.csproj",
+      "src/Desk.Data/Desk.Data.csproj",
+      "src/Desk.Seeder/Desk.Seeder.csproj",
+      "src/Desk.UserAdmin/Desk.UserAdmin.csproj",
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj",
+      "tests/Desk.Data.Tests/Desk.Data.Tests.csproj",
+      "tests/Desk.Seeder.Tests/Desk.Seeder.Tests.csproj"
+    ]
+  },
+  {
+    "number": 597,
+    "state": "CLOSED",
+    "createdAt": "2026-11-04T21:24:46Z",
+    "headRefName": "dependabot/docker_compose/postgres-17-alpine",
+    "title": "[workflows] build(deps): Bump postgres from 17-alpine to 17-alpine",
+    "files": [
+      "docker-compose.yml"
+    ]
+  },
+  {
+    "number": 598,
+    "state": "MERGED",
+    "createdAt": "2026-11-04T21:25:04Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.266",
+    "title": "[workflows] build(deps): Bump anthropics/claude-code-action from 1.0.262 to 1.0.266",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 599,
+    "state": "MERGED",
+    "createdAt": "2026-11-04T21:26:16Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-69fe74ae94",
+    "title": "build(deps): Bump the angular group in /web with 9 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 600,
+    "state": "MERGED",
+    "createdAt": "2026-11-04T21:26:26Z",
+    "headRefName": "dependabot/npm_and_yarn/web/tslib-2.9.1",
+    "title": "build(deps): Bump tslib from 2.8.1 to 2.9.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 601,
+    "state": "MERGED",
+    "createdAt": "2026-11-04T21:26:31Z",
+    "headRefName": "dependabot/npm_and_yarn/web/eslint-10.14.0",
+    "title": "build(deps-dev): Bump eslint from 10.13.0 to 10.14.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 602,
+    "state": "MERGED",
+    "createdAt": "2026-11-04T21:26:41Z",
+    "headRefName": "dependabot/npm_and_yarn/web/sass-1.107.1",
+    "title": "build(deps-dev): Bump sass from 1.106.1 to 1.107.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 603,
+    "state": "MERGED",
+    "createdAt": "2026-11-04T21:26:56Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.72.1",
+    "title": "build(deps-dev): Bump typescript-eslint from 8.72.0 to 8.72.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 605,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:56:43Z",
+    "headRefName": "dependabot/github_actions/actions/setup-dotnet-6.1.0",
+    "title": "[workflows] build(deps): Bump actions/setup-dotnet from 6.0.0 to 6.1.0",
+    "files": [
+      ".github/workflows/ci.yml"
+    ]
+  },
+  {
+    "number": 606,
+    "state": "CLOSED",
+    "createdAt": "2026-11-10T15:56:44Z",
+    "headRefName": "dependabot/docker/deploy/container-images-2bd48163fa",
+    "title": "[workflows] build(deps): Bump the container-images group across 3 directories with 5 updates",
+    "files": [
+      "deploy/Dockerfile",
+      "deploy/ci-images/k6/Dockerfile",
+      "deploy/ci-images/postgres/Dockerfile"
+    ]
+  },
+  {
+    "number": 607,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:56:45Z",
+    "headRefName": "dependabot/npm_and_yarn/e2e/playwright/test-1.65.0",
+    "title": "build(deps-dev): Bump @playwright/test from 1.64.1 to 1.65.0 in /e2e",
+    "files": [
+      "e2e/package-lock.json",
+      "e2e/package.json"
+    ]
+  },
+  {
+    "number": 608,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:56:48Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.269",
+    "title": "[workflows] build(deps): Bump anthropics/claude-code-action from 1.0.266 to 1.0.269",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 609,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:56:57Z",
+    "headRefName": "dependabot/github_actions/dot-github/actions/build-db-tools/actions/setup-dotnet-6.1.0",
+    "title": "[workflows] build(deps): Bump actions/setup-dotnet from 6.0.0 to 6.1.0 in /.github/actions/build-db-tools",
+    "files": [
+      ".github/actions/build-db-tools/action.yml"
+    ]
+  },
+  {
+    "number": 610,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:57:39Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-a795d1ec15",
+    "title": "build(deps): Bump the angular group in /web with 9 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 611,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:57:50Z",
+    "headRefName": "dependabot/npm_and_yarn/web/ag-grid-9490829f79",
+    "title": "build(deps): Bump the ag-grid group across 1 directory with 2 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 612,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:58:02Z",
+    "headRefName": "dependabot/npm_and_yarn/web/jsdom-31.0.0",
+    "title": "build(deps-dev): Bump jsdom from 30.1.3 to 31.0.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 613,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:58:12Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest-5.1.0",
+    "title": "build(deps-dev): Bump vitest from 5.0.5 to 5.1.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 614,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T15:58:18Z",
+    "headRefName": "dependabot/npm_and_yarn/web/sass-1.108.1",
+    "title": "build(deps-dev): Bump sass from 1.107.1 to 1.108.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 615,
+    "state": "CLOSED",
+    "createdAt": "2026-11-10T15:58:26Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest/coverage-v8-5.1.0",
+    "title": "build(deps-dev): Bump @vitest/coverage-v8 from 5.0.5 to 5.1.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 616,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T16:00:59Z",
+    "headRefName": "dependabot/nuget/dot-config/dotnet-platform-699c86f4f0",
+    "title": "Bump the dotnet-platform group with 13 updates",
+    "files": [
+      ".config/dotnet-tools.json",
+      "src/Desk.Api/Desk.Api.csproj",
+      "src/Desk.Data/Desk.Data.csproj",
+      "src/Desk.Seeder/Desk.Seeder.csproj",
+      "src/Desk.UserAdmin/Desk.UserAdmin.csproj",
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj",
+      "tests/Desk.Data.Tests/Desk.Data.Tests.csproj",
+      "tests/Desk.Seeder.Tests/Desk.Seeder.Tests.csproj"
+    ]
+  },
+  {
+    "number": 617,
+    "state": "MERGED",
+    "createdAt": "2026-11-10T16:02:23Z",
+    "headRefName": "dependabot/nuget/tests/xunit.v3-4.0.3",
+    "title": "Bump xunit.v3 from 4.0.2 to 4.0.3",
+    "files": [
+      "tests/Directory.Build.props"
+    ]
+  },
+  {
+    "number": 620,
+    "state": "MERGED",
+    "createdAt": "2026-11-11T17:10:29Z",
+    "headRefName": "dependabot/docker/deploy/container-images-499eefce0c",
+    "title": "[workflows] build(deps): Bump the container-images group across 2 directories with 4 updates",
+    "files": [
+      "deploy/Dockerfile",
+      "deploy/ci-images/k6/Dockerfile"
+    ]
+  },
+  {
+    "number": 621,
+    "state": "MERGED",
+    "createdAt": "2026-11-11T17:11:54Z",
+    "headRefName": "dependabot/nuget/src/Desk.Mcp/dotnet-platform-90bd6020d5",
+    "title": "Bump the dotnet-platform group with 2 updates",
+    "files": [
+      "src/Desk.Mcp/Desk.Mcp.csproj",
+      "tests/Desk.Mcp.Tests/Desk.Mcp.Tests.csproj"
+    ]
+  },
+  {
+    "number": 622,
+    "state": "MERGED",
+    "createdAt": "2026-11-11T17:12:38Z",
+    "headRefName": "dependabot/nuget/src/Desk.Mcp/ModelContextProtocol-2.4.0",
+    "title": "Bump ModelContextProtocol from 2.3.0 to 2.4.0",
+    "files": [
+      "src/Desk.Mcp/Desk.Mcp.csproj"
+    ]
+  },
+  {
+    "number": 709,
+    "state": "MERGED",
+    "createdAt": "2026-11-18T21:25:07Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.276",
+    "title": "[workflows] chore(deps): bump anthropics/claude-code-action from 1.0.269 to 1.0.276",
+    "files": [
+      ".github/scripts/workflow-hardening.test.mjs",
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 710,
+    "state": "MERGED",
+    "createdAt": "2026-11-18T21:25:09Z",
+    "headRefName": "dependabot/npm_and_yarn/e2e/playwright/test-1.65.1",
+    "title": "chore(deps-dev): bump @playwright/test from 1.65.0 to 1.65.1 in /e2e",
+    "files": [
+      "e2e/package-lock.json",
+      "e2e/package.json"
+    ]
+  },
+  {
+    "number": 711,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:25:25Z",
+    "headRefName": "dependabot/docker/deploy/container-images-fb3fa46e3f",
+    "title": "[workflows] chore(deps): bump the container-images group across 3 directories with 5 updates",
+    "files": [
+      "deploy/Dockerfile",
+      "deploy/ci-images/k6/Dockerfile",
+      "deploy/ci-images/postgres/Dockerfile"
+    ]
+  },
+  {
+    "number": 712,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:27:09Z",
+    "headRefName": "dependabot/npm_and_yarn/web/angular-d635f16236",
+    "title": "chore(deps): bump the angular group across 1 directory with 10 updates",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 713,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:27:20Z",
+    "headRefName": "dependabot/npm_and_yarn/web/jsdom-31.0.1",
+    "title": "chore(deps-dev): bump jsdom from 31.0.0 to 31.0.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 714,
+    "state": "CLOSED",
+    "createdAt": "2026-11-18T21:27:37Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.72.2",
+    "title": "chore(deps-dev): bump typescript-eslint from 8.72.1 to 8.72.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 715,
+    "state": "CLOSED",
+    "createdAt": "2026-11-18T21:27:48Z",
+    "headRefName": "dependabot/npm_and_yarn/web/eslint-10.15.0",
+    "title": "chore(deps-dev): bump eslint from 10.14.0 to 10.16.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 716,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:27:58Z",
+    "headRefName": "dependabot/npm_and_yarn/web/sass-1.108.2",
+    "title": "chore(deps-dev): bump sass from 1.108.1 to 1.108.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 717,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:28:06Z",
+    "headRefName": "dependabot/npm_and_yarn/web/prettier-3.10.1",
+    "title": "chore(deps-dev): bump prettier from 3.9.10 to 3.10.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 718,
+    "state": "MERGED",
+    "createdAt": "2026-11-18T21:28:10Z",
+    "headRefName": "dependabot/nuget/tests/coverlet.MTP-10.1.1",
+    "title": "Bump coverlet.MTP from 10.1.0 to 10.1.1",
+    "files": [
+      "tests/Directory.Build.props"
+    ]
+  },
+  {
+    "number": 719,
+    "state": "MERGED",
+    "createdAt": "2026-11-18T21:28:22Z",
+    "headRefName": "dependabot/nuget/src/Desk.Api/MaxMind.Db-5.3.0",
+    "title": "Bump MaxMind.Db from 5.2.0 to 5.3.0",
+    "files": [
+      "src/Desk.Api/Desk.Api.csproj"
+    ]
+  },
+  {
+    "number": 720,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:28:36Z",
+    "headRefName": "dependabot/nuget/src/Desk.Api/Swashbuckle.AspNetCore.SwaggerUI-11.0.1",
+    "title": "Bump Swashbuckle.AspNetCore.SwaggerUI from 10.3.1 to 11.0.1",
+    "files": [
+      "src/Desk.Api/Desk.Api.csproj"
+    ]
+  },
+  {
+    "number": 721,
+    "state": "OPEN",
+    "createdAt": "2026-11-18T21:29:42Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/multi-4895a5cd91",
+    "title": "Bump Testcontainers.PostgreSql from 4.16.0 to 4.17.0",
+    "files": [
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj",
+      "tests/Desk.Data.Tests/Desk.Data.Tests.csproj",
+      "tests/Desk.Mcp.Tests/Desk.Mcp.Tests.csproj",
+      "tests/Desk.Seeder.Tests/Desk.Seeder.Tests.csproj"
+    ]
+  },
+  {
+    "number": 725,
+    "state": "OPEN",
+    "createdAt": "2026-11-20T22:49:07Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/Testcontainers.PostgreSql-4.17.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.16.0 to 4.17.0",
+    "files": [
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj"
+    ]
+  },
+  {
+    "number": 726,
+    "state": "OPEN",
+    "createdAt": "2026-11-20T22:49:36Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Data.Tests/Testcontainers.PostgreSql-4.17.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.16.0 to 4.17.0",
+    "files": [
+      "tests/Desk.Data.Tests/Desk.Data.Tests.csproj"
+    ]
+  },
+  {
+    "number": 727,
+    "state": "OPEN",
+    "createdAt": "2026-11-20T22:50:12Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Mcp.Tests/Testcontainers.PostgreSql-4.17.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.16.0 to 4.17.0",
+    "files": [
+      "tests/Desk.Mcp.Tests/Desk.Mcp.Tests.csproj"
+    ]
+  },
+  {
+    "number": 728,
+    "state": "OPEN",
+    "createdAt": "2026-11-20T22:50:38Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Seeder.Tests/Testcontainers.PostgreSql-4.17.0",
+    "title": "Bump Testcontainers.PostgreSql from 4.16.0 to 4.17.0",
+    "files": [
+      "tests/Desk.Seeder.Tests/Desk.Seeder.Tests.csproj"
+    ]
+  },
+  {
+    "number": 730,
+    "state": "CLOSED",
+    "createdAt": "2026-11-25T21:24:50Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.286",
+    "title": "chore(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.286",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 731,
+    "state": "CLOSED",
+    "createdAt": "2026-11-25T21:25:31Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.73.0",
+    "title": "chore(deps-dev): bump typescript-eslint from 8.72.1 to 8.74.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 732,
+    "state": "MERGED",
+    "createdAt": "2026-11-25T21:25:51Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest-5.1.1",
+    "title": "chore(deps-dev): bump vitest from 5.1.0 to 5.1.1 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 733,
+    "state": "CLOSED",
+    "createdAt": "2026-11-25T21:26:03Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest/coverage-v8-5.1.1",
+    "title": "chore(deps-dev): bump @vitest/coverage-v8 from 5.1.1 to 5.1.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 734,
+    "state": "MERGED",
+    "createdAt": "2026-11-25T21:27:42Z",
+    "headRefName": "dependabot/nuget/tests/Desk.Api.Tests/dotnet-platform-5533ce0ff8",
+    "title": "Bump the dotnet-platform group with 1 update",
+    "files": [
+      "tests/Desk.Api.Tests/Desk.Api.Tests.csproj",
+      "tests/Desk.Mcp.Tests/Desk.Mcp.Tests.csproj"
+    ]
+  },
+  {
+    "number": 735,
+    "state": "OPEN",
+    "createdAt": "2026-11-25T21:28:25Z",
+    "headRefName": "dependabot/nuget/src/Desk.Data/Dapper-2.1.100",
+    "title": "Bump Dapper from 2.1.89 to 2.1.100",
+    "files": [
+      "src/Desk.Data/Desk.Data.csproj"
+    ]
+  },
+  {
+    "number": 736,
+    "state": "OPEN",
+    "createdAt": "2026-11-25T21:28:58Z",
+    "headRefName": "dependabot/nuget/src/Desk.Data/Npgsql-10.0.4",
+    "title": "Bump Npgsql from 10.0.3 to 10.0.4",
+    "files": [
+      "src/Desk.Data/Desk.Data.csproj",
+      "src/Desk.Seeder/Desk.Seeder.csproj"
+    ]
+  },
+  {
+    "number": 737,
+    "state": "OPEN",
+    "createdAt": "2026-11-25T21:29:09Z",
+    "headRefName": "dependabot/nuget/src/Desk.Data/Npgsql.EntityFrameworkCore.PostgreSQL-10.0.4",
+    "title": "Bump Npgsql.EntityFrameworkCore.PostgreSQL from 10.0.3 to 10.0.4",
+    "files": [
+      "src/Desk.Data/Desk.Data.csproj"
+    ]
+  },
+  {
+    "number": 738,
+    "state": "OPEN",
+    "createdAt": "2026-11-25T21:29:22Z",
+    "headRefName": "dependabot/nuget/src/Desk.Api/Npgsql.OpenTelemetry-11.0.0",
+    "title": "Bump Npgsql.OpenTelemetry from 10.0.3 to 11.0.0",
+    "files": [
+      "src/Desk.Api/Desk.Api.csproj"
+    ]
+  },
+  {
+    "number": 739,
+    "state": "MERGED",
+    "createdAt": "2026-12-03T02:55:29Z",
+    "headRefName": "dependabot/github_actions/anthropics/claude-code-action-1.0.290",
+    "title": "chore(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.290",
+    "files": [
+      ".github/workflows/claude-review.yml"
+    ]
+  },
+  {
+    "number": 740,
+    "state": "MERGED",
+    "createdAt": "2026-12-03T03:01:38Z",
+    "headRefName": "dependabot/npm_and_yarn/e2e/axe-core/playwright-4.14.1",
+    "title": "chore(deps-dev): bump @axe-core/playwright from 4.14.0 to 4.14.1 in /e2e",
+    "files": [
+      "e2e/package-lock.json",
+      "e2e/package.json"
+    ]
+  },
+  {
+    "number": 741,
+    "state": "OPEN",
+    "createdAt": "2026-12-03T03:03:21Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest-5.1.2",
+    "title": "chore(deps-dev): bump vitest from 5.1.1 to 5.1.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 742,
+    "state": "MERGED",
+    "createdAt": "2026-12-03T03:03:38Z",
+    "headRefName": "dependabot/npm_and_yarn/web/eslint-10.16.0",
+    "title": "chore(deps-dev): bump eslint from 10.14.0 to 10.16.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 743,
+    "state": "OPEN",
+    "createdAt": "2026-12-03T03:03:52Z",
+    "headRefName": "dependabot/npm_and_yarn/web/vitest/coverage-v8-5.1.2",
+    "title": "chore(deps-dev): bump @vitest/coverage-v8 from 5.1.1 to 5.1.2 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  },
+  {
+    "number": 744,
+    "state": "MERGED",
+    "createdAt": "2026-12-03T03:03:54Z",
+    "headRefName": "dependabot/npm_and_yarn/web/typescript-eslint-8.74.0",
+    "title": "chore(deps-dev): bump typescript-eslint from 8.72.1 to 8.74.0 in /web",
+    "files": [
+      "web/package-lock.json",
+      "web/package.json"
+    ]
+  }
+]
