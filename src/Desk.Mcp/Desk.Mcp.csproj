@@ -11,9 +11,9 @@
   <ItemGroup>
     <!-- Pinned (ADR-0031): the official C# MCP SDK; re-pin deliberately when its breaking changes need it. -->
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <!-- Local-DB mode (ADR-0031 §3, #558): the API's read handlers on the in-memory test server; no socket, no port. -->
-    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
