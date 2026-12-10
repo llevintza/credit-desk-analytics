@@ -1,6 +1,6 @@
 # ADR-0034: Analytics and access monitoring: pseudonymous key, Umami and GA4 without third-party script, server-side sign-in telemetry
 
-- **Status:** Proposed
+- **Status:** Proposed. **Superseded in part by [ADR-0038](0038-first-party-cookieless-metrics.md)** (2026-11-16, #698): the client analytics (Options A and U, Decisions 2 and 3, and the Umami and GA paragraphs of Decision 8) once its 14-day parity window passes; the pseudonymous key, sign-in telemetry, heuristics and DB-IP stay in force.
 - **Date:** 2026-11-11
 - **Phase / PR:** epic #645, story #646 (docs only); built by #647 (web), #648 (API), #649 (admin page), #650 (Leo: accounts and secrets), plus a `[workflows]` story for the Pages CSP (Consequences)
 
