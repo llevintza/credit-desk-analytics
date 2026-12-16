@@ -429,8 +429,20 @@ jobs:
         run: node --permission --allow-fs-read="$GITHUB_WORKSPACE" .github/scripts/ci-wiring.test.mjs
       - name: CI/Deploy concurrency wiring tests (#207)
         run: node --test .github/scripts/concurrency-wiring.test.mjs
-      - name: k6 handleSummary and the budgets jq (#271)
+      - name: k6 handleSummary and the budgets gate's reader (#271, #706)
         run: node --test .github/scripts/k6-summary.test.mjs
+      - name: Budgets same-runner k6 gate tests (#706, ≥80% line/branch)
+        run: |
+          node --test --experimental-test-coverage \
+            --test-coverage-lines=80 --test-coverage-branches=80 \
+            --test-coverage-include=.github/scripts/budgets-gate.mjs \
+            .github/scripts/budgets-gate.test.mjs
+      - name: Budgets local ABBA runner, local-only guard (#706 H722-03, ≥80% line/branch)
+        run: |
+          node --test --experimental-test-coverage \
+            --test-coverage-lines=80 --test-coverage-branches=80 \
+            --test-coverage-include=perf/budgets-abba.mjs \
+            perf/budgets-abba.test.mjs
       - name: Workflow hardening tests (#137, #139, #155, #256, #257)
         run: node --test .github/scripts/workflow-hardening.test.mjs
       - name: Perf jobs wiring and the wire-bytes check (#198, #348)
@@ -569,7 +581,8 @@ jobs:
     # README §10 / §14.1 step 9: P1 first-block payload budgets on the compose stack, seeded at scale 1.0.
     # Fails above the "Risk" budget (60 KB on the wire); warns above "All" (250 KB). Then #43 AC4 (#134): with 18k+
     # rows, the last block and every summary SUM equal independent SQL. Then #135: k6 p95 latency (MISS ≤ 150 ms for
-    # the Risk and All presets, HIT ≤ 15 ms), blocking since #87. No secrets: the database password
+    # the Risk and All presets, HIT ≤ 15 ms), blocking since #87, measured since #706 (ADR-0039) as main vs head on
+    # this one runner in ABBA order. No secrets: the database password
     # and the throwaway account's password are generated per run and masked.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -588,6 +601,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # HEAD and its parents: HEAD^1 is the main arm (#706).
+          fetch-depth: 2
+      # #706 (ADR-0039): the main arm is HEAD^1, the merge commit's first parent on a PR (main as it is now, #213)
+      # and the previous main on a push. Checked out under RUNNER_TEMP, outside the head's build context. Its copy of
+      # budgets-gate.mjs judges the k6 rounds, never the head's copy (.github/AGENTS.md: a script that decides a PR's
+      # checks comes from the base side).
+      - name: Check out the main arm (HEAD^1)
+        run: |
+          main_sha=$(git rev-parse --verify --quiet 'HEAD^1^{commit}') || { echo "::error::HEAD has no first parent, so there is no main arm to measure against"; exit 1; }
+          git worktree add --detach "$RUNNER_TEMP/main" "$main_sha"
+          echo "MAIN_SHA=$main_sha" >> "$GITHUB_ENV"
+          echo "k6 arms (#706): main \`$main_sha\` (HEAD^1), head \`$(git rev-parse HEAD)\`." >> "$GITHUB_STEP_SUMMARY"
       # docker.io pulls go through mirror.gcr.io first: same digests, Docker Hub fallback (#332).
       - uses: ./.github/actions/docker-hub-mirror
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -610,9 +635,34 @@ jobs:
                 RATE_LIMIT_PER_USER_PER_MIN: "100000"
                 RATE_LIMIT_PER_USER_BURST: "100000"
           EOF
+      # #706: main's image as a second app on port 8081. It extends the head's `app` service (same environment and
+      # database, nothing repeated), builds from the main arm's tree, and gets the same raised limits. It runs on the
+      # head's migrated schema, which §14.4 already requires main's code to accept (deploy migrates Neon first).
+      - name: Main arm service on port 8081 (CI env only)
+        run: |
+          cat > "$RUNNER_TEMP/budgets-main-arm.yml" <<EOF
+          services:
+            app_main:
+              extends:
+                file: "$GITHUB_WORKSPACE/docker-compose.yml"
+                service: app
+              build:
+                context: "$RUNNER_TEMP/main"
+                dockerfile: deploy/Dockerfile
+                args:
+                  APP_VERSION: "$MAIN_SHA"
+              environment:
+                RATE_LIMIT_PER_USER_PER_MIN: "100000"
+                RATE_LIMIT_PER_USER_BURST: "100000"
+              ports: !override ["8081:8080"]
+              depends_on:
+                postgres:
+                  condition: service_healthy
+          EOF
+      # Both images build in parallel in one compose call.
       - env:
           APP_VERSION: ${{ github.sha }}
-        run: docker compose -f docker-compose.yml -f "$RUNNER_TEMP/budgets-limits.yml" up -d --build
+        run: docker compose -f docker-compose.yml -f "$RUNNER_TEMP/budgets-limits.yml" -f "$RUNNER_TEMP/budgets-main-arm.yml" up -d --build
       - name: Migrate and seed (scale 1.0)
         run: |
           set -a; . ./.env; set +a
@@ -648,9 +698,18 @@ jobs:
           docker compose -f docker-compose.yml -f "$RUNNER_TEMP/budgets-limits.yml" cp app:/app/wwwroot "$RUNNER_TEMP/spa"
           BASE_URL=http://localhost:8080 node perf/bundle-wire-bytes.mjs "$RUNNER_TEMP/spa" | tee -a "$GITHUB_STEP_SUMMARY"
       # README §10 P1 latency (#135): perf/positions.js on the same scale-1.0 stack, the worst-case MISS (#129, the
-      # whole book, never asked for before) for the Risk and All presets, and HIT with X-Cache: HIT asserted. The p95s
-      # go to the step summary against 150 / 15 ms. Blocking (#87): a breach or a failed check makes k6 exit
-      # non-zero, is marked OVER, and fails this step and the budgets job (a required check on main).
+      # whole book, never asked for before) for the Risk and All presets, and HIT with X-Cache: HIT asserted.
+      # #706 (ADR-0039): the hosted runner pool is multi-modal (All MISS p95 about 75-140 ms on fast runners, 190-280 ms
+      # on slow ones, unchanged code), so one k6 run on one arm can't tell a regression from a slow runner. k6 runs four
+      # rounds on this runner, ABBA: main (8081), head (8080), head, main, each the full 3 x 30 s script, each with its
+      # own summary file. Main's copy of budgets-gate.mjs then blocks on the head arm only (A-722-1): every head round
+      # complete with every check passing; per MISS scenario, head p95 <= main p95 x 1.15 + 10 ms (means of the two
+      # rounds); head HIT < 15 ms; and, on a fast-class runner (main's HIT p95 < 2.0 ms) or with no usable main arm, the
+      # 150 ms MISS budgets on the head. On a slow-class runner those budgets are a ::warning:: (inconclusive), never a
+      # pass mark. Main's own breaches are "main is red" warnings (main's push run blocks on them), so a fix-forward PR
+      # can pass. Blocking (#87): no continue-on-error.
+      # A main side without budgets-gate.mjs (a base older than #706) fails closed to the #87 gate: every head round
+      # must pass k6's own absolute thresholds and checks (exit 0).
       - name: API latency p95 (k6)
         id: k6
         env:
@@ -665,50 +724,63 @@ jobs:
           k6_image=$(awk '/^FROM /{print $2; exit}' deploy/ci-images/k6/Dockerfile)
           # Log the pinned image's version (#270): the summary numbers belong to this k6.
           docker run --rm "$k6_image" version
-          docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/k6":/out \
-            -e BASE_URL=http://localhost:8080 -e DESK_EMAIL -e DESK_PASSWORD -e SUMMARY_JSON=/out/k6.json \
-            "$k6_image" \
-            run --quiet - < perf/positions.js || rc=$?
-          {
-            echo "### API latency p95 (k6: scale 1.0, 1 VU, 30 s per scenario)"
-            echo
-            echo "| Scenario | p50 ms | p95 ms | max ms | Budget p95 ms | Result |"
-            echo "|---|---:|---:|---:|---:|---|"
-            if [ -s "$RUNNER_TEMP/k6/k6.json" ]; then
-              jq -r '.metrics as $m
-                | ["MISS, Risk preset, whole book", "http_req_duration{scenario:miss}", 150],
-                  ["HIT, Risk preset", "http_req_duration{scenario:hit}", 15],
-                  ["MISS, All preset, whole book", "all_miss", 150]
-                | . as [$label, $key, $budget]
-                | ($m[$key].values // {}) as $t
-                | def ms: if . == null then "n/a" else (. * 10 | round / 10 | tostring) end;
-                  "| \($label) | \($t["p(50)"] | ms) | \($t["p(95)"] | ms) | \($t.max | ms) | \($budget) | \(
-                    if $t["p(95)"] == null then "no data" elif $t["p(95)"] < $budget then "ok" else "OVER" end) |"' \
-                "$RUNNER_TEMP/k6/k6.json"
+          # Both arms run main's copy of the k6 script (H722-02, A-722-3): the load, the checks and the summary writer
+          # come from the same side as the gate, never from the PR. No copy on the main side: fail closed.
+          k6_script="$RUNNER_TEMP/main/perf/positions.js"
+          [ -f "$k6_script" ] || { echo "::error::the main arm ($MAIN_SHA) has no perf/positions.js to measure with"; exit 1; }
+          # The main arm's app (8081) came up with the head's; the head's /health was checked in the payload step.
+          ok=; for _ in $(seq 1 60); do curl -fsS --max-time 5 localhost:8081/health >/dev/null && { ok=1; break; }; sleep 2; done; [ -n "$ok" ] || { echo "::error::app /health never came up"; exit 1; }
+          n=0
+          for arm in main head head main; do
+            n=$((n + 1))
+            if [ "$arm" = main ]; then port=8081; else port=8080; fi
+            echo "::group::k6 round $n: $arm arm (localhost:$port)"
+            round_rc=0
+            docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/k6":/out \
+              -e BASE_URL="http://localhost:$port" -e DESK_EMAIL -e DESK_PASSWORD -e SUMMARY_JSON="/out/round-$n-$arm.json" \
+              "$k6_image" \
+              run --quiet - < "$k6_script" || round_rc=$?
+            echo "$round_rc" > "$RUNNER_TEMP/k6/round-$n-$arm.rc"
+            echo "::endgroup::"
+          done
+          gate="$RUNNER_TEMP/main/.github/scripts/budgets-gate.mjs"
+          if [ -f "$gate" ]; then
+            node "$gate" "$RUNNER_TEMP/k6" > "$RUNNER_TEMP/k6-gate.out" || rc=$?
+            # The report to the step summary, the ::error::/::warning:: lines to the log (annotations).
+            sed '/^::/d' "$RUNNER_TEMP/k6-gate.out" >> "$GITHUB_STEP_SUMMARY"
+            sed -n '/^::/p' "$RUNNER_TEMP/k6-gate.out"
+            if [ "$rc" -eq 1 ]; then
+              echo "::error::k6 p95 budgets: the same-runner gate failed (a regression, a budget breach on a fast runner, or a failed check). See the step summary."
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::k6 budgets gate could not judge the rounds (exit $rc). See the step summary and the compose logs below."
+            fi
+          else
+            # Fail closed (#706): no gate on the main side, so the #87 rule on every head round.
+            {
+              echo "### API latency p95 (k6: scale 1.0, 1 VU, 30 s per scenario)"
               echo
-              jq -r '.metrics.checks.values | "Checks: \(.passes) passed, \(.fails) failed (HIT asserts X-Cache: HIT; MISS asserts X-Cache: MISS and the whole book; the book is ≥ 19,000 rows)."' \
-                "$RUNNER_TEMP/k6/k6.json"
-            else
-              echo "| k6 produced no summary | | | | | FAIL |"
+              echo "The main arm (\`$MAIN_SHA\`) has no .github/scripts/budgets-gate.mjs, so the same-runner gate can't run. Fail closed: every head round must pass k6's absolute thresholds and checks (#87)."
+              echo
+              echo "| Round | k6 exit code |"
+              echo "|---|---:|"
+              for f in "$RUNNER_TEMP"/k6/round-*.rc; do
+                echo "| $(basename "$f" .rc) | $(cat "$f") |"
+              done
+            } >> "$GITHUB_STEP_SUMMARY"
+            for f in "$RUNNER_TEMP"/k6/round-*-head.rc; do
+              round_rc=$(cat "$f")
+              if [ "$round_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then rc=$round_rc; fi
+            done
+            if [ "$rc" -eq 99 ]; then
+              echo "::error::k6 p95 budgets: a threshold was crossed or a check failed (exit 99). See the step summary."
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::k6 did not complete (exit $rc: config, script or setup error). See the compose logs below."
             fi
-            echo
-            if [ "$rc" -eq 0 ]; then
-              echo "k6 exit code: 0."
-            elif [ "$rc" -eq 99 ]; then
-              echo "k6 exit code: 99 (a threshold was crossed or a check failed)."
-            else
-              echo "k6 exit code: $rc (k6 did not complete: 104 config, 107 script exception, 108 abort)."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$rc" -eq 99 ]; then
-            echo "::error::k6 p95 budgets: a threshold was crossed or a check failed (exit 99). See the step summary."
-          elif [ "$rc" -ne 0 ]; then
-            echo "::error::k6 did not complete (exit $rc: config, script or setup error). See the compose logs below."
           fi
           exit "$rc"
-      # Compose logs after any failure, k6 included.
+      # Compose logs after any failure, k6 included, for both arms.
       - if: failure() || steps.k6.outcome == 'failure'
-        run: docker compose logs
+        run: docker compose -f docker-compose.yml -f "$RUNNER_TEMP/budgets-limits.yml" -f "$RUNNER_TEMP/budgets-main-arm.yml" logs
 
   e2e:
     # README §11 / §14.1 step 10: Playwright against the compose stack seeded at scale 0.2, logged in as a
