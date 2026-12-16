@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Levisoft",
+  "classifications": ["Levisoft", "VerticalSlice", "CQRS"],
+  "identity": "Levisoft.VerticalSlice",
+  "name": "Levisoft vertical slice (ADR-0036)",
+  "shortName": "levisoft-slice",
+  "description": "One use case: Endpoint, Command or Query, Handler, Validator, Response, plus its test file in the mirrored test path. Run from the repo root.",
+  "tags": { "language": "C#", "type": "item" },
+  "sourceName": "SliceName",
+  "preferNameDirectory": false,
+  "symbols": {
+    "product": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "CreditDesk",
+      "replaces": "ProductName",
+      "fileRename": "ProductName",
+      "description": "Levisoft.<Product>: the product segment of the root namespace."
+    },
+    "context": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "ContextName",
+      "fileRename": "ContextName",
+      "description": "Bounded context folder, e.g. Positions, AccessRequests."
+    },
+    "kind": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "query",
+      "choices": [
+        { "choice": "query", "description": "Read side: Dapper or AsNoTracking projection, returns a DTO, never loads an aggregate." },
+        { "choice": "command", "description": "Write side: loads one aggregate through EF Core, one SaveChanges, domain events after the save." }
+      ]
+    },
+    "route": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "/api/todo",
+      "replaces": "/api/route-placeholder",
+      "description": "Route the endpoint maps."
+    },
+    "isQuery": { "type": "computed", "value": "(kind == \"query\")" },
+    "isCommand": { "type": "computed", "value": "(kind == \"command\")" }
+  },
+  "sources": [
+    {
+      "exclude": ["README.md", "template.test.mjs", ".template.config/**", "**/[Bb]in/**", "**/[Oo]bj/**"],
+      "modifiers": [
+        { "condition": "(isQuery)", "exclude": ["**/*.Command.cs"] },
+        { "condition": "(isCommand)", "exclude": ["**/*.Query.cs"] }
+      ]
+    }
+  ],
+  "postActions": []
+}
