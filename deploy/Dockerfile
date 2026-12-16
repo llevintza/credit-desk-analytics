@@ -11,7 +11,7 @@ RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS api
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da AS api
 WORKDIR /src
 COPY global.json Directory.Build.props CreditDesk.slnx ./
 COPY src/Desk.Api/Desk.Api.csproj src/Desk.Api/
@@ -53,7 +53,7 @@ RUN set -eu; mkdir -p /geoip; \
     chmod 0644 /geoip/dbip-country-lite.mmdb /geoip/NOTICE; \
     echo "GeoIP: DB-IP $month verified and unpacked ($(wc -c < /geoip/dbip-country-lite.mmdb) bytes)."
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:70aed2775011f119f2f2cca25a498b252db7bd67e6a683fd2b76ac729c21e784 AS runtime
 WORKDIR /app
 COPY --from=api /out ./
 # Empty unless built with GEOIP_COUNTRY_DB=dbip; start.sh sets GEOIP_COUNTRY_DB_PATH only when the file is here.
