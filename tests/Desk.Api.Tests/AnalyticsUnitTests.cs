@@ -247,12 +247,15 @@ public sealed class AnalyticsUnitTests
         return list;
     }
 
-    private static (SignInTelemetry Telemetry, AuditQueue Queue, FakeTimeProvider Time) Telemetry(AnalyticsKeys? keys = null)
+    private static (SignInTelemetry Telemetry, AuditQueue Queue, FakeTimeProvider Time) Telemetry(
+        AnalyticsKeys? keys = null, ILogger<SignInTelemetry>? logger = null)
     {
         var time = new FakeTimeProvider(PostgresApiFactory.Start);
         var queue = new AuditQueue(capacity: 2 * SignInTelemetry.MaxSampledAddresses);
         var countries = new CountryLookup(Config(), NullLogger<CountryLookup>.Instance);
-        return (new SignInTelemetry(keys ?? Keys(), countries, new ClientAddress(behindProxy: false), queue, time), queue, time);
+        var telemetry = new SignInTelemetry(keys ?? Keys(), countries, new ClientAddress(behindProxy: false), queue, time,
+            logger ?? NullLogger<SignInTelemetry>.Instance);
+        return (telemetry, queue, time);
     }
 
     [Fact]
@@ -323,6 +326,43 @@ public sealed class AnalyticsUnitTests
         Assert.Equal(2, telemetry.Prunes);
         Assert.Equal(1, telemetry.SampledAddresses);
         Assert.Single(Drain(queue));
+    }
+
+    [Fact]
+    public void Skipped_rate_limited_sign_ins_are_logged_as_counts_once_per_thousand_not_once_per_request()
+    {
+        // R682-2 (#685): a flood that fills the sampling memory used to leave nothing in the logs.
+        var logger = new ListLogger<SignInTelemetry>();
+        var (telemetry, _, _) = Telemetry(logger: logger);
+        for (var i = 0; i < SignInTelemetry.MaxSampledAddresses; i++)
+            telemetry.RateLimited(From($"2001:db8:0:{i:x}::1"));
+        Assert.Empty(logger.Lines); // full, but nothing skipped yet
+
+        const int flood = 2 * SignInTelemetry.SkipLogEvery + 1; // skips 1, 1,001 and 2,001 log
+        var addresses = new List<string>();
+        for (var i = 0; i < flood; i++)
+        {
+            addresses.Add($"2001:db8:1:{i:x}::1");
+            telemetry.RateLimited(From(addresses[^1]));
+        }
+        Assert.Equal(flood, telemetry.SkippedRateLimited);
+        Assert.Equal(3, logger.Lines.Count); // not one per skipped request
+        Assert.All(logger.Lines, l => Assert.Equal(LogLevel.Warning, l.Level));
+        Assert.Equal(
+            [
+                $"Sign-in sampling memory is full ({SignInTelemetry.MaxSampledAddresses} addresses): 1 rate-limited sign-ins not sampled since start.",
+                $"Sign-in sampling memory is full ({SignInTelemetry.MaxSampledAddresses} addresses): 1001 rate-limited sign-ins not sampled since start.",
+                $"Sign-in sampling memory is full ({SignInTelemetry.MaxSampledAddresses} addresses): 2001 rate-limited sign-ins not sampled since start.",
+            ],
+            logger.Lines.Select(l => l.Text));
+
+        // Counts only (ADR-0034): no address and no address key reaches the log.
+        var keys = Keys();
+        foreach (var line in logger.Lines.Select(l => l.Text))
+        {
+            Assert.DoesNotContain("2001:db8", line, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(keys.Address(ClientAddress.Key(IPAddress.Parse(addresses[0])))!.Value.ToString(), line, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

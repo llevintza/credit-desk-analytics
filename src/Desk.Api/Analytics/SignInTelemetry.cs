@@ -15,13 +15,18 @@ namespace Desk.Api.Analytics;
 /// <item>R668-1 (#669): the sampling memory is capped at <see cref="MaxSampledAddresses"/>. Once it is full, a new
 /// address triggers a prune of stale entries at most once per <see cref="RateLimitedWindow"/>; while it is still full of
 /// fresh entries, new addresses are not sampled, only counted, so a distributed flood costs O(1) per 429.</item>
+/// <item>R682-2 (#685): the skips are logged as a warning on the first and then every <see cref="SkipLogEvery"/>th, so
+/// an unrecorded flood shows in the logs without flooding them. Counts only: no address, key or identifier.</item>
 /// </list>
 /// </summary>
-public sealed class SignInTelemetry(AnalyticsKeys keys, CountryLookup countries, ClientAddress clients, AuditQueue queue, TimeProvider time)
+public sealed class SignInTelemetry(
+    AnalyticsKeys keys, CountryLookup countries, ClientAddress clients, AuditQueue queue, TimeProvider time, ILogger<SignInTelemetry> logger)
 {
     /// <summary>Sampling memory cap: at this many addresses, stale entries are pruned (once per window) or new ones skipped.</summary>
     internal const int MaxSampledAddresses = 10_000;
     internal static readonly TimeSpan RateLimitedWindow = TimeSpan.FromMinutes(1);
+    /// <summary>One skip warning per this many skipped 429s (the first skip logs too), as AccessAlertEvaluator logs its drops.</summary>
+    internal const int SkipLogEvery = 1_000;
 
     private readonly ConcurrentDictionary<long, long> _lastRateLimited = new();
     private readonly Lock _pruneGate = new();
@@ -54,7 +59,11 @@ public sealed class SignInTelemetry(AnalyticsKeys keys, CountryLookup countries,
             PruneIfDue(now, window);
             if (_lastRateLimited.Count >= MaxSampledAddresses)
             {
-                Interlocked.Increment(ref _skipped); // full of fresh entries: not sampled, only counted
+                var skipped = Interlocked.Increment(ref _skipped); // full of fresh entries: not sampled, only counted
+                if (skipped % SkipLogEvery == 1)
+                    logger.LogWarning(
+                        "Sign-in sampling memory is full ({Sampled} addresses): {Skipped} rate-limited sign-ins not sampled since start.",
+                        _lastRateLimited.Count, skipped);
                 return;
             }
         }
