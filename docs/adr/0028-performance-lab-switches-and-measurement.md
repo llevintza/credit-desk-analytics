@@ -79,7 +79,7 @@ For P3, TTFB is the first response's first byte and Total is the last response's
 - **The server cache is the largest lever.** The same Risk block is 30.8 ms as a MISS and 2.5 ms as a HIT. For P3 it is 342 ms against 6 ms.
 - **Naive P3 wins on first byte and loses on everything else.** Its first small grid arrives at 44 ms against 210 ms, but the last arrives at about the same time (331 against 342 ms). It sends 4× the requests and 37% more bytes (8.5 against 6.2 KB of headers and envelopes), and takes 4× the rate-limit tokens. The 5 per-source calls stay (ADR-0012).
 - **Decode and render are small next to the network and the database.** Decode is at most 2.5 ms (row JSON, All). Render is 6–15 ms and noisy, because it is bounded by the next frame.
-- **Run-to-run spread is wide on a laptop**, as the Lab's own last-20 table shows: one naive P3 run took 626 ms. Medians of 5 are what this ADR quotes. The Lab is a demo and a first look, and k6 (`perf/positions.js`) stays the budget gate.
+- **Run-to-run spread is wide on a laptop**, as the Lab's own last-20 table shows: one naive P3 run took 626 ms. Medians of 5 are what this ADR quotes. The Lab is a demo and a first look, and k6 (`perf/positions.js`) stays the budget gate. Since #706, CI runs it as a same-runner main-vs-head comparison ([ADR-0039](0039-budgets-same-runner-ab.md)).
 
 **Bundle** (`npm run build`, Brotli q1 as the API streams it, #252):
 
